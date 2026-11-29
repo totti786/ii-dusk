@@ -323,6 +323,13 @@ Item {
                     isOn: !!root.store.setting("couchOnStart")
                     onFlipped: v => root.store.setSetting("couchOnStart", v)
                 }
+                GcToggleRow {
+                    iconName: "timer"
+                    label: Translation.tr("Tell me how long I played")
+                    description: Translation.tr("A notification when a game the Game Center started closes after a minute or more")
+                    isOn: root.store.setting("playtimeNotify") !== false
+                    onFlipped: v => root.store.setSetting("playtimeNotify", v)
+                }
                 StyledText {
                     text: Translation.tr("Cover size")
                     color: Appearance.colors.colOnLayer2

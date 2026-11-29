@@ -32,6 +32,7 @@ import gc_components as CO  # noqa: E402
 import gc_launch as L  # noqa: E402
 import gc_local as LO  # noqa: E402
 import gc_pad as P  # noqa: E402
+import gc_shell as SH  # noqa: E402
 import gc_steam as S  # noqa: E402
 import gc_stores as ST  # noqa: E402
 import gc_tools as T  # noqa: E402
@@ -228,17 +229,19 @@ def op_protondb_build(rid, p):
                             start_new_session=True)
     _jobs[rid] = {"proc": proc, "cancelled": False}
     result, err = None, ""
-    for line in proc.stdout:
-        try:
-            m = json.loads(line)
-        except ValueError:
-            continue
-        if m.get("event") == "progress":
-            progress(rid, m.get("percent"), m.get("text", ""))
-        elif m.get("event") == "done":
-            result = m
-        elif m.get("event") == "error":
-            err = m.get("message", "")
+    with SH.ShellJob("protondb", "ProtonDB reports") as job:
+        for line in proc.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("event") == "progress":
+                progress(rid, m.get("percent"), m.get("text", ""))
+                job.update(m.get("percent"), m.get("text", ""))
+            elif m.get("event") == "done":
+                result = m
+            elif m.get("event") == "error":
+                err = m.get("message", "")
     proc.wait()
     if _jobs.pop(rid, {}).get("cancelled"):
         raise RuntimeError("Cancelled")
@@ -287,6 +290,22 @@ def op_library(rid, p):
     reply(rid, games=games, steam=steam_info, stores=ST.status())
 
 
+def _steam_marker(g):
+    """run/<id>.steam: a Steam launch for the shell's "Now playing". Steam starts the game, so
+    there is no pid to watch; the shell follows the steam_app_<appid> window instead. Old
+    markers are cleared here (the shell never deletes the app's files)."""
+    now = time.time()
+    for f in glob.glob(os.path.join(C.RUN_DIR, "*.steam")):
+        try:
+            if now - os.path.getmtime(f) > 12 * 3600:
+                os.unlink(f)
+        except OSError:
+            pass
+    C.write_json_atomic(os.path.join(C.RUN_DIR, C.safe_name(g["id"]) + ".steam"),
+                        {"id": g["id"], "title": g.get("title", ""), "steamAppId": int(g["appid"]), "start": int(now)})
+    SH.ping_running()
+
+
 def op_running(rid, p):
     r, errors = running_games()
     reply(rid, games=r, errors=errors)
@@ -296,6 +315,7 @@ def op_launch(rid, p):
     g = game(p["gameId"])
     if g["source"] == "steam":
         detach(["steam", "steam://rungameid/%d" % g["appid"]])
+        _steam_marker(g)
         reply(rid, ok=True)
         return
     if not g.get("installed", True):
@@ -665,10 +685,14 @@ def op_component_releases(rid, p):
 
 def op_component_install(rid, p):
     _jobs[rid] = {"proc": None, "cancelled": False}
+
+    def report(pct, text):
+        progress(rid, pct, text)
+        job.update(pct, text)
     try:
-        path = CO.install(p["kind"], p["url"], p["name"],
-                          lambda pct, text: progress(rid, pct, text),
-                          lambda: _jobs.get(rid, {}).get("cancelled", False))
+        with SH.ShellJob("component-" + C.safe_name(p["name"]), p["name"]) as job:
+            path = CO.install(p["kind"], p["url"], p["name"], report,
+                              lambda: _jobs.get(rid, {}).get("cancelled", False))
     finally:
         _jobs.pop(rid, None)
     reply(rid, ok=True, path=path)
@@ -835,7 +859,7 @@ def op_store_install(rid, p):
     argv = ST.install_argv(store, key, base, platform)
     log = os.path.join(C.LOG_DIR, C.safe_name(g["id"]) + "-install.log")
     progress(rid, 0, "Starting download…")
-    with open(log, "w") as lf:
+    with open(log, "w") as lf, SH.ShellJob("install-" + C.safe_name(g["id"]), g.get("title", "")) as job:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL,
                                 start_new_session=True, bufsize=1)
         _jobs[rid] = {"proc": proc, "cancelled": False}
@@ -847,6 +871,7 @@ def op_store_install(rid, p):
                 last = time.time()
                 eta = ST.ETA.search(line)
                 progress(rid, float(m.group(1)), "ETA %s" % eta.group(1) if eta else "Downloading")
+                job.update(float(m.group(1)), "ETA %s" % eta.group(1) if eta else "Downloading")
         rc = proc.wait()
     cancelled = _jobs.pop(rid, {}).get("cancelled")
     if cancelled:

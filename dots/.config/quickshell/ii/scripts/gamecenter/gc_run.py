@@ -19,6 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gc_common as C  # noqa: E402
 import gc_launch as L  # noqa: E402
+import gc_shell as SH  # noqa: E402
 
 
 def session_alive(sid):
@@ -81,6 +82,7 @@ def main():
 
     C.write_json_atomic(run_path, {"id": gid, "title": game.get("title", ""), "pid": os.getpid(),
                                    "child": proc.pid, "sid": proc.pid, "start": int(start)})
+    SH.ping_running()
 
     def stop(_sig, _frm):
         try:
@@ -104,6 +106,13 @@ def main():
         os.unlink(run_path)
     except OSError:
         pass
+    SH.ping_running()
+    if end - start >= 60 and C.settings().get("playtimeNotify", True):
+        total = (C.read_json(C.PLAYTIME_PATH, {}) or {}).get(gid, {}).get("seconds", 0)
+        body = "Played for %s" % SH.duration_text(end - start)
+        if total > end - start + 59:
+            body += ", %s in total" % SH.duration_text(total)
+        SH.notify(game.get("title") or "Game", body)
     if proc.returncode not in (0, None) and end - start < 15:
         C.write_json_atomic(run_path + ".error", {"id": gid, "error": "Exited with code %s after %d s. See the log." % (proc.returncode, int(end - start)),
                                                   "log": log_path, "time": C.now()})

@@ -41,6 +41,7 @@ DEFAULT_SETTINGS = {
     "nvapi": False,
     "protonWayland": False,
     "protonLog": False,
+    "playtimeNotify": True,
     "mangohudStyle": "horizontal",  # fps | horizontal | full
     "mangohudPosition": "top-left",
     "mangohudHidden": False,  # loaded but hidden until Shift_R+F12
