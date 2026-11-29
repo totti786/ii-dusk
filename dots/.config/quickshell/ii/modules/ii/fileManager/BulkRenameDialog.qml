@@ -22,7 +22,8 @@ FmDialog {
     title: Translation.tr("Rename %1 items").arg(root.entries.length)
     cardWidth: 620
 
-    function transform(name: string, i: int): string {
+    // Not "transform": Item already has a property of that name, which wins over a function
+    function renamed(name: string, i: int): string {
         let dot = root.keepExt ? name.lastIndexOf(".") : -1;
         if (dot <= 0)
             dot = name.length;
@@ -44,7 +45,7 @@ FmDialog {
         return stem + ext;
     }
 
-    readonly property var pairs: root.entries.map((e, i) => ({ path: e.path, from: e.name, to: root.transform(e.name, i) }))
+    readonly property var pairs: root.entries.map((e, i) => ({ path: e.path, from: e.name, to: root.renamed(e.name, i) }))
     readonly property bool valid: {
         const names = root.pairs.map(p => p.to);
         return new Set(names).size === names.length && names.every(n => n.length > 0 && !n.includes("/"));
