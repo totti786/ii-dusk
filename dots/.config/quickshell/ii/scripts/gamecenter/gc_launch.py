@@ -165,14 +165,16 @@ def prepare(game, settings=None, log=None):
 MANGOHUD_PRESETS = {"fps": 1, "horizontal": 2, "full": 4}
 
 
-def mangohud_config(settings=None):
+def mangohud_config(settings=None, write=True):
     """Path of the Game Center's MangoHud config, written from Settings, or "" when the user has
     their own ~/.config/MangoHud/MangoHud.conf (theirs is never touched or overridden)."""
     own = os.path.join(C.XDG_CONFIG, "MangoHud", "MangoHud.conf")
     if os.path.isfile(own):
         return ""
-    settings = settings or C.settings()
     path = os.path.join(C.DATA_DIR, "mangohud", "MangoHud.conf")
+    if not write and os.path.isfile(path):
+        return path
+    settings = settings or C.settings()
     lines = ["# Written by the Game Center from Settings > MangoHud. Create",
              "# ~/.config/MangoHud/MangoHud.conf to use your own instead; this file is then ignored.",
              "preset=%d" % MANGOHUD_PRESETS.get(settings.get("mangohudStyle"), 2),

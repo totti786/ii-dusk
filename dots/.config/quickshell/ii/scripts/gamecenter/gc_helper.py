@@ -612,7 +612,7 @@ def op_runners(rid, p):
     reply(rid, protons=S.proton_builds(), umu=bool(C.which("umu-run")), wine=wine_v, wines=CO.installed("wine"),
           dxvk=CO.installed("dxvk"), vkd3d=CO.installed("vkd3d"), nvapi=CO.installed("nvapi"),
           gamescope=bool(C.which("gamescope")), mangohud=bool(C.which("mangohud")), gamemode=bool(C.which("gamemoderun")),
-          mangohudConfig=L.mangohud_config() if C.which("mangohud") else "",
+          mangohudConfig=L.mangohud_config(write=False) if C.which("mangohud") else "",
           mangohudOwnConfig=os.path.isfile(os.path.join(C.XDG_CONFIG, "MangoHud", "MangoHud.conf")))
 
 
