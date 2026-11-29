@@ -1154,8 +1154,10 @@ Item {
             return "apps";
         // The shell's own windows (Gallery, Clock, Modes & Routines…) form their own
         // high-priority section above general desktop applications.
+        // A section missing from the order is never drawn, and an order saved
+        // before this group existed does not have it: list them with the apps then.
         if (key.startsWith("shell:") && ShellActionRegistry.appIds.includes(key.slice(6)))
-            return "shellApps";
+            return root.sectionOrder.indexOf("shellApps") !== -1 ? "shellApps" : "apps";
         if (key.startsWith("site:")) {
             if (item?.siteSource === "open")
                 return "siteTabs";
