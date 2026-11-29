@@ -68,8 +68,9 @@ def detach(argv, env=None, cwd=None, log=None):
     if env:
         e.update({k: str(v) for k, v in env.items()})
     out = open(log, "a") if log else subprocess.DEVNULL
-    subprocess.Popen(argv, env=e, cwd=cwd if cwd and os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
-                     stdout=out, stderr=subprocess.STDOUT if log else subprocess.DEVNULL, start_new_session=True)
+    return subprocess.Popen(argv, env=e, cwd=cwd if cwd and os.path.isdir(cwd) else None, stdin=subprocess.DEVNULL,
+                            stdout=out, stderr=subprocess.STDOUT if log else subprocess.DEVNULL,
+                            start_new_session=True)
 
 
 # ───────────────────────────── library ─────────────────────────────
@@ -316,6 +317,14 @@ def op_running(rid, p):
     reply(rid, games=r, errors=errors)
 
 
+def start_game(g):
+    """Hands a game Games launches itself to its own detached launcher."""
+    fd, path = tempfile.mkstemp(prefix="gc-launch-", suffix=".json", dir=C.RUN_DIR)
+    with os.fdopen(fd, "w") as f:
+        json.dump(g, f)
+    return detach([sys.executable, os.path.join(HERE, "gc_run.py"), path])
+
+
 def op_launch(rid, p):
     g = game(p["gameId"])
     if g["source"] == "steam":
@@ -327,29 +336,13 @@ def op_launch(rid, p):
         raise RuntimeError("Install the game first")
     if g["source"] == "windows" and not g.get("exe"):
         raise RuntimeError("Choose the game's .exe first")
-    fd, path = tempfile.mkstemp(prefix="gc-launch-", suffix=".json", dir=C.RUN_DIR)
-    with os.fdopen(fd, "w") as f:
-        json.dump(g, f)
-    detach([sys.executable, os.path.join(HERE, "gc_run.py"), path])
+    start_game(g)
     reply(rid, ok=True)
 
 
-def op_stop(rid, p):
-    gid = p["gameId"]
+def request_stop(gid):
+    """Asks a game Games launched to close. Returns its session id (0 if it had not started)."""
     rec = C.read_json(os.path.join(C.RUN_DIR, C.safe_name(gid) + ".json"), None)
-    if gid.startswith("steam:"):
-        aid = gid.split(":")[1]
-        for pid in os.listdir("/proc"):
-            if not pid.isdigit():
-                continue
-            try:
-                with open("/proc/%s/environ" % pid, "rb") as f:
-                    if ("SteamAppId=%s\x00" % aid).encode() in f.read():
-                        os.kill(int(pid), signal.SIGTERM)
-            except OSError:
-                pass
-        reply(rid, ok=True)
-        return
     if not rec:
         raise RuntimeError("The game is not running")
     sid = int(rec.get("sid", 0))
@@ -361,8 +354,7 @@ def op_stop(rid, p):
             os.kill(int(rec.get("pid", 0)), signal.SIGTERM)
         except (OSError, ValueError):
             pass
-        reply(rid, ok=True)
-        return
+        return 0
     try:
         os.killpg(sid, signal.SIGTERM)
     except OSError:
@@ -377,15 +369,38 @@ def op_stop(rid, p):
             subprocess.run(argv, env=e, timeout=20, capture_output=True)
         except (OSError, subprocess.TimeoutExpired, RuntimeError):
             pass
+    return sid
 
-    def later():
-        time.sleep(6)
-        try:
-            os.killpg(sid, signal.SIGKILL)
-        except OSError:
-            pass
 
-    threading.Thread(target=later, daemon=True).start()
+def force_stop(sid):
+    try:
+        os.killpg(sid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def op_stop(rid, p):
+    gid = p["gameId"]
+    if gid.startswith("steam:"):
+        aid = gid.split(":")[1]
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open("/proc/%s/environ" % pid, "rb") as f:
+                    if ("SteamAppId=%s\x00" % aid).encode() in f.read():
+                        os.kill(int(pid), signal.SIGTERM)
+            except OSError:
+                pass
+        reply(rid, ok=True)
+        return
+    sid = request_stop(gid)
+    if sid:
+        def later():
+            time.sleep(6)
+            force_stop(sid)
+
+        threading.Thread(target=later, daemon=True).start()
     reply(rid, ok=True)
 
 
@@ -631,6 +646,7 @@ def op_prefix_tool(rid, p):
         _jobs.pop(rid, None)
         if rc != 0:
             raise RuntimeError("winetricks failed (exit %d). See %s" % (rc, log))
+        C.update_library(lambda lib: C.add_winetricks(lib, g["id"], [v for v in verbs if not v.startswith("-")]))
         reply(rid, ok=True)
         return
     detach(argv, env, log=log)

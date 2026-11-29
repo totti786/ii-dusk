@@ -2,8 +2,16 @@
 # Opens the ii shell's Games (or its couch mode with "couch", or a page). Given a .exe
 # or .msi, plays it if it is in the library, else offers to add it. Asks the running shell
 # first so the window opens floating or tiled as configured; starts the app directly otherwise.
+#
+#   ii-games profile <command>   a game's settings: show, change, try, undo, share
+#   ii-games logs <game>         the end of its last run's log
+ii="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii"
+case "$1" in
+  profile) shift; exec python3 "$ii/scripts/gamecenter/gc_profile.py" "$@" ;;
+  logs) shift; exec python3 "$ii/scripts/gamecenter/gc_profile.py" log "$@" ;;
+esac
 page="$1"
-entry="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii/apps/gamecenter.qml"
+entry="$ii/apps/gamecenter.qml"
 if [ -f "$page" ]; then
   file=$(realpath -s -- "$page")
   qs -c ii ipc call gamecenter openFile "$file" >/dev/null 2>&1 && exit 0

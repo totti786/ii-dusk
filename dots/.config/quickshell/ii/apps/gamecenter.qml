@@ -257,6 +257,11 @@ for w in wins:
             store.play(gameId);
         }
 
+        /// The library was changed from outside (`ii-games profile`)
+        function reload(): void {
+            store.reload();
+        }
+
         function addGame(): void {
             store.couch = false;
             addSheet.open();

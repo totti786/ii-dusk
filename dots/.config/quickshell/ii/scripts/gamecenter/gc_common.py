@@ -114,6 +114,12 @@ def update_library(fn):
         return out
 
 
+def add_winetricks(lib, game_id, verbs):
+    """Remembers what winetricks installed in a game's Wine prefix (for its shared profile)."""
+    m = lib["meta"].setdefault(game_id, {})
+    m["winetricks"] = list(dict.fromkeys(list(m.get("winetricks") or []) + list(verbs)))
+
+
 def add_session(game_id, start, end):
     """Adds one play session to playtime.json (minutes + last played)."""
     seconds = max(0, int(end - start))

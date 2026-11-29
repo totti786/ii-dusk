@@ -139,6 +139,8 @@ class Run:
         self.path = os.path.join(C.RUN_DIR, name + ".json")
         self.stop_path = os.path.join(C.RUN_DIR, name + ".stopping")
         self.log_path = os.path.join(C.LOG_DIR, name + ".log")
+        # Stays after the run (the window takes the .error file away), for `profile try`
+        self.result_path = os.path.join(C.LOG_DIR, name + ".result.json")
         self.record = {"id": self.gid, "title": game.get("title", ""), "pid": os.getpid(), "child": 0, "sid": 0,
                        "start": int(time.time()), "cover": (game.get("art") or {}).get("cover", ""),
                        "stage": "", "percent": None}
@@ -164,6 +166,10 @@ class Run:
 
     def fail(self, rec):
         C.write_json_atomic(self.path + ".error", dict(rec, id=self.gid, log=self.log_path, time=C.now()))
+        self.result(**rec)
+
+    def result(self, **fields):
+        C.write_json_atomic(self.result_path, dict(fields, id=self.gid, time=C.now()))
 
     def signalled(self, _sig, _frm):
         self.stopped = True
@@ -206,6 +212,8 @@ class Run:
         windows = self.game.get("source") in L.WINDOWS_SOURCES and self.game.get("platform") != "linux"
         launched = time.time()
         ready = None if windows else launched
+        if ready:
+            self.save(ready=ready)
         busy, quiet_since = False, launched
         settle = FRESH_SETTLE_SECONDS if fresh else SETTLE_SECONDS
         # Follow children that outlive the launcher (Wine, store launchers)
@@ -231,13 +239,13 @@ class Run:
                 else:
                     self.stage("")
                     # Time spent getting ready is not time played
-                    self.save(start=int(ready))
+                    self.save(start=int(ready), ready=ready)
                     SH.ping_running()
             time.sleep(1 if ready is None else 2)
         return ready
 
     def main(self):
-        for path in (self.stop_path, self.path + ".error"):
+        for path in (self.stop_path, self.path + ".error", self.result_path):
             try:
                 os.unlink(path)
             except OSError:
@@ -249,6 +257,7 @@ class Run:
         try:
             return self.launch()
         except Stopped:
+            self.result(stopped=True)
             self.forget()
             return 0
 
@@ -294,8 +303,11 @@ class Run:
         if counts:
             C.add_session(self.gid, played_from, end)
         problem = failure(started, ready, end, code, stopped)
+        outcome = {"code": code, "seconds": int(end - played_from), "started": ready is not None, "stopped": stopped}
         if problem:
-            self.fail(problem)
+            self.fail(dict(problem, **outcome))
+        else:
+            self.result(**outcome)
         self.forget()
         if counts and end - played_from >= 60 and C.settings().get("playtimeNotify", True):
             total = (C.read_json(C.PLAYTIME_PATH, {}) or {}).get(self.gid, {}).get("seconds", 0)
