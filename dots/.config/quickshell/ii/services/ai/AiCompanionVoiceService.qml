@@ -102,6 +102,7 @@ Scope {
         if (capture.running) capture.signal(15);
         root.submissionId = "";
         root.runId = "";
+        root.toolRun = "";
     }
     // The Settings switch for the orb as a whole.
     readonly property bool orbEnabled: Config.options.ai.voice.orbEnabled !== false
@@ -185,6 +186,10 @@ Scope {
         root.level = 0;
         if (AiCompanionUi.approval !== null)
             return;
+        if (root.toolRun.length > 0) { // a tool is still at work, and the answer follows it
+            root.phase = "thinking";
+            return;
+        }
         if (root.oneShot) {
             root.oneShot = false;
             root.active = false;
@@ -584,6 +589,21 @@ Scope {
     // This reads the growing reply and hands finished sentences to the same sentence-streamed
     // speaker the quick path uses. A reply that shrinks (a new segment after a tool call) starts over.
     property bool agentStreaming: false
+    /// The run whose tool call the orb is waiting on, until the run that answers it starts
+    property string toolRun: ""
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.active && root.toolRun.length > 0
+        property int quiet: 0
+        onRunningChanged: quiet = 0
+        // Nothing waits on a tool or on the model: no answer is coming
+        onTriggered: {
+            quiet = Ai.broker.pendingCount === 0 && !Ai.isGenerating ? quiet + 1 : 0;
+            if (quiet >= 4)
+                root.fail("The assistant did not answer after using a tool. Open the sidebar for details.");
+        }
+    }
     function agentReply() {
         const run = Ai.runCoordinator.runFor(root.runId);
         const id = String(run?.responseMessageId ?? "");
@@ -604,7 +624,7 @@ Scope {
     Timer {
         interval: 250
         repeat: true
-        running: root.active && root.route === "agent" && root.runId.length > 0 && !root.typed
+        running: root.active && root.route === "agent" && root.runId.length > 0 && root.toolRun.length === 0 && !root.typed
         onTriggered: root.agentStreamTick()
     }
     function speakChunk(chunk) {
@@ -913,6 +933,7 @@ Scope {
         const stopFullRun = root.submissionId.length > 0 || root.runId.length > 0;
         root.submissionId = "";
         root.runId = "";
+        root.toolRun = "";
         if (stopFullRun) Ai.stopGeneration();
         if (Ai.speechService.messageId.indexOf("orb:") === 0) Ai.speechService.stop();
         root.phase = "idle";
@@ -1073,6 +1094,13 @@ Scope {
             root.submissionId = "";
             root.runId = run;
         }
+        function onCurrentRunIdChanged() {
+            if (!root.active || root.toolRun.length === 0 || Ai.currentRunId.length === 0
+                    || Ai.currentRunId === root.toolRun)
+                return;
+            root.toolRun = "";
+            root.runId = Ai.currentRunId;
+        }
         function onSubmissionFailed(id, operation, error, recovery) {
             if (id === root.submissionId) root.fail("Voice request failed: " + error);
         }
@@ -1084,6 +1112,20 @@ Scope {
         function onResponseFinished(result) {
             if (!root.active || String(result.runId) !== root.runId) return;
             const message = Ai.messageByID[String(result.responseMessageId)];
+            // An API model's tool call ends one request; the answer comes in a later one, under
+            // a new run id. Until then this run's id is kept, so its approval is still found.
+            if (result.state === "completed" && (message?.toolCalls?.length ?? 0) > 0) {
+                if (root.agentStreaming) {
+                    root.drainSpeech(true);
+                    root.agentStreaming = false;
+                    if (Ai.speechService.streamOpen) Ai.speechService.endStream();
+                }
+                root.fastBuffer = "";
+                root.fastSent = 0;
+                root.toolRun = root.runId;
+                root.phase = "thinking";
+                return;
+            }
             root.runId = "";
             if (result.state !== "completed" || !message?.content) {
                 if (root.agentStreaming) { root.agentStreaming = false; Ai.speechService.stop(); }
