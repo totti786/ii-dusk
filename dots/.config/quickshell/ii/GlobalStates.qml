@@ -601,10 +601,13 @@ Singleton {
         const cleanPage = String(page ?? "").trim();
         const entry = Quickshell.shellPath("apps/gamecenter.qml");
         const floating = Config.options?.gameCenterApp?.openFloating ?? true;
-        const env = "II_GAMECENTER_INITIAL=" + root._launchArg(cleanPage);
+        // "couchToggle" flips a running window between couch and window view, and starts
+        // the app in couch mode when it isn't running
+        const env = "II_GAMECENTER_INITIAL=" + root._launchArg(cleanPage === "couchToggle" ? "couch" : cleanPage);
         const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1480 900]");
         const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Game Center)$\" })' >/dev/null 2>&1";
-        const call = cleanPage === "couch" ? "couch" : cleanPage.length > 0 ? "openPage \"$2\"" : "open";
+        const call = cleanPage === "couch" ? "couch" : cleanPage === "couchToggle" ? "toggleCouch"
+            : cleanPage.length > 0 ? "openPage \"$2\"" : "open";
         Quickshell.execDetached([
             "bash", "-c",
             "ENTRY=\"$1\"; if qs -p \"$ENTRY\" ipc call gamecenter " + call + " >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
@@ -2931,6 +2934,12 @@ Singleton {
         name: "gameCenterCouch"
         description: "Opens the Game Center in couch mode"
         onPressed: root.openGameCenterApp("couch")
+    }
+
+    GlobalShortcut {
+        name: "gameCenterCouchToggle"
+        description: "Switches the Game Center between couch mode and the window view"
+        onPressed: root.openGameCenterApp("couchToggle")
     }
 
     GlobalShortcut {

@@ -201,6 +201,13 @@ ApplicationWindow {
             root.requestActivate();
         }
 
+        /// Couch mode on, or back to the window view when it already is (Ctrl+Super+G)
+        function toggleCouch(): void {
+            store.couch = !store.couch;
+            root.raise();
+            root.requestActivate();
+        }
+
         function openGame(gameId: string): void {
             store.couch = false;
             store.openGame(gameId, "");

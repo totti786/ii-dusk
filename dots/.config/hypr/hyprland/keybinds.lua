@@ -137,6 +137,8 @@ hl.bind("CTRL + ALT + G", hl.dsp.global("quickshell:patchbayToggle"), { descript
 --##! Shell apps
 hl.bind("SUPER + CTRL + S", hl.dsp.global("quickshell:soundscapesToggle"), { description = "Soundscapes: Toggle the ambient sound mixer" })
 hl.bind("SUPER + CTRL + E", hl.dsp.global("quickshell:torrentsToggle"), { description = "Torrents: Toggle the torrent client" })
+hl.bind("SUPER + CTRL + G", hl.dsp.global("quickshell:gameCenterCouchToggle"), { description = "Game Center: Toggle couch mode" })
+hl.bind("SUPER + CTRL + SHIFT + G", hl.dsp.global("quickshell:gameCenterOpen"), { description = "Game Center: Open the window view" })
 -- App shortcuts: Super+Ctrl+letter opens an app you use, Ctrl+Alt+letter a system or hardware
 -- app, Super+Alt+letter an overlay (Notes, Clock and Usage live there). Shift on an app
 -- chord opens it as a window where it has one.
