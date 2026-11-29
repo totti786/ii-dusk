@@ -4,6 +4,7 @@ shell rescan what is running. All of it is best effort: with no shell, or anothe
 nothing happens and nothing fails.
 """
 
+import atexit
 import shutil
 import subprocess
 import time
@@ -13,10 +14,20 @@ _DEST = ["--session", "--dest", "org.kde.JobViewServer", "--object-path", "/Prog
 
 def _spawn(argv):
     try:
-        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
     except OSError:
-        pass
+        return None
+
+
+_open = set()
+
+
+@atexit.register
+def _close_open_jobs():
+    """A helper that exits mid-download (the window closed) takes its rings with it."""
+    for job in list(_open):
+        job.close()
 
 
 class ShellJob:
@@ -28,6 +39,7 @@ class ShellJob:
         self.title = title
         self.last = 0.0
         self.pct = 0
+        self.pending = None  # the last update's gdbus, which must land before the job is closed
         self.on = bool(shutil.which("gdbus"))
 
     def update(self, percent=None, text=""):
@@ -40,12 +52,22 @@ class ShellJob:
             return
         self.last = now
         msg = "%s: %s" % (self.title, text) if text else self.title
-        _spawn(["gdbus", "call"] + _DEST + ["--method", "org.kde.JobViewServer.UpdateProgress",
-                                             self.id, "Game Center", "input-gaming", str(self.pct), msg[:160]])
+        self.pending = _spawn(["gdbus", "call"] + _DEST + ["--method", "org.kde.JobViewServer.UpdateProgress",
+                                                           self.id, "Game Center", "input-gaming", str(self.pct), msg[:160]])
+        _open.add(self)
 
     def close(self):
-        if self.on:
-            _spawn(["gdbus", "call"] + _DEST + ["--method", "org.kde.JobViewServer.TerminateProgress", self.id])
+        """Removes the job once the last update has landed (the server creates a job on any
+        update, so an update arriving after the terminate would leave a ring behind)."""
+        _open.discard(self)
+        if not self.on:
+            return
+        if self.pending is not None:
+            try:
+                self.pending.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+        _spawn(["gdbus", "call"] + _DEST + ["--method", "org.kde.JobViewServer.TerminateProgress", self.id])
 
     def __enter__(self):
         return self

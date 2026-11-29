@@ -17,6 +17,11 @@ import qs.modules.common
  *               Native Linux Steam games keep their own window class and are only shown
  *               for those two minutes (a known gap).
  *
+ * A Steam launch ends for good once its window closes, or once the grace period passes with
+ * no window, so playing the game from Steam later does not bring an old marker back. When
+ * a Steam game the user watched closes after a minute or more, this sends the playtime
+ * notification (gc_run sends it for its own games); Steam keeps the playtime itself.
+ *
  * No polling: the directory is read once at start and again whenever the Game Center pings
  * (`qs -c ii ipc call gamecenter runningChanged`). This never deletes the app's files.
  */
@@ -47,9 +52,10 @@ Singleton {
         let best = null;
         for (const r of root.records) {
             if (r.steamAppId) {
-                const key = `${r.id}@${r.start}`;
+                if (root.ended[`${r.id}@${r.start}`])
+                    continue;
                 const win = root.steamClasses[String(r.steamAppId)] === true;
-                if (!win && (root.ended[key] || root.now - r.start > root.steamGraceSec))
+                if (!win && root.now - r.start > root.steamGraceSec)
                     continue;
             }
             if (!best || r.start > best.start)
@@ -60,8 +66,20 @@ Singleton {
     readonly property bool active: root.current !== null
     readonly property int elapsedSec: root.current ? Math.max(0, Math.round(root.now - root.current.start)) : 0
 
-    // A Steam window that closes ends that launch for good, even inside the grace period
-    onSteamClassesChanged: {
+    /// A Steam marker still waiting for its window
+    readonly property bool steamPending: {
+        for (const r of root.records)
+            if (r.steamAppId && !root.ended[`${r.id}@${r.start}`] && root.now - r.start <= root.steamGraceSec)
+                return true;
+        return false;
+    }
+
+    onSteamClassesChanged: root.sweep()
+    onRecordsChanged: root.sweep()
+    onNowChanged: root.sweep()
+
+    /// Ends Steam launches whose window closed, or that never got one within the grace period
+    function sweep(): void {
         const seen = Object.assign({}, root._seen);
         const ended = Object.assign({}, root.ended);
         let changed = false;
@@ -69,16 +87,31 @@ Singleton {
             if (!r.steamAppId)
                 continue;
             const key = `${r.id}@${r.start}`;
-            if (root.steamClasses[String(r.steamAppId)])
+            if (ended[key])
+                continue;
+            if (root.steamClasses[String(r.steamAppId)]) {
                 seen[key] = true;
-            else if (seen[key] && !ended[key]) {
+            } else if (seen[key] || root.now - r.start > root.steamGraceSec) {
                 ended[key] = true;
                 changed = true;
+                const played = Math.round(Date.now() / 1000 - r.start);
+                if (seen[key] && r.notify !== false && played >= 60)
+                    Quickshell.execDetached(["notify-send", "-a", "Game Center", "-i", "input-gaming",
+                        r.title || Translation.tr("Game"), Translation.tr("Played for %1").arg(root.durationText(played))]);
             }
         }
         root._seen = seen;
         if (changed)
             root.ended = ended;
+    }
+
+    /// "1 h 5 min", as gc_run words it
+    function durationText(sec: int): string {
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        if (h > 0)
+            return m > 0 ? `${h} h ${m} min` : `${h} h`;
+        return `${Math.max(1, m)} min`;
     }
 
     function elapsedText(sec: int): string {
@@ -111,11 +144,11 @@ Singleton {
 
     Component.onCompleted: root.rescan()
 
-    // Ticks only while there are records, for the elapsed time and the Steam grace period
+    // Ticks only while a game shows or a Steam launch waits for its window
     Timer {
         interval: 15000
         repeat: true
-        running: root.records.length > 0
+        running: root.current !== null || root.steamPending
         triggeredOnStart: true
         onTriggered: root.now = Date.now() / 1000
     }
@@ -134,7 +167,7 @@ for f in glob.glob(os.path.join(sys.argv[1], "*.json")) + glob.glob(os.path.join
         pid = int(r.get("pid") or 0)
         if pid <= 0 or not os.path.exists("/proc/%d" % pid):
             continue
-    out.append({k: r.get(k) for k in ("id", "title", "start", "cover", "pid", "steamAppId") if r.get(k) is not None})
+    out.append({k: r.get(k) for k in ("id", "title", "start", "cover", "pid", "steamAppId", "notify") if r.get(k) is not None})
 print(json.dumps(out))
 `, root.runDir]
         stdout: StdioCollector {

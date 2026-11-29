@@ -303,7 +303,8 @@ def _steam_marker(g):
             pass
     C.write_json_atomic(os.path.join(C.RUN_DIR, C.safe_name(g["id"]) + ".steam"),
                         {"id": g["id"], "title": g.get("title", ""), "steamAppId": int(g["appid"]), "start": int(now),
-                         "cover": (g.get("art") or {}).get("cover", "")})
+                         "cover": (g.get("art") or {}).get("cover", ""),
+                         "notify": C.settings().get("playtimeNotify", True) is not False})
     SH.ping_running()
 
 
@@ -939,8 +940,15 @@ def handle(msg):
         emit({"id": rid, "event": "error", "message": str(e) or e.__class__.__name__})
 
 
+def _on_term(_sig, _frm):
+    # Killed with the window: take any download rings off the island first
+    SH._close_open_jobs()
+    os._exit(0)
+
+
 def main():
     C.ensure_dirs()
+    signal.signal(signal.SIGTERM, _on_term)
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=6)
     emit({"event": "ready", "home": C.HOME, "data": C.DATA_DIR, "gamesDir": C.settings().get("gamesDir")})
     for line in sys.stdin:

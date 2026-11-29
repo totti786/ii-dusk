@@ -6281,6 +6281,10 @@ Singleton {
                         property bool enable: false
                         property string side: "right"
                     }
+                    property JsonObject gameCenter: JsonObject {
+                        property bool enable: true
+                        property string side: "right"
+                    }
                     property JsonObject soundscapes: JsonObject {
                         property bool enable: true
                         property string side: "right"
