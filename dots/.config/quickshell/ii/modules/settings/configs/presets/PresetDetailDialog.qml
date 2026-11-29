@@ -124,6 +124,7 @@ WindowDialog {
     // Screenshots come from the repository over the network, so the strip is
     // only there once at least one of them has actually been named.
     Flickable {
+        id: shotFlick
         WheelScroll {}
         Layout.fillWidth: true
         Layout.preferredHeight: 170

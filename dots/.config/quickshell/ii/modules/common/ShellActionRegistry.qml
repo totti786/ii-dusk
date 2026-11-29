@@ -60,7 +60,9 @@ Singleton {
             hubMode: ["hub mode", "dock", "display", "relogio", "clock", "ambient"],
             liveDraw: ["draw", "desenhar", "desenho", "sketch", "pen", "caneta", "stylus", "annotate", "anotar"],
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
-            calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"]
+            calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
+            gallery: ["gallery", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
+            filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
         };
         return base.concat(extras[action.id] ?? []);
     }
@@ -101,11 +103,13 @@ Singleton {
         { id: "torrents", name: "Torrents", icon: "downloading", category: "shell", searchable: true, enabled: () => true },
         { id: "diwan", name: "Diwan", icon: "auto_stories", category: "shell", searchable: true, enabled: () => true },
         { id: "quran", name: "Quran", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
-        { id: "health", name: "System Health", icon: "monitor_heart", category: "shell", searchable: true, enabled: () => true }
+        { id: "health", name: "System Health", icon: "monitor_heart", category: "shell", searchable: true, enabled: () => true },
+        { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
+        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? false }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "imageViewer", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "imageViewer", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gallery", "filemanager"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -264,6 +268,14 @@ Singleton {
         }
         if (actionId === "calendar") {
             GlobalStates.openCalendarApp("");
+            return;
+        }
+        if (actionId === "gallery") {
+            GlobalStates.openGalleryApp("");
+            return;
+        }
+        if (actionId === "filemanager") {
+            GlobalStates.openStandaloneFileManagerApp("");
             return;
         }
         // Opening from search must not close an app that is already open behind it; the

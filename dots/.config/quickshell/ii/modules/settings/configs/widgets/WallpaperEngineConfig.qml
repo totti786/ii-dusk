@@ -285,7 +285,10 @@ Item {
                     }
 
                     GridView {
-                        WheelScroll {}
+                        WheelScroll {
+                            id: wpeWheelScroll
+                            onScrolled: wpeArrowAnim.stop()
+                        }
                         id: wpeGrid
                         anchors.fill: parent
                         cellWidth: 200
@@ -295,8 +298,14 @@ Item {
                         model: wpeWallpapersModel
                         interactive: true
 
-                        Behavior on contentX {
-                            NumberAnimation { duration: Appearance.dur(300); easing.type: Easing.OutQuad }
+                        // The arrow buttons' glide. Not a Behavior: one would also chase every
+                        // frame of a touchpad glide
+                        NumberAnimation {
+                            id: wpeArrowAnim
+                            target: wpeGrid
+                            property: "contentX"
+                            duration: Appearance.dur(300)
+                            easing.type: Easing.OutQuad
                         }
 
                         delegate: Rectangle {
@@ -524,7 +533,9 @@ Item {
                         }
 
                         onClicked: {
-                            wpeGrid.contentX = Math.max(0, wpeGrid.contentX - 400);
+                            wpeWheelScroll.stopMotion();
+                            wpeArrowAnim.to = Math.max(0, wpeGrid.contentX - 400);
+                            wpeArrowAnim.restart();
                         }
                     }
 
@@ -552,7 +563,9 @@ Item {
                         }
 
                         onClicked: {
-                            wpeGrid.contentX = Math.min(wpeGrid.contentWidth - wpeGrid.width, wpeGrid.contentX + 400);
+                            wpeWheelScroll.stopMotion();
+                            wpeArrowAnim.to = Math.min(wpeGrid.contentWidth - wpeGrid.width, wpeGrid.contentX + 400);
+                            wpeArrowAnim.restart();
                         }
                     }
                 }

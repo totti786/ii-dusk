@@ -905,6 +905,7 @@ Item {
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
+
                         delegate: CategoryChip {
                             required property var modelData
                             label: modelData.label
@@ -994,6 +995,7 @@ Item {
                         spacing: 6
                         boundsBehavior: Flickable.StopAtBounds
                         model: root.categories
+
                         delegate: CategoryChip {
                             required property var modelData
                             label: modelData.label

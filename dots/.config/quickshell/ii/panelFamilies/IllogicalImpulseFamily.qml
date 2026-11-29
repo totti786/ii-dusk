@@ -105,12 +105,6 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/notes/NotesApp.qml")
     }
     PanelUrlLoader {
-        // Same shape as the notes app: the Scope holds the keybind and IPC target, the
-        // window is built only while the clock app is open.
-        extraCondition: Config.options.clockApp?.enable ?? true
-        panelUrl: Qt.resolvedUrl("../modules/ii/clock/ClockApp.qml")
-    }
-    PanelUrlLoader {
         // Multi-provider weather window; the Scope holds the keybind and IPC target.
         extraCondition: Config.options.weatherApp?.enable ?? true
         panelUrl: Qt.resolvedUrl("../modules/ii/weather/WeatherApp.qml")
@@ -406,6 +400,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/wallpaperSelector/WallpaperSelector.qml")
     }
     PanelUrlLoader {
+        extraCondition: GlobalStates.barEnabled && Config.options.appearance.fakeScreenRounding === 3
         panelUrl: Qt.resolvedUrl("../modules/ii/wrappedFrame/WrappedFrame.qml")
     }
     PanelUrlLoader {

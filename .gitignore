@@ -121,3 +121,10 @@ qmldir
 
 # Wallpaper video thumbnails are generated per machine and named after personal files.
 /dots/.config/hypr/custom/scripts/mpvpaper_thumbnails/
+
+/dots/.config/quickshell/ii/RAM_ARCHITECTURE_PLAN.md
+/dots/.config/quickshell/ii/RAM_OPTIMIZATION_PLAN.md
+/dots/.config/quickshell/ii/build
+/dots/.config/quickshell/ii/plugins/mpv-wallpaper/.qmlls.ini
+/dots/.config/quickshell/ii/scripts/gallery/gallery_helper
+/dots/.config/quickshell/ii/scripts/filemanager/fs_helper

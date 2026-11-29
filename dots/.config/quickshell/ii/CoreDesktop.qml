@@ -14,7 +14,7 @@ Scope {
 
     readonly property bool activeFamily: Config.ready && Config.options.panelFamily === "ii"
     property bool barExtraCondition: true
-    readonly property bool usingWrappedFrame: Config.options.appearance.fakeScreenRounding === 3
+    readonly property bool usingWrappedFrame: GlobalStates.barEnabled && Config.options.appearance.fakeScreenRounding === 3
     readonly property bool barBot: BarPlacement.bottom
     readonly property bool barVert: BarPlacement.vertical
     readonly property bool wallpaperReady: !Config.options.background.enable
@@ -74,12 +74,12 @@ Scope {
         priority: 5
     }
     PanelUrlLoader {
-        extraCondition: root.activeFamily && (root.wallpaperReady || StartupState.desktopReady) && !BarPlacement.vertical && root.barExtraCondition && !GlobalStates.connectModeActive
+        extraCondition: GlobalStates.barEnabled && root.activeFamily && (root.wallpaperReady || StartupState.desktopReady) && !BarPlacement.vertical && root.barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("modules/ii/bar/Bar.qml")
         priority: 4
     }
     PanelUrlLoader {
-        extraCondition: root.activeFamily && (root.wallpaperReady || StartupState.desktopReady) && BarPlacement.vertical && root.barExtraCondition && !GlobalStates.connectModeActive
+        extraCondition: GlobalStates.barEnabled && root.activeFamily && (root.wallpaperReady || StartupState.desktopReady) && BarPlacement.vertical && root.barExtraCondition && !GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("modules/ii/verticalBar/VerticalBar.qml")
         priority: 4
     }

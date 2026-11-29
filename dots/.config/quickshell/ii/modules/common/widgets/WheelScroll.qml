@@ -41,6 +41,9 @@ WheelHandler {
         && root.view.visible && root.view.enabled
         && root.maxPosition - root.minPosition > 1
 
+    /// The wheel moved the view. Unlike a drag, this raises no movementStarted.
+    signal scrolled()
+
     // The names ScrollWheel reads its settings from. Keep these as properties
     // so the controls update live while the shell is running.
     readonly property bool fasterTouchpadScroll: Config.options?.interactions?.scrolling?.fasterTouchpadScroll ?? false
@@ -122,6 +125,8 @@ WheelHandler {
 
     onWheel: event => {
         event.accepted = root.handleWheel(root.axisDelta(event), root.axisPixelDelta(event), event.phase);
+        if (event.accepted)
+            root.scrolled();
     }
 
     // WheelHandler takes no child objects, so the glide hangs off a property.

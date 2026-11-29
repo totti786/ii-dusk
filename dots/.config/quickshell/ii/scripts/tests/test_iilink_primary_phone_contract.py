@@ -29,9 +29,11 @@ class PrimaryPhoneTest(unittest.TestCase):
         self.assertIn("> Number(best.lastSeen", primary)
 
     def test_the_device_the_sidebar_gets_is_the_primary_peer(self):
-        device = self.link.split("readonly property var phoneDevice:", 1)[1].split("function ", 1)[0]
-        self.assertIn("root.primaryPeer", device)
-        self.assertIn("root.connections[peer.id]", device)
+        devices = self.link.split("readonly property var phoneDevices:", 1)[1].split("function ", 1)[0]
+        self.assertIn("root.primaryPeer", devices, "the primary peer must lead the device list")
+        self.assertIn(".sort(", devices)
+        self.assertIn("root.connections[peer.id]", devices)
+        self.assertIn("readonly property var phoneDevice: root.phoneDevices.", devices)
 
     def test_nothing_reads_the_list_position_as_a_device(self):
         for path in SERVICES.glob("*.qml"):

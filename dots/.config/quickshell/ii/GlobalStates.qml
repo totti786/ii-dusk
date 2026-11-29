@@ -139,9 +139,35 @@ Singleton {
     /// A reminder the Reminders tab should open in its editor, consumed on arrival.
     property string reminderToOpen: ""
 
+    /// Standalone Clock app (apps/clock.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS while alarms/timers keep running in the shell.
     function openClockApp(tab = ""): void {
-        root.clockAppPendingTab = String(tab ?? "");
-        root.clockAppOpen = true;
+        if (!(Config.options?.clockApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/clock.qml");
+        const cleanTab = String(tab ?? "").trim();
+        const floating = Config.options?.clockApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_CLOCK_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_CLOCK_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_CLOCK_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_CLOCK_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call clock open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanTab
+        ]);
+    }
+
+    function closeClockApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/clock.qml"), "ipc", "call", "clock", "quit"]);
+    }
+
+    function toggleClockApp(): void {
+        const entry = Quickshell.shellPath("apps/clock.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call clock quit >/dev/null 2>&1 || qs -c ii ipc call clock open >/dev/null 2>&1",
+            "--", entry
+        ]);
     }
 
     /// The Panadoro window (habits, tasks and focus sessions), built on demand like the clock app.
@@ -540,6 +566,53 @@ Singleton {
             "bash", "-c",
             "ENTRY=\"$1\"; DATE=\"\"; MODE=\"$2\"; qs -p \"$ENTRY\" ipc call calendar open \"$MODE\" >/dev/null 2>&1 || { " + launchScript + "; }",
             "--", entry, cleanMode
+        ]);
+    }
+
+    /// Standalone Gallery app (apps/gallery.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    function openGalleryApp(tab = "", path = ""): void {
+        if (!(Config.options?.galleryApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/gallery.qml");
+        const cleanTab = String(tab ?? "").trim();
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.galleryApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 1240 780] env II_GALLERY_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 1240 780] env II_GALLERY_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_GALLERY_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_GALLERY_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        if (cleanPath.length > 0) {
+            Quickshell.execDetached([
+                "bash", "-c",
+                "ENTRY=\"$1\"; TAB=\"$2\"; FILE=\"$3\"; qs -p \"$ENTRY\" ipc call gallery openPath \"$FILE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+                "--", entry, cleanTab, cleanPath
+            ]);
+            return;
+        }
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call gallery open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanTab
+        ]);
+    }
+
+    /// Upstream's standalone File Manager app, off by default: the fork's own Files app
+    /// (openFileManagerApp) keeps every existing entry point. Runs in its own qs -p process so closing
+    /// it returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    function openStandaloneFileManagerApp(path = "", newTab = false): void {
+        if (!(Config.options?.fileManagerApp?.enable ?? false))
+            return;
+        const entry = Quickshell.shellPath("apps/filemanager.qml");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.fileManagerApp?.openFloating ?? true;
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 1440 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 1440 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
+            : "II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const ipcMethod = newTab ? "openTab" : "open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; TARGET=\"$2\"; qs -p \"$ENTRY\" ipc call filemanager " + ipcMethod + " \"$TARGET\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanPath
         ]);
     }
 
@@ -1908,7 +1981,7 @@ Singleton {
     }
 
     function isScreenAllowedForBar(screen) {
-        if (!screen)
+        if (!screen || !root.barEnabled)
             return false;
         if (!Config.ready)
             return true;
@@ -2699,6 +2772,118 @@ Singleton {
     }
 
     IpcHandler {
+        target: "clock"
+
+        function open(): void {
+            root.openClockApp("");
+        }
+
+        function openTab(tab: string): void {
+            root.openClockApp(String(tab ?? ""));
+        }
+
+        function close(): void {
+            root.closeClockApp();
+        }
+
+        function quit(): void {
+            root.closeClockApp();
+        }
+
+        function toggle(): void {
+            root.toggleClockApp();
+        }
+    }
+
+    GlobalShortcut {
+        name: "clockOpen"
+        description: "Opens the standalone Clock app"
+        onPressed: root.openClockApp("")
+    }
+
+    GlobalShortcut {
+        name: "clockToggle"
+        description: "Toggles the standalone Clock app"
+        onPressed: root.toggleClockApp()
+    }
+
+    GlobalShortcut {
+        name: "clockClose"
+        description: "Closes the standalone Clock app"
+        onPressed: root.closeClockApp()
+    }
+
+    IpcHandler {
+        target: "gallery"
+
+        function open(): void {
+            root.openGalleryApp("");
+        }
+
+        function openTab(tab: string): void {
+            root.openGalleryApp(tab);
+        }
+
+        function openPath(path: string): void {
+            root.openGalleryApp("", path);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/gallery.qml"), "ipc", "call", "gallery", "quit"]);
+        }
+
+        function setAvatar(path: string): void {
+            const src = String(path ?? "").trim();
+            if (!src || !Config.ready || !Config.options?.userProfile)
+                return;
+            const extMatch = /\.([a-zA-Z0-9]+)$/.exec(src);
+            const ext = extMatch ? extMatch[1].toLowerCase() : "png";
+            const dest = `${Directories.shellConfig}/profile.${ext}`;
+            const pngDest = `${Directories.shellConfig}/profile.png`;
+            Quickshell.execDetached([
+                "sh", "-c",
+                'mkdir -p "$1" && cp -f -- "$2" "$3" && cp -f -- "$2" "$4" && cp -f -- "$2" "$HOME/.face" 2>/dev/null || true',
+                "sh", Directories.shellConfig, src, dest, pngDest
+            ]);
+            Config.options.userProfile.imageStyle = "custom";
+            Config.options.userProfile.imagePath = "";
+            Config.options.userProfile.imagePath = dest;
+        }
+    }
+
+    GlobalShortcut {
+        name: "galleryOpen"
+        description: "Opens the standalone Gallery app"
+        onPressed: root.openGalleryApp("")
+    }
+
+    IpcHandler {
+        target: "filemanager"
+
+        function open(): void {
+            root.openStandaloneFileManagerApp("");
+        }
+
+        function openPath(path: string): void {
+            root.openStandaloneFileManagerApp(String(path ?? ""), false);
+        }
+
+        function openTab(path: string): void {
+            root.openStandaloneFileManagerApp(String(path ?? ""), true);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/filemanager.qml"), "ipc", "call", "filemanager", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "fileManagerOpen"
+        description: "Opens the standalone File Manager app"
+        onPressed: root.openStandaloneFileManagerApp("")
+    }
+
+    IpcHandler {
         target: "osd"
 
         function trigger(): void {
@@ -2951,6 +3136,7 @@ Singleton {
     // IPC and buttons open nothing instead of an empty window. Policies has no switch of
     // its own: it is off when none of its tabs is (mirrors SidebarPoliciesContent.tabs).
     // ii family only: the tablet drives its own shade through the same flags.
+    readonly property bool barEnabled: !Config.ready || !PanelFamily.isIi || (Config.options.bar.enable ?? true)
     readonly property bool dashboardEnabled: !Config.ready || !PanelFamily.isIi || (Config.options.sidebar.dashboardEnabled ?? true)
     readonly property bool policiesEnabled: {
         if (!Config.ready || !PanelFamily.isIi)
@@ -3442,6 +3628,44 @@ Singleton {
     property var isAppOnHomeScreenHandler: null
     property var clearHomeScreenAppsHandler: null
     property int homeScreenAppsRevision: 0
+
+    /// Launches a DesktopEntry (or DesktopAction) through Hyprland's exec
+    /// dispatcher pinned to the active workspace at launch time so switching
+    /// workspaces while the app starts keeps the new window on its origin
+    /// workspace. Falls back to `entry.execute()` when no command is exposed.
+    function launchDesktopEntry(entry, monitorName = ""): bool {
+        if (!entry)
+            return false;
+        const rawCmd = entry.command;
+        const cmdList = rawCmd ? Array.from(rawCmd).map(a => String(a)).filter(a => a.length > 0) : [];
+        if (cmdList.length === 0) {
+            entry.execute();
+            return true;
+        }
+        const quoteSh = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+        const hasEnvPrefix = /^[A-Za-z_][A-Za-z0-9_]*=/.test(cmdList[0]);
+        const quotedArgs = (hasEnvPrefix ? ["env"].concat(cmdList) : cmdList).map(quoteSh).join(" ");
+        const runInTerminal = Boolean(entry.runInTerminal);
+        let shellCmd = runInTerminal
+            ? `exec ${Config.options.apps.terminal} -e ${quotedArgs}`
+            : `exec ${quotedArgs}`;
+        const workDir = String(entry.workingDirectory ?? "").trim();
+        if (workDir.length > 0)
+            shellCmd = `cd ${quoteSh(workDir)} && ${shellCmd}`;
+
+        const mon = monitorName
+            ? Hyprland.monitors.values.find(m => m.name === monitorName)
+            : Hyprland.focusedMonitor;
+        const wsId = mon?.activeWorkspace?.id ?? 0;
+        const rulePrefix = wsId > 0 ? `[workspace ${wsId} silent] ` : "";
+        const luaArg = (rulePrefix + shellCmd)
+            .replace(/\\/g, "\\\\")
+            .replace(/"/g, '\\"')
+            .replace(/\n/g, "\\n")
+            .replace(/\r/g, "\\r");
+        Hyprland.dispatch(`hl.dsp.exec_cmd("${luaArg}")`);
+        return true;
+    }
 
     function toggleLeftSidebar(monitorName, fromKeybind) {
         if (PanelFamily.nativeAppWindows) {

@@ -229,13 +229,7 @@ Singleton {
         if (!app)
             return false;
         AppUsage.recordLaunch(app.id);
-        if (!app.runInTerminal) {
-            app.execute();
-        } else {
-            const args = app.command.map(arg => "'" + StringUtils.shellSingleQuoteEscape(arg) + "'").join(" ");
-            Quickshell.execDetached(["bash", "-c", `${Config.options.apps.terminal} -e ${args}`]);
-        }
-        return true;
+        return GlobalStates.launchDesktopEntry(app, GlobalStates.activeSearchMonitor);
     }
 
     function aliasAvailable(entry): bool {
@@ -3898,6 +3892,7 @@ Singleton {
                     continue;
                 result.push(resultComp.createObject(null, {
                     key: "shell:" + action.id,
+                    id: "shell:" + action.id,
                     name: Translation.tr(action.name),
                     type: action.app ? Translation.tr("App") : Translation.tr("Shell"),
                     comment: action.app ? Translation.tr("Shell app") : Translation.tr(action.category),

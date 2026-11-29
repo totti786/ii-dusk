@@ -18,9 +18,10 @@ Singleton {
             : SystemClock.Minutes
     }
 
+    readonly property int hours: clock.date.getHours()
     readonly property bool use12HourClock: /a/i.test(Config.options?.time?.format ?? "hh:mm")
-    readonly property string time: Qt.locale().toString(clock.date, Config.options?.time?.format ?? "hh:mm")
-    readonly property string shortDate: Qt.locale().toString(clock.date, Config.options?.time?.shortDateFormat ?? "dd/MM")
-    readonly property string date: Qt.locale().toString(clock.date, Config.options?.time?.dateWithYearFormat ?? "dd/MM/yyyy")
-    readonly property string longDate: Qt.locale().toString(clock.date, Config.options?.time?.dateFormat ?? "dddd, dd/MM")
+    readonly property string time: Translation.formatDate(clock.date, Config.options?.time?.format ?? "hh:mm")
+    readonly property string shortDate: Translation.formatDate(clock.date, Config.options?.time?.shortDateFormat ?? "dd/MM")
+    readonly property string date: Translation.formatDate(clock.date, Config.options?.time?.dateWithYearFormat ?? "dd/MM/yyyy")
+    readonly property string longDate: Translation.formatDate(clock.date, Config.options?.time?.dateFormat ?? "dddd, dd/MM")
 }

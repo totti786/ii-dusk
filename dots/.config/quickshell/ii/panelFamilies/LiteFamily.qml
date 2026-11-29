@@ -232,11 +232,6 @@ Scope {
     }
 
     PanelUrlLoader {
-        extraCondition: Config.options.clockApp?.enable ?? true
-        panelUrl: Qt.resolvedUrl("../modules/ii/clock/ClockApp.qml")
-    }
-
-    PanelUrlLoader {
         extraCondition: Config.options.weatherApp?.enable ?? true
         panelUrl: Qt.resolvedUrl("../modules/ii/weather/WeatherApp.qml")
     }

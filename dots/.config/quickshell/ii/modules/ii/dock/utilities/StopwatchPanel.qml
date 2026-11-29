@@ -111,6 +111,7 @@ ColumnLayout {
         spacing: 3
         boundsBehavior: Flickable.StopAtBounds
         model: panel.laps.length
+
         delegate: Rectangle {
             id: lapRow
             required property int index
