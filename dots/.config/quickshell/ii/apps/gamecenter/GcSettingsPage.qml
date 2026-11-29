@@ -199,6 +199,13 @@ Item {
                     options: [{ value: "", label: Translation.tr("Newest") }].concat(root.runners.protons.map(p => ({ value: p.path, label: p.name })))
                     onPicked: v => root.store.setSetting("defaultProton", v)
                 }
+                GcGpuOptions {
+                    Layout.fillWidth: true
+                    gpus: root.runners.gpus ?? []
+                    value: root.store.setting("gpu")
+                    note: Translation.tr("Used for every game that doesn't choose its own.")
+                    onPicked: v => root.store.setSetting("gpu", v)
+                }
                 GcToggleRow {
                     iconName: "speed"
                     label: "GameMode"
@@ -221,14 +228,15 @@ Item {
                     isOn: !!root.store.setting("gamescope") && root.runners.gamescope
                     onFlipped: v => root.store.setSetting("gamescope", v)
                 }
-                GcField {
+                GcGamescopeOptions {
                     Layout.fillWidth: true
                     visible: root.runners.gamescope
-                    label: Translation.tr("gamescope options")
-                    mono: true
-                    text: root.store.setting("gamescopeArgs")
-                    placeholder: "-W 2560 -H 1440 -r 144 -F fsr -f"
-                    input.onEditingFinished: root.store.setSetting("gamescopeArgs", text)
+                    readonly property string custom: root.store.setting("gamescopeArgs")
+                    defaultValue: root.runners.gamescopeDefault || "-f"
+                    value: custom && custom.trim() !== "-f" ? custom : defaultValue
+                    display: root.runners.display ?? ({})
+                    // The default stays unsaved, so it follows the display
+                    onEdited: args => root.store.setSetting("gamescopeArgs", args.trim() === defaultValue ? "" : args)
                 }
             }
 

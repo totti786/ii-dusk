@@ -29,6 +29,7 @@ import gc_common as C  # noqa: E402
 import gc_compat as CP  # noqa: E402
 import gc_protondb as PDB  # noqa: E402
 import gc_components as CO  # noqa: E402
+import gc_gpu as G  # noqa: E402
 import gc_launch as L  # noqa: E402
 import gc_local as LO  # noqa: E402
 import gc_pad as P  # noqa: E402
@@ -254,7 +255,7 @@ def op_protondb_apply(rid, p):
     """A report's launch options and flags as an options patch for the window to apply;
     environment variables are added to the game's own, not put in their place."""
     g = game(p["gameId"])
-    res = PDB.parse_launch_options(p.get("launchOptions") or "", p.get("flags") or [])
+    res = PDB.parse_launch_options(p.get("launchOptions") or "", p.get("flags") or [], L.display())
     if not res["ok"]:
         raise RuntimeError(res["reason"])
     patch = res["patch"]
@@ -264,7 +265,7 @@ def op_protondb_apply(rid, p):
             k, v = part.split("=", 1)
             have[k] = v
         patch["env"] = " ".join(shlex.quote("%s=%s" % kv) for kv in have.items())
-    reply(rid, patch=patch)
+    reply(rid, patch=patch, adjusted=res["adjusted"])
 
 
 def op_steam_launch_options(rid, p):
@@ -631,9 +632,13 @@ def op_runners(rid, p):
             wine_v = subprocess.run(["wine", "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             pass
+    screen = L.display()
+    gpus = G.cards()
     reply(rid, protons=S.proton_builds(), umu=bool(C.which("umu-run")), wine=wine_v, wines=CO.installed("wine"),
           dxvk=CO.installed("dxvk"), vkd3d=CO.installed("vkd3d"), nvapi=CO.installed("nvapi"),
           gamescope=bool(C.which("gamescope")), mangohud=bool(C.which("mangohud")), gamemode=bool(C.which("gamemoderun")),
+          display=screen, gamescopeDefault=L.gamescope_default(screen), gpus=gpus,
+          gpuEnv={c: G.env_for(c, gpus) for c in ["auto", "integrated"] + [g["id"] for g in gpus]},
           mangohudConfig=L.mangohud_config(write=False) if C.which("mangohud") else "",
           mangohudOwnConfig=os.path.isfile(os.path.join(C.XDG_CONFIG, "MangoHud", "MangoHud.conf")))
 

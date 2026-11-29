@@ -20,6 +20,10 @@ It shows Steam games, Windows `.exe` games and installers, Epic, GOG and Amazon 
 
 The desktop entry uses `Categories=Utility`, not `Game`. Every `qs -p` window has class `org.quickshell`, so with `Game` the GameDetector would think a game is running whenever this window is open.
 
+## Couch mode
+
+`GcCouchMode`: four shelves (Recent, Installed, Favourites, All) as a row of titled covers. Stopping a running game takes two presses. Controllers are read from the device, so couch mode ignores them while another window, such as the game, has focus. Sizes scale with the screen, from 0.8 to the full size at 1920 × 1080 and up.
+
 ## Layout
 
 - `apps/gamecenter.qml`: the window, its shortcuts and its IPC.
@@ -62,6 +66,18 @@ The runner is chosen in this order:
 With Wine, before launch `gc_run` creates the prefix (`wineboot -u`) if needed and copies in the chosen DXVK/VKD3D/NVAPI DLLs. It only copies them when the choice changed; `.gc-components.json` in the prefix records the last choice. It also sets `WINEDLLOVERRIDES=…=n,b`.
 
 Each game can choose its own runner, Proton or Wine build, graphics layers and Proton flags. Options left on Default follow the defaults in Settings and on the Runners page.
+
+`GcGamescopeOptions` offers window mode, resolutions, upscaling, sharpness, scaling, frame limit and a few switches, all editing one argument line (`GcGamescope.js`) that can also be typed by hand; arguments it does not know are kept.
+
+gamescope options left unset are `-W <width> -H <height> -f` for the focused display, read at launch. The line written into Steam's launch options is fixed at the moment you save it.
+
+### Graphics card
+
+On a computer with two cards, games run on the dedicated one unless Settings or the game says otherwise (`gc_gpu`, detection shared with the performance overlay). NVIDIA's own driver gets `__NV_PRIME_RENDER_OFFLOAD`, `__VK_LAYER_NV_optimus` and `__GLX_VENDOR_LIBRARY_NAME`; Mesa drivers get `DRI_PRIME`. A game's own environment variables win. Steam games get these in the launch line, so they apply once it is saved in Steam. With gamescope on, gamescope gets the same variables. None of this has been tried on a real two-card computer yet.
+
+### ProtonDB launch lines
+
+**Use** on a community report keeps what is about the game and replaces what is about the reporter's computer: graphics card variables and `prime-run` become the Graphics card setting, variables naming the reporter's exact card are dropped, and gamescope gets this screen's resolution, with the frame limit capped at its refresh rate.
 
 ## Linux compatibility
 

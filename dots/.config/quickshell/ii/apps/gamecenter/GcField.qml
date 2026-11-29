@@ -21,8 +21,10 @@ ColumnLayout {
     spacing: 6
 
     StyledText {
+        Layout.fillWidth: true
         visible: root.label.length > 0
         text: root.label
+        wrapMode: Text.Wrap
         color: Appearance.colors.colOnLayer2
         font.pixelSize: Appearance.font.pixelSize.small
         font.variableAxes: ({ "wght": 600 })

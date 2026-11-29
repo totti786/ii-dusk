@@ -70,6 +70,24 @@ Item {
             }
         }
     }
+    /// This game's gamescope options, while it runs inside gamescope
+    component GamescopeOptions: GcGamescopeOptions {
+        Layout.fillWidth: true
+        visible: !!root.opt("gamescope") && root.runners.gamescope
+        value: root.shownGamescopeArgs
+        defaultValue: root.inheritedGamescopeArgs
+        display: root.runners.display ?? ({})
+        // The inherited value is never pinned to the game
+        onEdited: args => root.setOpt("gamescopeArgs",
+            ["", root.inheritedGamescopeArgs].includes(args.trim()) ? "default" : args)
+    }
+    component GpuOptions: GcGpuOptions {
+        Layout.fillWidth: true
+        perGame: true
+        gpus: root.runners.gpus ?? []
+        value: root.opts.gpu ?? "default"
+        onPicked: v => root.setOpt("gpu", v)
+    }
     property var preview: null
     property string logText: ""
     property string logPath: ""
@@ -83,6 +101,14 @@ Item {
         root.store.setOption(root.game.id, key, value);
         previewTimer.restart();
     }
+    /// The first of these gamescope options that was really chosen, else the display's default
+    /// ("-f" was the old default, saved by the field on its own); as in gc_launch.gamescope_args.
+    function gamescopeArgs(candidates: var): string {
+        const chosen = candidates.find(v => v && !["", "default", "-f"].includes(v.trim()));
+        return chosen ?? (root.runners.gamescopeDefault || "-f");
+    }
+    readonly property string inheritedGamescopeArgs: root.gamescopeArgs([root.store.setting("gamescopeArgs")])
+    readonly property string shownGamescopeArgs: root.gamescopeArgs([root.opts.gamescopeArgs, root.store.setting("gamescopeArgs")])
 
     function refreshPreview(): void {
         if (!root.game)
@@ -127,7 +153,9 @@ Item {
     /// The launch options line for Steam: Proton switches and this game's variables, the
     /// wrappers, %command%, then the game's arguments
     readonly property string steamLaunchOptions: {
-        const env = [];
+        const gpuEnv = root.runners.gpuEnv ?? {};
+        // First, so the game's own variables win; a card that is gone counts as "auto"
+        const env = Object.entries(gpuEnv[root.opt("gpu") || "auto"] ?? gpuEnv.auto ?? {}).map(e => e[0] + "=" + e[1]);
         if (!root.steamNative) {
             if (root.opt("wined3d"))
                 env.push("PROTON_USE_WINED3D=1");
@@ -147,7 +175,7 @@ Item {
             env.push("MANGOHUD_CONFIGFILE=" + root.runners.mangohudConfig);
         const parts = env.slice();
         if (root.opt("gamescope") && root.runners.gamescope)
-            parts.push("gamescope " + (root.opt("gamescopeArgs") || "-f") + (root.opt("mangohud") ? " --mangoapp" : "") + " --");
+            parts.push("gamescope " + root.shownGamescopeArgs + (root.opt("mangohud") ? " --mangoapp" : "") + " --");
         if (root.opt("gamemode"))
             parts.push("gamemoderun");
         if (root.opt("mangohud") && !(root.opt("gamescope") && root.runners.gamescope))
@@ -298,6 +326,9 @@ Item {
                         subtitle: Translation.tr("Steam starts this game. Choose what it runs with, then save the line in Steam (Steam has to be closed for that).")
                         icon: "rocket_launch"
 
+                        GpuOptions {
+                            note: Translation.tr("Steam uses this once you save the launch line below.")
+                        }
                         GcToggleRow {
                             iconName: "speed"
                             label: "GameMode"
@@ -322,6 +353,7 @@ Item {
                             enabled: root.runners.gamescope
                             onFlipped: v => root.setOpt("gamescope", v)
                         }
+                        GamescopeOptions {}
                         Flow {
                             Layout.fillWidth: true
                             visible: !root.steamNative
@@ -432,7 +464,7 @@ Item {
                             iconName: "restart_alt"
                             label: Translation.tr("Reset")
                             onClicked: {
-                                for (const k of ["runner", "proton", "wine", "dxvk", "vkd3d", "nvapiDll", "esync", "wined3d", "nvapi", "protonWayland", "protonLog", "gamemode", "mangohud", "gamescope", "gamescopeArgs", "args", "env"])
+                                for (const k of ["runner", "proton", "wine", "dxvk", "vkd3d", "nvapiDll", "esync", "wined3d", "nvapi", "protonWayland", "protonLog", "gamemode", "mangohud", "gamescope", "gamescopeArgs", "gpu", "args", "env"])
                                     root.store.setOption(root.game.id, k, "default");
                                 previewTimer.restart();
                             }
@@ -537,6 +569,7 @@ Item {
                             }
                         }
 
+                        GpuOptions {}
                         GcToggleRow {
                             iconName: "speed"
                             label: "GameMode"
@@ -561,15 +594,7 @@ Item {
                             enabled: root.runners.gamescope
                             onFlipped: v => root.setOpt("gamescope", v)
                         }
-                        GcField {
-                            Layout.fillWidth: true
-                            visible: !!root.opt("gamescope") && root.runners.gamescope
-                            label: Translation.tr("gamescope options")
-                            mono: true
-                            text: root.opts.gamescopeArgs ?? root.store.setting("gamescopeArgs")
-                            placeholder: "-W 2560 -H 1440 -r 144 -F fsr -f"
-                            input.onEditingFinished: root.setOpt("gamescopeArgs", text)
-                        }
+                        GamescopeOptions {}
                         GcField {
                             Layout.fillWidth: true
                             visible: root.src === "emulator"

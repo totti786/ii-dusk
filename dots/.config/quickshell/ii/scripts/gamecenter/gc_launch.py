@@ -13,6 +13,7 @@ import subprocess
 
 import gc_common as C
 import gc_components as CO
+import gc_gpu as G
 import gc_steam as S
 
 WINDOWS_SOURCES = ("windows", "epic", "gog", "amazon")
@@ -194,6 +195,36 @@ def mangohud_config(settings=None, write=True):
     return path
 
 
+def display():
+    """{width, height, refresh} of the focused display as seen on screen, or {} if unknown."""
+    try:
+        monitors = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True,
+                                             text=True, timeout=5).stdout)
+        m = next((m for m in monitors if m.get("focused")), monitors[0])
+        width, height = int(m["width"]), int(m["height"])
+        if int(m.get("transform", 0)) % 2:  # rotated by 90 or 270 degrees
+            width, height = height, width
+        return {"width": width, "height": height, "refresh": float(m.get("refreshRate") or 0)}
+    except (OSError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError, AttributeError):
+        return {}
+
+
+def gamescope_default(screen=None):
+    """Fullscreen at the display's resolution. Without -W/-H gamescope renders at 1280x720 and
+    the game follows it."""
+    screen = display() if screen is None else screen
+    return "-W %(width)d -H %(height)d -f" % screen if screen else "-f"
+
+
+def gamescope_args(game, settings):
+    """The game's options, else the global ones, else the default. "-f" was the old default and
+    the options field saved it on its own, so it counts as unset."""
+    for raw in ((game.get("options") or {}).get("gamescopeArgs"), settings.get("gamescopeArgs")):
+        if raw and raw.strip() not in ("", "default", "-f"):
+            return raw
+    return gamescope_default()
+
+
 def _wrappers(game, settings):
     """gamescope / gamemoderun / mangohud in front of the command."""
     pre = []
@@ -201,8 +232,7 @@ def _wrappers(game, settings):
     use_mh = bool(_opt(game, settings, "mangohud")) and C.which("mangohud")
     use_gm = bool(_opt(game, settings, "gamemode")) and C.which("gamemoderun")
     if use_gs:
-        gs_args = (game.get("options") or {}).get("gamescopeArgs") or settings.get("gamescopeArgs") or "-f"
-        pre += ["gamescope"] + shlex.split(gs_args)
+        pre += ["gamescope"] + shlex.split(gamescope_args(game, settings))
         if use_mh:
             # Inside gamescope MangoHud draws through mangoapp
             pre.append("--mangoapp")
@@ -295,7 +325,7 @@ def build(game, settings=None):
     """(argv, env, cwd) for a game that the Game Center launches itself."""
     settings = settings or C.settings()
     src = game.get("source")
-    env = {}
+    env = G.env_for(_opt(game, settings, "gpu") or "auto", G.cards())  # the game's own env wins
     cwd = None
     _mangohud_env(game, settings, env)
     if src == "emulator":

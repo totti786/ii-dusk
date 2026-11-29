@@ -212,16 +212,93 @@ def for_app(appid):
 
 _UNSAFE = re.compile(r"[;&|`<>\n\\]|\$\(|\$\{")
 _ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Variables that put a game on a particular card: the reporter's choice of hardware
+_GPU_ENV = {"__NV_PRIME_RENDER_OFFLOAD": lambda v: v == "1", "__NV_PRIME_RENDER_OFFLOAD_PROVIDER": lambda v: True,
+            "__VK_LAYER_NV_optimus": lambda v: v == "NVIDIA_only", "__GLX_VENDOR_LIBRARY_NAME": lambda v: v == "nvidia",
+            "DRI_PRIME": lambda v: v != "0"}
+# Variables that name the reporter's card or its driver file: wrong on any other computer
+_GPU_PINS = {"DXVK_FILTER_DEVICE_NAME", "VKD3D_FILTER_DEVICE_NAME", "MESA_VK_DEVICE_SELECT", "VK_ICD_FILENAMES",
+             "VK_DRIVER_FILES"}
+# gamescope's options that depend on the screen it was written for
+_SCREEN_OPTIONS = {"-W": "width", "--output-width": "width", "-H": "height", "--output-height": "height",
+                   "-w": "game_width", "--nested-width": "game_width", "-h": "game_height", "--nested-height": "game_height",
+                   "-r": "refresh", "--nested-refresh": "refresh"}
 
 
-def parse_launch_options(text, flags=()):
+def _wants_dedicated_card(assignment):
+    name, value = assignment.split("=", 1)
+    return name in _GPU_ENV and _GPU_ENV[name](value)
+
+
+def _split_screen_options(tokens):
+    """gamescope arguments as ({setting: number}, everything else). The last spelling wins."""
+    values, rest = {}, []
+    i = 0
+    while i < len(tokens):
+        t = tokens[i]
+        name, value = t, None
+        if t in _SCREEN_OPTIONS:
+            value = tokens[i + 1] if i + 1 < len(tokens) else ""
+            i += 1
+        elif t.startswith("--") and "=" in t:  # --output-width=1920
+            name, value = t.split("=", 1)
+        elif t[:2] in _SCREEN_OPTIONS and t[2:].isdigit():  # -W1920
+            name, value = t[:2], t[2:]
+        if value is not None and name in _SCREEN_OPTIONS:
+            if value.isdigit() and int(value) > 0:
+                values[_SCREEN_OPTIONS[name]] = int(value)
+        else:
+            rest.append(t)
+        i += 1
+    return values, rest
+
+
+def _size(width, height):
+    """A resolution with a missing side filled in as gamescope does (16:9), or None."""
+    if not width and not height:
+        return None
+    return (width or round(height * 16 / 9), height or round(width * 9 / 16))
+
+
+def fit_gamescope(tokens, screen):
+    """Someone else's gamescope arguments for this screen ({width, height, refresh}): its
+    resolution replaces theirs, a game resolution is kept only if it still means "render
+    lower and scale up", and the frame limit stays within the refresh rate. Returns
+    (tokens, whether anything they asked for changed)."""
+    if not tokens or not screen:
+        return tokens, False
+    values, rest = _split_screen_options(tokens)
+    width, height = screen["width"], screen["height"]
+    theirs = _size(values.get("width"), values.get("height"))
+    game_size = _size(values.get("game_width"), values.get("game_height"))
+    changed = theirs is not None and theirs != (width, height)
+    fitted = ["-W", str(width), "-H", str(height)]
+    if game_size and game_size != theirs:
+        gw, gh = game_size
+        if gw < width and gh < height and abs(gw / gh - width / height) < 0.02 * width / height:
+            fitted += ["-w", str(gw), "-h", str(gh)]
+        else:
+            changed = True
+    if "refresh" in values:
+        limit = round(screen.get("refresh") or 0)
+        rate = min(values["refresh"], limit) if limit else values["refresh"]
+        changed = changed or rate != values["refresh"]
+        fitted += ["-r", str(rate)]
+    return fitted + rest, changed
+
+
+def parse_launch_options(text, flags=(), screen=None):
     """A report's launch options and flags as Game Center settings, or a reason they can't be.
 
     Steam's form is `[VAR=val ...] [wrappers ...] %command% [game args]`. Only environment
-    variables, gamemoderun, mangohud, gamescope (with its own arguments up to `--`) and game
-    arguments are taken; anything else (shell syntax, other programs) is refused."""
+    variables (with or without `env`), gamemoderun, mangohud, prime-run, gamescope (with its
+    own arguments up to `--`) and game arguments are taken; anything else (shell syntax,
+    other programs) is refused. What belongs to the reporter's computer is replaced: their
+    graphics card variables become the Graphics card setting, ones naming their exact card are
+    dropped, and gamescope is fitted to `screen`. `adjusted` names what was replaced ("screen", "gpu")."""
     patch = {}
     env = []
+    adjusted = []
     text = (text or "").strip()
     if text:
         if _UNSAFE.search(text):
@@ -247,12 +324,21 @@ def parse_launch_options(text, flags=()):
                 patch["gamemode"] = True
             elif t == "mangohud":
                 patch["mangohud"] = True
+            elif t == "prime-run":
+                patch["gpu"] = "auto"
+                adjusted.append("gpu")
+            elif t in ("env", "/usr/bin/env"):
+                if j + 1 < len(before) and before[j + 1].startswith("-"):
+                    return {"ok": False, "reason": "These launch options give env its own switches, so they are shown but not applied."}
             elif t == "gamescope":
                 k = before.index("--", j) if "--" in before[j:] else -1
                 if k < 0:
                     return {"ok": False, "reason": "gamescope without its closing -- can't be applied."}
                 patch["gamescope"] = True
-                patch["gamescopeArgs"] = shlex.join(before[j + 1:k])
+                args, changed = fit_gamescope(before[j + 1:k], screen)
+                patch["gamescopeArgs"] = shlex.join(args)
+                if changed:
+                    adjusted.append("screen")
                 j = k
             elif t == "--":
                 pass
@@ -267,11 +353,18 @@ def parse_launch_options(text, flags=()):
             patch[k] = v
         elif f in FLAG_ENV:
             env.append("%s=1" % FLAG_ENV[f])
+    if any(_wants_dedicated_card(e) for e in env):
+        env = [e for e in env if not _wants_dedicated_card(e)]
+        patch["gpu"] = "auto"
+        adjusted.append("gpu")
+    if any(e.split("=", 1)[0] in _GPU_PINS for e in env):
+        env = [e for e in env if e.split("=", 1)[0] not in _GPU_PINS]
+        adjusted.append("gpu")
     if env:
         patch["env"] = " ".join(shlex.quote(e) if " " in e else e for e in env)
     if not patch:
         return {"ok": False, "reason": "Nothing in this report changes how the game starts."}
-    return {"ok": True, "patch": patch}
+    return {"ok": True, "patch": patch, "adjusted": sorted(set(adjusted))}
 
 
 if __name__ == "__main__":

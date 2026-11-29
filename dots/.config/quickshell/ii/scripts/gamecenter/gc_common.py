@@ -47,8 +47,9 @@ DEFAULT_SETTINGS = {
     "mangohudHidden": False,  # loaded but hidden until Shift_R+F12
     "mangohud": False,
     "gamemode": True,
+    "gpu": "auto",  # auto (the dedicated card) | integrated | a PCI id
     "gamescope": False,
-    "gamescopeArgs": "-f",
+    "gamescopeArgs": "",  # "" = fullscreen at the display's resolution
     "importDesktopGames": True,
     "showSteamUninstalled": True,
 }

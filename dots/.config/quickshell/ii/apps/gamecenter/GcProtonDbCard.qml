@@ -78,9 +78,15 @@ GcCard {
                 const patch = m.patch ?? {};
                 for (const k of Object.keys(patch))
                     root.store.setOption(root.game.id, k, patch[k]);
-                root.store.toast(root.game.source === "steam"
+                const adjusted = m.adjusted ?? [];
+                const said = [root.game.source === "steam"
                     ? Translation.tr("Settings changed. Apply them to Steam in the Steam card.")
-                    : Translation.tr("Settings changed from the report"), "check_circle", "", null);
+                    : Translation.tr("Settings changed from the report")];
+                if (adjusted.includes("screen"))
+                    said.push(Translation.tr("gamescope was fitted to your screen."));
+                if (adjusted.includes("gpu"))
+                    said.push(Translation.tr("The graphics card follows your own hardware."));
+                root.store.toast(said.join(" "), "check_circle", "", null);
             },
             error: e => root.store.toast(e, "info", "", null)
         });
