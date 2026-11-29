@@ -72,6 +72,8 @@ QtObject {
     // { t, v } for the last maxSamples per-event speeds, v in px/s (positive = down)
     property var _samples: []
     property bool _writingPosition: false
+    // The position as this glide last saw it
+    property real _seenPosition: 0
 
     /**
      * One touchpad event. `step` is ScrollWheel's: positive scrolls toward the top.
@@ -85,6 +87,7 @@ QtObject {
             if (!frame.running || _glideSpeed !== 0 || now - _lastEventMs > resumeMs) {
                 // A new touch starts from wherever the content is now, a glide included
                 _eventTarget = root.position;
+                _seenPosition = root.position;
                 _samples = [];
                 _fingerY = 0;
                 _sampleY = 0;
@@ -117,6 +120,7 @@ QtObject {
             return;
         if (!frame.running) {
             _eventTarget = root.position;
+            _seenPosition = root.position;
             _lastTickMs = now;
             frame.running = true;
         }
@@ -141,7 +145,19 @@ QtObject {
             flickable.contentX = value;
         else
             flickable.contentY = value;
+        _seenPosition = root.position;
         _writingPosition = false;
+    }
+
+    // Someone else moved the content, so the glide gives way. A view re-estimating its size
+    // mid-scroll only rounds the position to a whole pixel: that is no takeover.
+    function positionMoved() {
+        if (_writingPosition)
+            return;
+        const moved = Math.abs(root.position - _seenPosition);
+        _seenPosition = root.position;
+        if (moved >= 1)
+            root.stop();
     }
 
     // The mean of the per-event speeds no older than relevanceMs at nowMs, zero when
@@ -195,12 +211,12 @@ QtObject {
             root.stop();
         }
         function onContentXChanged() {
-            if (root.horizontal && !root._writingPosition)
-                root.stop();
+            if (root.horizontal)
+                root.positionMoved();
         }
         function onContentYChanged() {
-            if (!root.horizontal && !root._writingPosition)
-                root.stop();
+            if (!root.horizontal)
+                root.positionMoved();
         }
         function onInteractiveChanged() {
             if (!root.flickable.interactive)
