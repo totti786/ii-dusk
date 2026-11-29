@@ -578,13 +578,14 @@ Singleton {
         const cleanTab = String(tab ?? "").trim();
         const cleanPath = String(path ?? "").trim();
         const floating = Config.options?.galleryApp?.openFloating ?? true;
-        const launchScript = floating
-            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 1240 780] env II_GALLERY_INITIAL_TAB=$TAB qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 1240 780] env II_GALLERY_INITIAL_TAB=$TAB qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_GALLERY_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
-            : "II_GALLERY_INITIAL_TAB=\"$TAB\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        // Only encoded values go into a command string: a file or folder name must never be
+        // read as shell syntax
+        const env = "II_GALLERY_INITIAL_TAB=" + root._launchArg(cleanTab) + " II_GALLERY_INITIAL_PATH_URI=" + root._launchArg(cleanPath);
+        const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1240 780]");
         if (cleanPath.length > 0) {
             Quickshell.execDetached([
                 "bash", "-c",
-                "ENTRY=\"$1\"; TAB=\"$2\"; FILE=\"$3\"; qs -p \"$ENTRY\" ipc call gallery openPath \"$FILE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+                "ENTRY=\"$1\"; FILE=\"$3\"; qs -p \"$ENTRY\" ipc call gallery openPath \"$FILE\" >/dev/null 2>&1 || { " + launchScript + "; }",
                 "--", entry, cleanTab, cleanPath
             ]);
             return;
@@ -596,6 +597,21 @@ Singleton {
         ]);
     }
 
+    /// Percent-encodes a value so only [A-Za-z0-9-_.%] reaches a command string
+    function _launchArg(value: string): string {
+        return encodeURIComponent(value).replace(/[!'()*~]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+    }
+
+    /// The shell commands that start a standalone app ($ENTRY), floating through Hyprland
+    /// when asked. `env` must be built from _launchArg() values only.
+    function _appLaunchScript(env: string, floating: bool, rules: string): string {
+        const direct = "env " + env + " setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        if (!floating)
+            return direct;
+        const cmd = rules + " env " + env + " qs -p $ENTRY";
+        return "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"" + cmd + "\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"" + cmd + "\" 2>/dev/null | grep -qi '^ok' || " + direct;
+    }
+
     /// Upstream's standalone File Manager app, off by default: the fork's own Files app
     /// (openFileManagerApp) keeps every existing entry point. Runs in its own qs -p process so closing
     /// it returns 100% of its memory to the OS; reuses the running instance via IPC when open.
@@ -605,9 +621,8 @@ Singleton {
         const entry = Quickshell.shellPath("apps/filemanager.qml");
         const cleanPath = String(path ?? "").trim();
         const floating = Config.options?.fileManagerApp?.openFloating ?? true;
-        const launchScript = floating
-            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center; size 1440 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center; size 1440 860] env II_FILEMANAGER_INITIAL_PATH=$TARGET qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null"
-            : "II_FILEMANAGER_INITIAL_PATH=\"$TARGET\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const env = "II_FILEMANAGER_INITIAL_PATH_URI=" + root._launchArg(cleanPath);
+        const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1440 860]");
         const ipcMethod = newTab ? "openTab" : "open";
         Quickshell.execDetached([
             "bash", "-c",

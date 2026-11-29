@@ -158,7 +158,8 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
-        const initPath = String(Quickshell.env("II_GALLERY_INITIAL_PATH") ?? "").trim();
+        const encoded = String(Quickshell.env("II_GALLERY_INITIAL_PATH_URI") ?? "").trim();
+        const initPath = encoded.length > 0 ? decodeURIComponent(encoded) : String(Quickshell.env("II_GALLERY_INITIAL_PATH") ?? "").trim();
         if (initPath.length > 0)
             Qt.callLater(() => galleryStore.openExternalPath(initPath));
     }

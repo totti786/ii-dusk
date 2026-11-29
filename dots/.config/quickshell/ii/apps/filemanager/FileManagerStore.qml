@@ -700,7 +700,8 @@ QtObject {
     }
 
     Component.onCompleted: {
-        const initialEnv = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const encoded = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH_URI") ?? "").trim();
+        const initialEnv = encoded.length > 0 ? decodeURIComponent(encoded) : String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
         const initialLoc = initialEnv.length > 0 ? store.normalizePath(initialEnv) : "home";
         const firstTab = store._makeTab(initialLoc);
         store.tabs = [firstTab];
