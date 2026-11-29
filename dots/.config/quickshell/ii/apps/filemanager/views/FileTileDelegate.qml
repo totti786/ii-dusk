@@ -6,6 +6,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
+import "../git"
 import "../FileManagerFormat.js" as Fmt
 
 /**
@@ -26,6 +27,8 @@ Item {
     property bool dropOver: false
     property bool renaming: false
     property bool starred: false
+    property string gitState: ""      // how Git sees it: modified, staged, untracked, …
+    property bool gitRepo: false      // a directory that is a repository itself
     property string subText: ""
     property string customIcon: ""
     property string customHue: ""
@@ -268,6 +271,35 @@ Item {
                         font.weight: Font.Bold
                         font.variableAxes: FileManagerStyle.axesCondensed
                         color: FileManagerStyle.colOnSurface
+                    }
+                }
+
+                Loader {
+                    active: root.gitState.length > 0 || root.gitRepo
+                    anchors.left: parent.left
+                    anchors.bottom: parent.bottom
+                    anchors.leftMargin: root.isDir ? Math.round(parent.width * 0.08) : 6
+                    anchors.bottomMargin: root.isDir ? Math.round(parent.height * 0.14) : 6
+                    sourceComponent: root.gitState.length > 0 ? gitMark : repoMark
+
+                    Component {
+                        id: gitMark
+                        GitBadge { state_: root.gitState }
+                    }
+                    Component {
+                        id: repoMark
+                        Rectangle {
+                            implicitWidth: 24
+                            implicitHeight: 24
+                            radius: 12
+                            color: FileManagerStyle.colPrimaryContainer
+                            MaterialSymbol {
+                                anchors.centerIn: parent
+                                text: "account_tree"
+                                iconSize: 15
+                                color: FileManagerStyle.colOnPrimaryContainer
+                            }
+                        }
                     }
                 }
 

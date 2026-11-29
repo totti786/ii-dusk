@@ -9,6 +9,7 @@ import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 import qs.modules.ii.fileManager
 import ".."
+import "../git"
 
 /**
  * The window side of FileOps: context menus, keyboard handling, dialogs, name clashes and the
@@ -722,6 +723,9 @@ Item {
             }
             if (n === 2 && sel.every(e => e.isDir))
                 more.push({ id: "compareSel", text: Translation.tr("Compare these directories…"), icon: "compare_arrows" });
+            const git = root.gitEntryItems(v, sel);
+            if (git.length > 0)
+                m.push({ text: "Git", icon: "account_tree", submenu: git });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
             if (custom.length > 0)
                 m.push(sep, ...custom);
@@ -763,6 +767,8 @@ Item {
             more.push({ id: "connect", text: Translation.tr("Connect to server…"), icon: "lan" });
             more.push({ id: "actionsEditor", text: Translation.tr("Custom actions…"), icon: "bolt" });
             more.push({ id: "shortcuts", text: Translation.tr("Keyboard shortcuts"), icon: "keyboard" });
+            if (v.canWrite)
+                m.push({ text: "Git", icon: "account_tree", submenu: root.gitHereItems(v) });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
             if (custom.length > 0)
                 m.push(sep, ...custom);
@@ -770,6 +776,77 @@ Item {
             m.push({ id: "properties", text: Translation.tr("Properties"), icon: "info", shortcut: "Alt+Enter" });
         }
         return m;
+    }
+
+    /// The Git submenu for the selection: states come from what the view already asked Git
+    function gitEntryItems(v: var, sel: var): var {
+        const info = v.gitDir;
+        const items = [];
+        const add = (text, icon, run, extra) => items.push(Object.assign({ text: text, icon: icon, run: run }, extra ?? {}));
+        const single = sel.length === 1 ? sel[0] : null;
+        // Search results and other lists hold files from elsewhere, which `info` says nothing about
+        if (!v.canWrite || v.searching || !sel.every(e => FileOps.dirname(e.path) === v.loc))
+            return items;
+        const nested = single !== null && v.isRepoDir(single);
+        if (nested) {
+            add(Translation.tr("Open repository"), "account_tree", () => Git.show(root.store, single.path, v.paneIndex));
+            if (Git.isTracked(root.store, single.path))
+                add(Translation.tr("Stop tracking"), "bookmark_remove", () => Git.untrack(root.store, single.path));
+            else
+                add(Translation.tr("Track repository"), "bookmark_add", () => Git.track(root.store, single.path));
+        }
+        if (v.inRepo) {
+            const repo = info.root;
+            const changed = sel.filter(e => v.gitStateOf(e).length > 0);
+            const paths = changed.map(e => info.prefix + e.name);
+            const mayStage = changed.some(e => e.isDir || v.gitStateOf(e) !== "staged");
+            const mayUnstage = changed.some(e => e.isDir || ["staged", "modified"].includes(v.gitStateOf(e)));
+            const mayDiscard = changed.some(e => ["modified", "deleted", "untracked"].includes(v.gitStateOf(e)));
+            if (items.length > 0 && changed.length > 0)
+                items.push({ separator: true });
+            if (single && changed.length === 1)
+                add(Translation.tr("Show changes"), "difference", () => Git.showFile(root.store, repo, "changes", paths[0], v.paneIndex));
+            if (mayStage)
+                add(Translation.tr("Stage"), "add", () => Git.stage(repo, paths));
+            if (mayUnstage)
+                add(Translation.tr("Unstage"), "remove", () => Git.unstage(repo, paths));
+            if (mayDiscard)
+                add(Translation.tr("Discard changes…"), "undo", () => Git.confirmDiscard(repo, paths), { danger: true });
+            if (single && v.gitStateOf(single) !== "untracked" && !nested) {
+                if (items.length > 0)
+                    items.push({ separator: true });
+                add(Translation.tr("History"), "history", () => Git.showFile(root.store, repo, "history", info.prefix + single.name, v.paneIndex));
+            }
+        } else if (single && single.isDir && !nested) {
+            add(Translation.tr("Create a repository here"), "add_circle", () => Git.initHere(root.store, single.path));
+            add(Translation.tr("Clone into this directory…"), "download", () => Git.clonePrompt(root.store, single.path));
+        }
+        return items;
+    }
+
+    /// The Git submenu for the directory being shown
+    function gitHereItems(v: var): var {
+        const items = [];
+        const add = (text, icon, run) => items.push({ text: text, icon: icon, run: run });
+        if (v.inRepo) {
+            const repo = v.gitDir.root;
+            add(Translation.tr("Open repository"), "account_tree", () => Git.show(root.store, repo, v.paneIndex));
+            if (!Git.isTracked(root.store, repo))
+                add(Translation.tr("Track repository"), "bookmark_add", () => Git.track(root.store, repo));
+            items.push({ separator: true });
+            add(Translation.tr("Fetch"), "sync", () => Git.fetch(repo));
+            add(Translation.tr("Pull"), "download", () => Git.pull(repo));
+            add(Translation.tr("Push"), "upload", () => Git.push(repo));
+            items.push({ separator: true });
+            add(Translation.tr("Stage all"), "add", () => Git.stage(repo, null));
+            add(Translation.tr("New branch…"), "account_tree", () => Git.newBranchPrompt(repo, Git.branchText(v.gitDir)));
+        } else {
+            add(Translation.tr("Create a repository here"), "add_circle", () => Git.initHere(root.store, v.loc));
+        }
+        items.push({ separator: true });
+        add(Translation.tr("Clone a repository here…"), "download", () => Git.clonePrompt(root.store, v.loc));
+        add(Translation.tr("All repositories"), "commit", () => Git.show(root.store, "", v.paneIndex));
+        return items;
     }
 
     /// A flat item list with separators, as the grouped menu takes it

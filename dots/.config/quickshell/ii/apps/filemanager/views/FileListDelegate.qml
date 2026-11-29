@@ -7,6 +7,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
+import "../git"
 import "../FileManagerFormat.js" as Fmt
 
 /**
@@ -21,6 +22,8 @@ Item {
     property bool dropOver: false
     property bool renaming: false
     property bool starred: false
+    property string gitState: ""      // how Git sees it: modified, staged, untracked, …
+    property bool gitRepo: false      // a directory that is a repository itself
     property string subText: ""
     property string customIcon: ""
     property string customHue: ""
@@ -255,6 +258,19 @@ Item {
                     color: root.selected
                         ? FileManagerStyle.colOnSecondaryContainer
                         : (root.isHidden ? FileManagerStyle.colSubtext : FileManagerStyle.colOnSurface)
+                }
+
+                Loader {
+                    active: root.gitState.length > 0
+                    visible: active
+                    sourceComponent: GitBadge { state_: root.gitState }
+                }
+
+                MaterialSymbol {
+                    visible: root.gitRepo
+                    text: "account_tree"
+                    iconSize: 16
+                    color: FileManagerStyle.colPrimary
                 }
 
                 MaterialSymbol {

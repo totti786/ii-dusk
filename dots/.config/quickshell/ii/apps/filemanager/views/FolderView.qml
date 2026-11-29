@@ -8,6 +8,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.fileManager
 import ".."
+import "../git"
 import "../FileManagerFormat.js" as Fmt
 
 /**
@@ -89,6 +90,32 @@ FocusScope {
     property var folderSizes: ({})
     property var _sizeTicket: null
     readonly property bool wantSizes: canWrite && !searching && ((store?.showFolderSizes ?? false) || sortKey === "size")
+
+    // ── Git: the branch and file states of the directory shown ──────────
+    readonly property var gitDir: (root.canWrite && !root.searching) ? (Git.dirs[root.loc] ?? null) : null
+    readonly property bool inRepo: String(root.gitDir?.root ?? "").length > 0
+
+    function gitStateOf(item: var): string {
+        return root.inRepo ? String(root.gitDir.entries[item.name] ?? root.gitDir.entries["*"] ?? "") : "";
+    }
+
+    function isRepoDir(item: var): bool {
+        return !!item.isDir && (root.gitDir?.repos?.indexOf(item.name) ?? -1) >= 0;
+    }
+
+    // After the listing, so asking never delays showing the files
+    Timer {
+        id: gitDebounce
+        interval: 150
+        onTriggered: if (root.canWrite) Git.requestDir(root.loc)
+    }
+    Connections {
+        target: Git
+        function onChanged(repo) { gitDebounce.restart(); }
+    }
+    // Commands run in a terminal change the repository without touching this directory
+    readonly property bool windowActive: Window.active
+    onWindowActiveChanged: if (root.windowActive) gitDebounce.restart()
 
     // ── What the window overlay (ui) needs to know ──────────────────────
     readonly property bool hasOwnView: !!root.store?.folderViews?.[root.loc]
@@ -310,6 +337,7 @@ FocusScope {
                 return;
             root.loading = false;
             root._listing = null;
+            gitDebounce.restart();
             root.dirInfo = res?.ok ? (res.dir ?? null) : null;
             if (res?.notFolder && !searching) {
                 // A file was given as the place to open: show its folder with it selected
@@ -976,6 +1004,13 @@ FocusScope {
                 }
             }
 
+            DirectoryGitButton {
+                visible: root.inRepo
+                info: root.gitDir ?? ({})
+                compact: root.split || root.width < 700
+                onClicked: Git.show(root.store, root.gitDir.root, root.paneIndex)
+            }
+
             // Trash header action
             RowLayout {
                 visible: root.isTrash && root.visibleItems.length > 0
@@ -1200,6 +1235,8 @@ FocusScope {
                     dropOver: root.overFolderPath === modelData.path
                     renaming: root.renamingPath === modelData.path
                     starred: root.store.isStarred(modelData.path)
+                    gitState: root.gitStateOf(modelData)
+                    gitRepo: root.isRepoDir(modelData)
                     subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                     customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                     customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
@@ -1320,6 +1357,8 @@ FocusScope {
                         dropOver: root.overFolderPath === modelData.path
                         renaming: root.renamingPath === modelData.path
                         starred: root.store.isStarred(modelData.path)
+                        gitState: root.gitStateOf(modelData)
+                        gitRepo: root.isRepoDir(modelData)
                         subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                         customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                         customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")

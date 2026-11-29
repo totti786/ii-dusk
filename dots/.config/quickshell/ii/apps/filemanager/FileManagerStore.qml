@@ -220,6 +220,9 @@ QtObject {
     readonly property bool splitActive: (store.activeTab?.panes?.length ?? 1) === 2
 
     readonly property bool detailsVisible: {
+        // The repository pages show their own details; the sheet would only squeeze the diffs
+        if (store.currentLocation === "repos")
+            return false;
         if (store.detailsMode === "pinned")
             return true;
         if (store.detailsMode === "auto")

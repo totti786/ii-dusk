@@ -9,6 +9,7 @@ import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
 import ".."
+import "../git"
 
 /**
  * Material 3 Expressive responsive collapsible sidebar (ClockRail + Sidebar.tsx).
@@ -127,6 +128,11 @@ Item {
         } else if (row.phone) {
             item(Translation.tr("Browse files"), "folder_open", () => root.ui.openPhone(row.phone));
             item(Translation.tr("Send a ping"), "notifications_active", () => root.ui.pingPhone(row.phone));
+        } else if (row.repoPath) {
+            item(Translation.tr("Open repository"), "account_tree", () => root.handleRowClick(row));
+            item(Translation.tr("Open directory"), "folder_open", () => root.store.navigate(row.repoPath));
+            item(Translation.tr("Open in terminal"), "terminal", () => FileOps.openTerminal(row.repoPath));
+            item(Translation.tr("Stop tracking"), "bookmark_remove", () => Git.untrack(root.store, row.repoPath));
         } else if (row.loc === "trash") {
             item(Translation.tr("Open"), "folder_open", () => root.handleRowClick(row));
             item(Translation.tr("Empty Trash"), "delete_forever", () => FileOps.emptyTrash(null), { danger: true, disabled: root.trashCount === 0 });
@@ -518,11 +524,9 @@ Item {
                             onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
                     }
 
-                    // GitHub section: hidden until the Repositories page exists (upstream phase 9)
                     M3ECollapsibleSection {
-                        visible: false
                         Layout.fillWidth: true
-                        title: Translation.tr("GitHub")
+                        title: Translation.tr("Git")
                         collapsed: root.collapsed
 
                         M3ERailGroup {
