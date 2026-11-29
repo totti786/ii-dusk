@@ -16,7 +16,6 @@ import qs.modules.ii.calculator
 import qs.modules.ii.anki
 import qs.modules.ii.books
 import qs.modules.ii.camera
-import qs.modules.ii.imageViewer
 import qs.modules.ii.audioPlayer
 import qs.modules.ii.soundscapes
 import qs.modules.ii.fileManager
@@ -193,9 +192,6 @@ Scope {
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/camera/CameraApp.qml")
-    }
-    PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/imageViewer/ImageViewerApp.qml")
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/audioPlayer/AudioPlayerApp.qml")

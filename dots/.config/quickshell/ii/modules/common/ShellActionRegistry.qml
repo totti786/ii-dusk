@@ -39,7 +39,6 @@ Singleton {
             books: ["books", "library", "reader", "read", "pdf", "epub", "ebook", "e-book", "zathura", "sioyek", "novel", "كتب", "مكتبة"],
             fileManager: ["file manager", "files", "folders", "explorer", "thunar", "nautilus", "browse", "directory", "ملفات"],
             audioPlayer: ["audio player", "music player", "player", "songs", "local music", "mp3", "flac", "library", "tracks"],
-            imageViewer: ["image viewer", "images", "photos", "pictures", "gallery", "viewer"],
             camera: ["camera", "webcam", "photo", "selfie", "cheese", "câmera"],
             audioRecorder: ["audio recorder", "recorder", "record", "microphone", "mic", "voice", "gravador", "áudio"],
             wikipedia: ["wikipedia", "wiki", "encyclopedia", "article", "search"],
@@ -61,7 +60,7 @@ Singleton {
             liveDraw: ["draw", "desenhar", "desenho", "sketch", "pen", "caneta", "stylus", "annotate", "anotar"],
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
-            gallery: ["gallery", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
+            gallery: ["gallery", "image viewer", "pictures", "viewer", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
             filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
         };
         return base.concat(extras[action.id] ?? []);
@@ -89,7 +88,6 @@ Singleton {
         { id: "books", name: "Books", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
         { id: "fileManager", name: "Files", icon: "folder", category: "shell", searchable: true, enabled: () => true },
         { id: "audioPlayer", name: "Audio Player", icon: "headphones", category: "shell", searchable: true, enabled: () => true },
-        { id: "imageViewer", name: "Image Viewer", icon: "image", category: "shell", searchable: true, enabled: () => true },
         { id: "camera", name: "Camera", icon: "photo_camera", category: "shell", searchable: true, enabled: () => true },
         { id: "audioRecorder", name: "Audio Recorder", icon: "mic", category: "shell", searchable: true, enabled: () => true },
         { id: "wikipedia", name: "Wikipedia", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
@@ -110,7 +108,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "imageViewer", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gallery", "filemanager"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gallery", "filemanager"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -196,10 +194,6 @@ Singleton {
         }
         if (actionId === "audioPlayer") {
             GlobalStates.openAudioPlayerApp();
-            return;
-        }
-        if (actionId === "imageViewer") {
-            GlobalStates.openImageViewerApp();
             return;
         }
         if (actionId === "camera") {

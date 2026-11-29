@@ -1749,9 +1749,9 @@ Singleton {
             timeoutMs: 5000,
             maxResultTokens: 120,
             idempotent: true,
-            description: "Open one of the shell's own apps by id. `arg` is read by the app: a tab id for music/mediator/torrents/downloads/health/usage/clock/weather/packages/monitor/mixer/soundscapes/easyeffects, a folder path for files, a search term for youtube/wikipedia/diwan, a settings page for settings, a deck id for anki, a surah reference for quran. Leave it empty to open where the app was. Opening a window changes nothing else.",
+            description: "Open one of the shell's own apps by id. `arg` is read by the app: a tab id for music/mediator/torrents/downloads/health/usage/clock/weather/packages/monitor/mixer/soundscapes/easyeffects, a folder path for files, a picture path for gallery, a search term for youtube/wikipedia/diwan, a settings page for settings, a deck id for anki, a surah reference for quran. Leave it empty to open where the app was. Opening a window changes nothing else.",
             parameters: { type: "object", properties: {
-                app: { type: "string", enum: ["music", "files", "camera", "calendar", "mediator", "books", "notes", "anki", "youtube", "wikipedia", "settings", "torrents", "downloads", "health", "usage", "clock", "weather", "audioPlayer", "imageViewer", "packages", "monitor", "mixer", "soundscapes", "modes", "panadoro", "quran", "diwan", "syncplay", "quickshare", "easyeffects"], description: "Which shell app" },
+                app: { type: "string", enum: ["music", "files", "camera", "calendar", "mediator", "books", "notes", "anki", "youtube", "wikipedia", "settings", "torrents", "downloads", "health", "usage", "clock", "weather", "audioPlayer", "gallery", "packages", "monitor", "mixer", "soundscapes", "modes", "panadoro", "quran", "diwan", "syncplay", "quickshare", "easyeffects"], description: "Which shell app" },
                 arg: { type: "string", description: "Optional tab, folder, search term, settings page or reference" }
             }, required: ["app"] },
             formats: ["gemini", "openai", "anthropic"],

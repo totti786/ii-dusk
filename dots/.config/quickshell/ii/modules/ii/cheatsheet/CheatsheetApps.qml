@@ -27,7 +27,7 @@ Item {
         audioPlayer: Translation.tr("Play local audio files from your library folders"),
         youtube: Translation.tr("Search and watch YouTube videos"),
         syncplay: Translation.tr("Watch together in sync with friends"),
-        imageViewer: Translation.tr("Open and browse images"),
+        gallery: Translation.tr("Open and browse images"),
         camera: Translation.tr("Webcam preview and photos"),
         mixer: Translation.tr("Volume per app, plus outputs and inputs"),
         easyEffects: Translation.tr("Equalizer and audio effects for speakers and mic"),
@@ -67,7 +67,7 @@ Item {
     })
 
     readonly property var groups: [
-        { name: Translation.tr("Watch and listen"), ids: ["mediator", "music", "audioPlayer", "youtube", "syncplay", "imageViewer", "camera"] },
+        { name: Translation.tr("Watch and listen"), ids: ["mediator", "music", "audioPlayer", "youtube", "syncplay", "gallery", "camera"] },
         { name: Translation.tr("Sound"), ids: ["mixer", "easyEffects", "patchbay", "audioRecorder", "soundscapes", "qanun"] },
         { name: Translation.tr("Read and learn"), ids: ["books", "quran", "diwan", "anki", "wikipedia"] },
         { name: Translation.tr("Day to day"), ids: ["notes", "clock", "panadoro", "calculator", "weather"] },

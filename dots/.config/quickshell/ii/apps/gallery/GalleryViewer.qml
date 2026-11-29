@@ -35,7 +35,7 @@ FocusScope {
         ? store.viewerList[store.viewerIndex]
         : null
     readonly property bool isVideo: currentItem !== null && (isPhone ? currentItem.kind === "video" : currentItem.type === "video")
-    readonly property bool isAnimatedGif: !root.isVideo && /\.gif$/i.test(root.localResolvedPath)
+    readonly property bool isAnimatedGif: !root.isVideo && /\.(gif|webp)$/i.test(root.localResolvedPath)
     readonly property bool cinemaFullscreen: root.isFullscreen && root.isVideo
     readonly property bool immersiveZoom: !root.isVideo && root.zoom > 1.01
     property bool gifPaused: false
@@ -431,6 +431,9 @@ FocusScope {
             event.accepted = true;
         } else if (event.key === Qt.Key_M && root.isVideo) {
             root.muted = !root.muted;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier) && !root.isVideo) {
+            store.copyImage(root.localResolvedPath);
             event.accepted = true;
         } else if (event.key === Qt.Key_F) {
             root.toggleFullscreenRequested();
@@ -1181,10 +1184,27 @@ FocusScope {
                         onClicked: if (root.currentItem) store.toggleFav(root.currentItem.path)
                     }
 
+                    // Copy the picture itself
+                    ViewerIconBtn {
+                        visible: !root.isVideo && root.localResolvedPath.length > 0
+                        iconName: "content_copy"
+                        iconPixelSize: 19
+                        tipText: Translation.tr("Copy image (Ctrl+C)")
+                        onClicked: store.copyImage(root.localResolvedPath)
+                    }
+
+                    // Show in folder (local media)
+                    ViewerIconBtn {
+                        visible: !root.isPhone
+                        iconName: "folder_open"
+                        tipText: Translation.tr("Show in folder")
+                        onClicked: store.showInFolder(root.localResolvedPath)
+                    }
+
                     // Copy path
                     ViewerIconBtn {
                         visible: root.localResolvedPath.length > 0
-                        iconName: "content_copy"
+                        iconName: "link"
                         iconPixelSize: 19
                         tipText: Translation.tr("Copy file path")
                         onClicked: store.copyPath(root.localResolvedPath)

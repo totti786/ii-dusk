@@ -16,17 +16,49 @@ DESKTOP_ID="ii-gallery.desktop"
 DESKTOP_FILE="$APPS_DIR/$DESKTOP_ID"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated/apps"
 BACKUP_FILE="$STATE_DIR/gallery-prev-mime.json"
+# The viewer the shell had before Gallery. It is gone, so nothing may point at it.
+RETIRED_ID="ii-image-viewer.desktop"
 
 IMAGE_MIMES=(
     "image/jpeg"
     "image/png"
+    "image/apng"
     "image/webp"
     "image/gif"
     "image/bmp"
     "image/avif"
     "image/heic"
     "image/heif"
+    "image/jxl"
+    "image/svg+xml"
+    "image/svg+xml-compressed"
+    "image/tiff"
+    "image/jp2"
+    "image/qoi"
+    "image/x-tga"
+    "image/vnd.microsoft.icon"
+    "image/x-icon"
+    "image/x-icns"
+    "image/x-exr"
+    "image/vnd.radiance"
+    "image/x-hdr"
+    "image/vnd.adobe.photoshop"
+    "image/vnd.wap.wbmp"
+    "image/x-xbitmap"
+    "image/x-xpixmap"
+    "image/x-portable-anymap"
+    "image/x-portable-bitmap"
+    "image/x-portable-graymap"
     "image/x-portable-pixmap"
+    "image/x-adobe-dng"
+    "image/x-canon-cr2"
+    "image/x-canon-cr3"
+    "image/x-nikon-nef"
+    "image/x-sony-arw"
+    "image/x-olympus-orf"
+    "image/x-panasonic-rw"
+    "image/x-panasonic-rw2"
+    "image/x-fuji-raf"
 )
 
 is_default() {
@@ -46,8 +78,36 @@ cmd_status() {
     printf '{"ok":true,"isDefault":%s,"current":"%s"}\n' "$def" "${png_def//\"/}"
 }
 
+# Takes one desktop id out of every line of mimeapps.list
+forget_handler() {
+    python3 - "$1" <<'PY'
+import os, sys
+gone = sys.argv[1]
+path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mimeapps.list")
+if not os.path.isfile(path):
+    sys.exit(0)
+lines = open(path, "r", encoding="utf-8", errors="surrogateescape").read().splitlines()
+out = []
+for line in lines:
+    key, sep, value = line.partition("=")
+    parts = [p for p in value.split(";") if p]
+    if not sep or gone not in parts:
+        out.append(line)
+        continue
+    parts = [p for p in parts if p != gone]
+    # An empty line is dropped, so the system default applies
+    if parts:
+        out.append(f"{key}={';'.join(parts)};")
+if out != lines:
+    with open(path, "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.write("\n".join(out) + "\n")
+PY
+}
+
 cmd_enable() {
     mkdir -p "$APPS_DIR" "$STATE_DIR"
+    forget_handler "$RETIRED_ID"
+    rm -f "$APPS_DIR/$RETIRED_ID" "$HOME/.local/bin/ii-image-viewer"
 
     # Save previous default handlers once (so 1-click remove restores them cleanly)
     if [ ! -f "$BACKUP_FILE" ]; then
@@ -116,27 +176,8 @@ for m, handler in prev.items():
             subprocess.run(["xdg-mime", "default", handler, m], capture_output=True, timeout=3)
         except Exception:
             pass
-
-# Clean any leftover references to ii-gallery.desktop in ~/.config/mimeapps.list
-mimeapps = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "mimeapps.list")
-if os.path.isfile(mimeapps):
-    try:
-        lines = open(mimeapps, "r", encoding="utf-8", errors="ignore").splitlines()
-        out = []
-        for line in lines:
-            if "=" in line and self_id in line:
-                k, v = line.split("=", 1)
-                parts = [p for p in v.split(";") if p and p != self_id]
-                if parts:
-                    out.append(f"{k}={';'.join(parts)};")
-                # if empty, drop the line so system defaults apply
-            else:
-                out.append(line)
-        with open(mimeapps, "w", encoding="utf-8") as f:
-            f.write("\n".join(out) + "\n")
-    except Exception:
-        pass
 PY
+    forget_handler "$DESKTOP_ID"
 
     rm -f "$DESKTOP_FILE" "$BACKUP_FILE"
     if command -v update-desktop-database >/dev/null 2>&1; then

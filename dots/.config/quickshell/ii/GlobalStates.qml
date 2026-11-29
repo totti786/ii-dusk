@@ -415,18 +415,6 @@ Singleton {
         root.audioRecorderOpen = true;
     }
 
-    /// The Image Viewer window, and the file it was last asked to show.
-    property bool imageViewerOpen: false
-    property string imageViewerPath: ""
-    /// Bumped on every open request, so asking for the file already shown still counts
-    property int imageViewerRequest: 0
-
-    function openImageViewerApp(path = ""): void {
-        root.imageViewerPath = String(path ?? "");
-        root.imageViewerRequest += 1;
-        root.imageViewerOpen = true;
-    }
-
     /// The Audio Player window, and the file or folder it was last asked to play.
     property bool audioPlayerOpen: false
     property string audioPlayerPath: ""
@@ -578,27 +566,30 @@ Singleton {
     /// Standalone Gallery app (apps/gallery.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS; reuses the running instance via IPC when open.
     function openGalleryApp(tab = "", path = ""): void {
-        if (!(Config.options?.galleryApp?.enable ?? true))
-            return;
-        const entry = Quickshell.shellPath("apps/gallery.qml");
         const cleanTab = String(tab ?? "").trim();
         const cleanPath = String(path ?? "").trim();
+        // Opening a file always works: Gallery is the image viewer. The switch hides the app itself.
+        if (!(Config.options?.galleryApp?.enable ?? true) && cleanPath.length === 0)
+            return;
+        const entry = Quickshell.shellPath("apps/gallery.qml");
         const floating = Config.options?.galleryApp?.openFloating ?? true;
         // Only encoded values go into a command string: a file or folder name must never be
         // read as shell syntax
         const env = "II_GALLERY_INITIAL_TAB=" + root._launchArg(cleanTab) + " II_GALLERY_INITIAL_PATH_URI=" + root._launchArg(cleanPath);
         const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1240 780]");
+        // A window that is already open may be on another workspace: bring it forward
+        const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Gallery)$\" })' >/dev/null 2>&1";
         if (cleanPath.length > 0) {
             Quickshell.execDetached([
                 "bash", "-c",
-                "ENTRY=\"$1\"; FILE=\"$3\"; qs -p \"$ENTRY\" ipc call gallery openPath \"$FILE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+                "ENTRY=\"$1\"; FILE=\"$3\"; if qs -p \"$ENTRY\" ipc call gallery openPath \"$FILE\" >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
                 "--", entry, cleanTab, cleanPath
             ]);
             return;
         }
         Quickshell.execDetached([
             "bash", "-c",
-            "ENTRY=\"$1\"; TAB=\"$2\"; qs -p \"$ENTRY\" ipc call gallery open \"$TAB\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "ENTRY=\"$1\"; TAB=\"$2\"; if qs -p \"$ENTRY\" ipc call gallery open \"$TAB\" >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
             "--", entry, cleanTab
         ]);
     }

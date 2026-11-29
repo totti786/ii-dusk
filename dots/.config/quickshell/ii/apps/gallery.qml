@@ -167,6 +167,11 @@ ApplicationWindow {
             Qt.callLater(() => galleryStore.openExternalPath(initPath));
     }
 
+    Shortcut {
+        sequences: ["Ctrl+W", "Ctrl+Q"]
+        onActivated: Qt.quit()
+    }
+
     // Global keyboard shortcut `/` for search, `Esc` for side sheet
     Shortcut {
         sequence: "/"

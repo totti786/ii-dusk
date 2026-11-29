@@ -799,7 +799,7 @@ FocusScope {
         } else if (e.mime === "application/x-desktop") {
             root.launchDesktopFile(e);
         } else if (e.kind === "image") {
-            GlobalStates.openImageViewerApp(e.path);
+            GlobalStates.openGalleryApp("", e.path);
         } else if (e.kind === "audio") {
             GlobalStates.openAudioPlayerApp(e.path);
         } else {

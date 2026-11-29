@@ -705,31 +705,48 @@ QtObject {
         store.viewerOrigin = null;
     }
 
+    /// A file asked for from outside the library: shown with the other media in its folder,
+    /// so the arrows walk the folder as they would in any image viewer.
     function openExternalPath(path): void {
         const target = String(path ?? "").trim();
         if (!target)
             return;
-        const hit = (store.items ?? []).find(it => it.path === target);
-        if (hit) {
-            const folderSiblings = store.items.filter(it => it.folder === hit.folder);
-            store.openLocalViewer(hit.path, folderSiblings.length > 0 ? folderSiblings : store.items, null);
+        store._externalPath = target;
+        store._listExternalFolder();
+    }
+
+    property string _externalPath: ""
+    readonly property var _externalVideo: /\.(mp4|mkv|webm|mov|avi|m4v|3gp|ogv|ts|flv|wmv)$/i
+    // What Qt's own plugins and kimageformats read
+    readonly property var _externalImage: /\.(jpe?g|jfif|a?png|webp|gif|bmp|svgz?|tiff?|avif|heic|heif|jxl|jp2|qoi|tga|ico|icns|psd|exr|hdr|xbm|xpm|p[bgpn]m|dng|cr2|cr3|nef|arw|orf|rw2|raf)$/i
+
+    function _listExternalFolder(): void {
+        if (folderProc.running)
             return;
-        }
-        const fname = target.split("/").pop() || target;
+        const cut = store._externalPath.lastIndexOf("/");
+        folderProc.target = store._externalPath;
+        folderProc.folder = cut > 0 ? store._externalPath.slice(0, cut) : "/";
+        // Names are joined with "/", the one character no file name can hold
+        folderProc.command = ["sh", "-c", 'find "$1" -maxdepth 1 -xtype f -printf "%f\\0" | sort -zV | tr "\\0" /', "sh", folderProc.folder];
+        folderProc.running = true;
+    }
+
+    function _externalItem(path): var {
+        const hit = (store.items ?? []).find(it => it.path === path);
+        if (hit)
+            return hit;
+        const fname = path.split("/").pop() || path;
         const dot = fname.lastIndexOf(".");
-        const ext = dot > 0 ? fname.slice(dot + 1).toUpperCase() : "";
         const stem = dot > 0 ? fname.slice(0, dot) : fname;
-        const title = stem.replace(/[_-]+/g, " ").trim() || fname;
-        const isVid = /\.(mp4|mkv|webm|mov|avi|m4v|3gp|ogv|ts|flv|wmv)$/i.test(fname);
-        store.openLocalViewer(target, [{
-            id: target,
-            path: target,
+        return {
+            id: path,
+            path: path,
             file: fname,
-            title: title,
-            ext: ext,
-            type: isVid ? "video" : "photo",
+            title: stem.replace(/[_-]+/g, " ").trim() || fname,
+            ext: dot > 0 ? fname.slice(dot + 1).toUpperCase() : "",
+            type: store._externalVideo.test(fname) ? "video" : "photo",
             root: "",
-            folder: target.split("/").slice(0, -1).join("/"),
+            folder: path.split("/").slice(0, -1).join("/"),
             isSub: false,
             mtime: Date.now(),
             size: 0,
@@ -737,7 +754,51 @@ QtObject {
             h: 0,
             dur: 0,
             thumb: ""
-        }], null);
+        };
+    }
+
+    property Process _folderProc: Process {
+        id: folderProc
+        property string target: ""
+        property string folder: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                // Another file was asked for meanwhile: that one is listed next
+                if (folderProc.target !== store._externalPath)
+                    return;
+                const prefix = folderProc.folder === "/" ? "/" : folderProc.folder + "/";
+                const paths = this.text.split("/").filter(n => n.length > 0).map(n => prefix + n)
+                    .filter(p => p === folderProc.target || store._externalImage.test(p) || store._externalVideo.test(p));
+                if (paths.indexOf(folderProc.target) < 0)
+                    paths.push(folderProc.target);
+                store.openLocalViewer(folderProc.target, paths.map(p => store._externalItem(p)), null);
+            }
+        }
+        onRunningChanged: {
+            if (!running && folderProc.target !== store._externalPath)
+                Qt.callLater(store._listExternalFolder);
+        }
+    }
+
+    function copyImage(path): void {
+        const p = String(path ?? "").trim();
+        if (!p || copyImageProc.running)
+            return;
+        copyImageProc.command = ["sh", "-c", 'wl-copy --type "$(file -b --mime-type "$1")" < "$1"', "sh", p];
+        copyImageProc.running = true;
+    }
+
+    property Process _copyImageProc: Process {
+        id: copyImageProc
+        onExited: code => store.showSnack(code === 0 ? Translation.tr("Copied to clipboard") : Translation.tr("That did not work"), "", null)
+    }
+
+    function showInFolder(path): void {
+        const p = String(path ?? "").trim();
+        const cut = p.lastIndexOf("/");
+        if (cut < 0)
+            return;
+        Quickshell.execDetached(["xdg-open", cut > 0 ? p.slice(0, cut) : "/"]);
     }
 
     function checkDefaultViewer(): void {

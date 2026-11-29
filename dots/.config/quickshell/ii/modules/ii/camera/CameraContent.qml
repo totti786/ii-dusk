@@ -122,7 +122,7 @@ FocusScope {
         if (root.latestIsVideo)
             Quickshell.execDetached(["xdg-open", root.latest]);
         else
-            GlobalStates.openImageViewerApp(root.latest);
+            GlobalStates.openGalleryApp("", root.latest);
     }
 
     function flipNext(): void {

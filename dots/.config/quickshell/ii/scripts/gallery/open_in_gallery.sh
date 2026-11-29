@@ -21,7 +21,12 @@ if u.startswith("file://"):
 print(os.path.abspath(os.path.expanduser(u)))
 ' "$RAW_TARGET")"
 
-# If a Gallery instance is already running, hand the path over via IPC
+# The running shell places and focuses the window as its settings ask
+if qs -c "${qsConfig:-ii}" ipc call gallery openPath "$TARGET" >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Without the shell: hand the path to a Gallery that is already running
 if qs -p "$APP_QML" ipc call gallery openPath "$TARGET" >/dev/null 2>&1; then
     exit 0
 fi

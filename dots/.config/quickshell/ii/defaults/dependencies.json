@@ -675,13 +675,6 @@
             "label": "Local voice",
             "description": "Pronunciation data for the local speech voice.",
             "packages": [{ "name": "espeak-ng", "bin": "espeak-ng" }]
-        },
-        {
-            "id": "image-viewer-open",
-            "tier": "optional",
-            "label": "Open in image viewer",
-            "description": "The image viewer's button that hands a picture to Loupe.",
-            "packages": [{ "name": "loupe", "bin": "loupe" }]
         }
     ]
 }
