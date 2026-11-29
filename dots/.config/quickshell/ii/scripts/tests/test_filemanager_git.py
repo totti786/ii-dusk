@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """The File Manager's Git helper, against throwaway repositories with local remotes."""
 
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -90,6 +92,17 @@ class GitHelperCase(unittest.TestCase):
     def test_scan(self):
         found = self.call("scan", roots=[str(self.tmp)], depth=2)["repos"]
         self.assertEqual([r["name"] for r in found], ["work"])
+
+    def test_scan_ignores_a_hollow_git_directory_and_searches_a_root_repository(self):
+        (self.tmp / "home" / ".git").mkdir()
+        (self.tmp / "home" / "code").mkdir()
+        self.git(self.tmp, "init", str(self.tmp / "home" / "code" / "inner"))
+        found = self.call("scan", roots=[str(self.tmp / "home")], depth=3)["repos"]
+        self.assertEqual([r["name"] for r in found], ["inner"])
+        self.assertEqual(self.call("dir", path=str(self.tmp))["repos"], ["work"])
+        self.git(self.tmp, "init", str(self.tmp / "home"))
+        found = self.call("scan", roots=[str(self.tmp / "home")], depth=3)["repos"]
+        self.assertEqual(sorted(r["name"] for r in found), ["home", "inner"])
 
     def test_unborn(self):
         fresh = self.tmp / "fresh"
@@ -239,6 +252,30 @@ class GitHelperCase(unittest.TestCase):
         self.write("a.txt", "x\n")
         self.call("stage", repo=str(self.repo), all=True)
         self.assertIn("refused by hook", self.call("commit", ok=False, repo=str(self.repo), message="m")["error"])
+
+    def test_a_stuck_command_gives_up(self):
+        fake = self.bin / "git"
+        fake.write_text("#!/bin/sh\nsleep 30\n")
+        fake.chmod(0o755)
+        self.env["II_GIT_HELPER_LIMIT"] = "1"
+        for command, args in (("repo", {"repo": str(self.repo)}), ("overview", {"repos": [str(self.repo)]})):
+            started = time.monotonic()
+            self.assertEqual(self.call(command, ok=False, **args)["kind"], "timeout")
+            self.assertLess(time.monotonic() - started, 8)
+
+    def test_network_mounts_are_left_alone(self):
+        spec = importlib.util.spec_from_file_location("git_helper", HELPER)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        table = {"/": "ext4", "/home": "btrfs", "/mnt/win": "fuseblk", "/mnt/nas": "nfs4",
+                 "/run/user/1/gvfs": "fuse.gvfsd-fuse", "/home/u/phone": "fuse.sshfs"}
+        for path in ("/mnt/nas", "/mnt/nas/a/b", "/run/user/1/gvfs/x", "/home/u/phone/DCIM"):
+            self.assertTrue(helper.is_remote(path, table), path)
+        for path in ("/", "/home/u", "/home/u/phone-backup", "/mnt/win/code", "/mnt/nasty"):
+            self.assertFalse(helper.is_remote(path, table), path)
+        helper.mounts = lambda: {"/": "ext4", str(self.tmp): "fuse.sshfs"}
+        self.assertEqual(helper.cmd_dir({"path": str(self.repo)}), {"root": "", "repos": []})
+        self.assertIn("/", helper.mounts())
 
     # ── a repository that tries to run code ──────────────────────────────
 

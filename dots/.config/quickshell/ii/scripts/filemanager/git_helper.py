@@ -24,6 +24,11 @@ NETWORK_TIMEOUT = 180
 DIFF_LIMIT = 4000
 FILE_LIMIT = 2000
 LFS_FILTERS = {"git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process"}
+# The longest each command may take altogether, so a stuck one cannot hold the app's queue
+LIMITS = {"dir": 25, "scan": 15, "fetch": 200, "pull": 200, "push": 200, "commit": 200, "switch": 200, "clone": 930, "github": 150}
+DEFAULT_LIMIT = 90
+REMOTE_TYPES = {"nfs", "nfs4", "cifs", "smb3", "smbfs", "ncpfs", "afs", "ceph", "9p", "glusterfs", "lustre", "davfs"}
+RUNNING = set()
 
 
 class GitError(Exception):
@@ -45,6 +50,39 @@ def environment():
     return env
 
 
+def kill_group(pid):
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def mounts():
+    """Mount points and their types. Reading the table never touches the mounted filesystem."""
+    table = {}
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                before, _, after = line.partition(" - ")
+                fields, kind = before.split(), after.split()
+                if len(fields) > 4 and kind:
+                    point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
+                    table[point] = kind[0]
+    except OSError:
+        pass
+    return table
+
+
+def is_remote(path, table):
+    """On a network, phone or other userspace mount, where every look is a round trip and a lost
+    connection can hang it. (A local NTFS drive is "fuseblk", which does not count.)"""
+    p = os.path.abspath(path)
+    while p not in table and p != os.path.dirname(p):
+        p = os.path.dirname(p)
+    kind = table.get(p, "")
+    return kind in REMOTE_TYPES or kind.startswith("fuse.")
+
+
 def run(argv, cwd=None, timeout=READ_TIMEOUT, stdin=None, env=None):
     try:
         proc = subprocess.Popen(argv, cwd=cwd, env={**environment(), **(env or {})}, start_new_session=True,
@@ -52,15 +90,15 @@ def run(argv, cwd=None, timeout=READ_TIMEOUT, stdin=None, env=None):
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except FileNotFoundError:
         raise GitError(f"{argv[0]} is not installed", "missing")
+    RUNNING.add(proc.pid)
     try:
         out, err = proc.communicate(stdin.encode() if stdin is not None else None, timeout=timeout)
     except subprocess.TimeoutExpired:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        kill_group(proc.pid)
         proc.communicate()
         raise GitError("Timed out", "timeout")
+    finally:
+        RUNNING.discard(proc.pid)
     return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
@@ -233,7 +271,13 @@ def read_status(root, pathspec=None, untracked="normal"):
     return parse_status(git(root, *args))
 
 
-def child_repos(path):
+def looks_like_repo(path):
+    """A work tree of its own: not just any directory that happens to be called .git."""
+    marker = os.path.join(path, ".git")
+    return os.path.isfile(marker) or os.path.isfile(os.path.join(marker, "HEAD"))
+
+
+def child_repos(path, table):
     """Names of the directories here that are repositories themselves."""
     found = []
     try:
@@ -242,7 +286,7 @@ def child_repos(path):
                 if i >= 3000:
                     break
                 try:
-                    if entry.is_dir() and os.path.exists(os.path.join(entry.path, ".git")):
+                    if not is_remote(entry.path, table) and entry.is_dir() and looks_like_repo(entry.path):
                         found.append(entry.name)
                 except OSError:
                     pass
@@ -254,8 +298,14 @@ def child_repos(path):
 def cmd_dir(args):
     """What a directory view shows: the branch, the state of each entry in this directory, and
     which of its directories are repositories."""
+    table = mounts()
+    # Checked before and after resolving links, as resolving already looks at the filesystem
+    if is_remote(args["path"], table):
+        return {"root": "", "repos": []}
     path = os.path.realpath(args["path"])
-    repos = child_repos(path)
+    if is_remote(path, table):
+        return {"root": "", "repos": []}
+    repos = child_repos(path, table)
     root = repo_root(path)
     if root is None:
         return {"root": "", "repos": repos}
@@ -333,12 +383,14 @@ def cmd_scan(args):
     found = []
     seen = set()
     deadline = time.monotonic() + 8
+    table = mounts()
 
     def walk(path, level):
         if len(found) >= 300 or time.monotonic() > deadline:
             return
         try:
-            if os.path.isdir(os.path.join(path, ".git")):
+            # A .git file marks a submodule or extra worktree, which the list leaves out
+            if os.path.isdir(os.path.join(path, ".git")) and looks_like_repo(path):
                 real = os.path.realpath(path)
                 if real not in seen:
                     seen.add(real)
@@ -347,12 +399,16 @@ def cmd_scan(args):
                     except OSError:
                         touched = 0
                     found.append({"path": path, "name": os.path.basename(path), "time": int(touched)})
-                return
+                # A repository's insides are not searched, except a starting point such as a
+                # home directory that is one itself
+                if level > 0:
+                    return
             if level >= depth:
                 return
             with os.scandir(path) as it:
-                children = [e.path for e in it if e.is_dir(follow_symlinks=False)
-                            and not e.name.startswith(".") and e.name not in SKIP_DIRS]
+                # Other mounts are skipped without being looked at
+                children = [e.path for e in it if not e.name.startswith(".") and e.name not in SKIP_DIRS
+                            and e.path not in table and e.is_dir(follow_symlinks=False)]
         except OSError:
             return
         for child in sorted(children):
@@ -757,10 +813,19 @@ def cmd_github(args):
 COMMANDS = {name[4:].replace("_", "-"): fn for name, fn in globals().items() if name.startswith("cmd_")}
 
 
+def expire(_signum, _frame):
+    for pid in list(RUNNING):
+        kill_group(pid)
+    print(json.dumps({"ok": False, "error": "Timed out", "kind": "timeout"}), flush=True)
+    os._exit(0)  # worker threads may still be stuck
+
+
 def main(argv):
     try:
         if len(argv) < 2 or argv[1] not in COMMANDS:
             raise GitError("Unknown command", "usage")
+        signal.signal(signal.SIGALRM, expire)
+        signal.setitimer(signal.ITIMER_REAL, float(os.environ.get("II_GIT_HELPER_LIMIT") or LIMITS.get(argv[1], DEFAULT_LIMIT)))
         args = json.loads(argv[2]) if len(argv) > 2 else {}
         result = {"ok": True, **COMMANDS[argv[1]](args)}
     except GitError as e:
