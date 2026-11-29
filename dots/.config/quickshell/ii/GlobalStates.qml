@@ -2879,8 +2879,10 @@ Singleton {
 
     GlobalShortcut {
         name: "fileManagerOpen"
-        description: "Opens the standalone File Manager app"
-        onPressed: root.openStandaloneFileManagerApp("")
+        description: "Opens the file manager"
+        // The standalone app when it is switched on, else the fork's Files app: a key bound
+        // to this must never do nothing
+        onPressed: (Config.options?.fileManagerApp?.enable ?? false) ? root.openStandaloneFileManagerApp("") : root.openFileManagerApp("")
     }
 
     IpcHandler {
