@@ -608,13 +608,12 @@ Singleton {
         return encodeURIComponent(value).replace(/[!'()*~]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
     }
 
-    /// The shell commands that start a standalone app ($ENTRY), floating through Hyprland
-    /// when asked. `env` must be built from _launchArg() values only.
+    /// The shell commands that start a standalone app ($ENTRY) through Hyprland, floating with
+    /// `rules` or tiled (Hyprland would otherwise float the window). Without Hyprland it is
+    /// started directly. `env` must be built from _launchArg() values only.
     function _appLaunchScript(env: string, floating: bool, rules: string): string {
         const direct = "env " + env + " setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
-        if (!floating)
-            return direct;
-        const cmd = rules + " env " + env + " qs -p $ENTRY";
+        const cmd = (floating ? rules : "[tile]") + " env " + env + " qs -p $ENTRY";
         return "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"" + cmd + "\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"" + cmd + "\" 2>/dev/null | grep -qi '^ok' || " + direct;
     }
 
