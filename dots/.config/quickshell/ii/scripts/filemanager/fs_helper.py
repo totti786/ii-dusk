@@ -378,6 +378,23 @@ def trash_base() -> Path:
     return Path(xdg) / "Trash"
 
 
+def cmd_peek(args: argparse.Namespace) -> int:
+    """Item counts and preview pictures for a batch of folders."""
+    try:
+        paths = json.loads(args.paths_json or "[]")
+    except json.JSONDecodeError:
+        return emit({"ok": False, "error": "Invalid paths JSON"}, 1)
+    show_hidden = args.hidden == "1"
+    peeks = {}
+    deadline = time.monotonic() + 1.5
+    for path in paths:
+        if time.monotonic() > deadline:
+            break
+        count, previews = peek_folder(path, show_hidden)
+        peeks[path] = {"childCount": count, "previews": previews}
+    return emit({"ok": True, "peeks": peeks})
+
+
 def cmd_trash_list(_args: argparse.Namespace) -> int:
     base = trash_base()
     info_dir = base / "info"
@@ -801,6 +818,9 @@ def main() -> int:
     p_search.add_argument("--limit", default="200")
 
     sub.add_parser("roots")
+    p_pk = sub.add_parser("peek")
+    p_pk.add_argument("--paths-json", required=True)
+    p_pk.add_argument("--hidden", default="0")
     sub.add_parser("trash-list")
     p_tr = sub.add_parser("trash")
     p_tr.add_argument("--paths-json", default="[]")
@@ -857,6 +877,7 @@ def main() -> int:
         "list": cmd_list,
         "search": cmd_search,
         "roots": cmd_roots,
+        "peek": cmd_peek,
         "trash-list": cmd_trash_list,
         "trash": cmd_trash,
         "trash-restore": cmd_trash_restore,

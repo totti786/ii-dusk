@@ -53,6 +53,16 @@ Scope {
         function share(path: string): void {
             QuickShareService.stage([path]);
         }
+        // Several files at once, as a JSON array (the standalone File Manager app)
+        function shareList(paths: string): void {
+            try {
+                const list = JSON.parse(paths);
+                if (Array.isArray(list) && list.length > 0)
+                    QuickShareService.stage(list);
+            } catch (e) {
+                console.warn("[quickshare] shareList needs a JSON array:", e);
+            }
+        }
         function clear(): void { QuickShareService.pending = []; }
         function clipboard(): void { QuickShareService.shareClipboard(); }
         function screenshot(): void { QuickShareService.shareLastScreenshot(); }

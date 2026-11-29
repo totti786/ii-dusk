@@ -35,6 +35,8 @@ Singleton {
     property bool usageOpen: false
     property bool wallpaperSelectorOpen: false
     property bool desktopMenuOpen: false
+    // Read by the shared file helper bridge; the File Manager app keeps it running itself
+    property bool fileManagerOpen: false
     property bool screenLocked: false
     property bool presetHoldMotion: false
 

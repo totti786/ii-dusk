@@ -20,6 +20,8 @@ ColumnLayout {
 
     signal rowTriggered(var row)
     signal trailingTriggered(var row)
+    signal rowContextRequested(var row, real globalX, real globalY)
+    signal rowMiddleClicked(var row)
 
     property int _pressedIdx: -1
 
@@ -90,6 +92,8 @@ ColumnLayout {
             }
             onTriggered: root.rowTriggered(itemDelegate.modelData)
             onTrailingClicked: root.trailingTriggered(itemDelegate.modelData)
+            onContextRequested: (gx, gy) => root.rowContextRequested(itemDelegate.modelData, gx, gy)
+            onMiddleClicked: root.rowMiddleClicked(itemDelegate.modelData)
         }
     }
 }

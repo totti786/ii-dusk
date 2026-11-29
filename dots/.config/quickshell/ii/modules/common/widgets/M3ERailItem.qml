@@ -37,6 +37,20 @@ RippleButton {
 
     signal triggered()
     signal trailingClicked()
+    signal contextRequested(real globalX, real globalY)
+    signal middleClicked()
+
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: point => {
+            const at = root.mapToGlobal(point.position.x, point.position.y);
+            root.contextRequested(at.x, at.y);
+        }
+    }
+    TapHandler {
+        acceptedButtons: Qt.MiddleButton
+        onTapped: root.middleClicked()
+    }
 
     readonly property bool isHot: root.current || root.down || root.dragOver
     readonly property real rBig: Math.round(23 * Appearance.rounding.scale)

@@ -37,7 +37,9 @@ WheelHandler {
         : (root.horizontal
             ? Math.max(root.minPosition, root.view.originX + root.view.contentWidth - root.view.width + root.view.rightMargin)
             : Math.max(root.minPosition, root.view.originY + root.view.contentHeight - root.view.height + root.view.bottomMargin))
-    readonly property bool canScroll: root.view !== null && root.view.interactive
+    /// For a view that takes the wheel but cannot be dragged (interactive: false)
+    property bool wheelOnly: false
+    readonly property bool canScroll: root.view !== null && (root.view.interactive || root.wheelOnly)
         && root.view.visible && root.view.enabled
         && root.maxPosition - root.minPosition > 1
 

@@ -20,6 +20,7 @@ Item {
 
     required property var store
     required property var menuHost
+    required property var ui
     required property Item dragSurface
 
     signal trashMutated()
@@ -34,6 +35,12 @@ Item {
         const idx = root.activePaneIndex;
         const it = paneRepeater.itemAt(idx);
         return it ? it.folderViewItem : null;
+    }
+
+    function focusPaneView(index: int): void {
+        const it = paneRepeater.itemAt(index);
+        if (it?.folderViewItem)
+            it.folderViewItem.forceActiveFocus();
     }
 
     function hitTestDrop(winX: real, winY: real): var {
@@ -234,6 +241,7 @@ Item {
                             sourceComponent: FolderView {
                                 store: root.store
                                 menuHost: root.menuHost
+                                ui: root.ui
                                 dragSurface: root.dragSurface
                                 paneIndex: paneBox.index
                                 active: paneBox.isActive

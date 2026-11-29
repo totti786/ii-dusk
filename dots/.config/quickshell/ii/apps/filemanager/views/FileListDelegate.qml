@@ -246,7 +246,7 @@ Item {
                     visible: !root.renaming
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: String(root.item?.name ?? "")
+                    text: FileOps.displayName(root.item)
                     font.pixelSize: 14
                     font.weight: root.selected ? Font.Bold : Font.Medium
                     color: root.selected
@@ -287,9 +287,10 @@ Item {
                 Layout.preferredWidth: 90
                 horizontalAlignment: Text.AlignRight
                 elide: Text.ElideRight
-                text: root.isDir
-                    ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
-                    : Fmt.fmtSize(root.item?.size ?? 0)
+                // Folders show how many items they hold, or their size once it has been counted
+                text: !root.isDir ? Fmt.fmtSize(root.item?.size ?? 0)
+                    : root.item?.totalSize !== undefined ? Fmt.fmtSize(root.item.totalSize)
+                    : `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 font.variableAxes: FileManagerStyle.axesCondensed

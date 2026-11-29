@@ -21,6 +21,7 @@ Item {
     id: root
 
     required property var store
+    required property var ui
     property Item dragSurface: null
     property bool forceCollapsed: false
     property int trashCount: 0
@@ -36,35 +37,125 @@ Item {
         return -1;
     }
 
-    function hitTestDrop(winX: real, winY: real): var {
-        if (!root.dragSurface || !root.store?.dragActive) {
+    /// The row under a point of the window, as a drop target
+    function rowAt(winX: real, winY: real): var {
+        if (!root.dragSurface) {
             root.dragOverKey = "";
             return null;
         }
-        const groups = [placesGroup, drivesGroup, devicesGroup, networkGroup, trashGroup];
+        const groups = [placesGroup, bookmarksGroup, drivesGroup, devicesGroup, networkGroup, phonesGroup, trashGroup];
         for (let g = 0; g < groups.length; g++) {
             const grp = groups[g];
             if (!grp || !grp.visible)
                 continue;
             const hit = grp.hitTestRow(root.dragSurface, winX, winY);
-            if (hit && hit.row && hit.row.loc) {
-                const loc = String(hit.row.loc);
-                if (loc === "trash" || !root.store.isVirtual(loc)) {
-                    root.dragOverKey = String(hit.row.key ?? "");
-                    return {
-                        kind: loc === "trash" ? "trash" : "sidebar",
-                        dest: loc,
-                        label: String(hit.row.label ?? loc)
-                    };
-                }
+            if (!hit || !hit.row)
+                continue;
+            if (hit.row.phone) {
+                root.dragOverKey = String(hit.row.key ?? "");
+                return { kind: "phone", dest: "", phone: hit.row.phone, label: String(hit.row.label ?? "") };
+            }
+            const loc = String(hit.row.loc ?? "");
+            if (loc.length > 0 && (loc === "trash" || !root.store.isVirtual(loc))) {
+                root.dragOverKey = String(hit.row.key ?? "");
+                return {
+                    kind: loc === "trash" ? "trash" : "sidebar",
+                    dest: loc,
+                    label: String(hit.row.label ?? loc)
+                };
             }
         }
         root.dragOverKey = "";
         return null;
     }
 
+    function hitTestDrop(winX: real, winY: real): var {
+        if (!root.store?.dragActive) {
+            root.dragOverKey = "";
+            return null;
+        }
+        return root.rowAt(winX, winY);
+    }
+
     function clearDropHover(): void {
         root.dragOverKey = "";
+    }
+
+    // Files dragged in from other programs
+    DropArea {
+        id: externalDrop
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        enabled: !root.store?.dragActive
+        z: 20
+
+        function hit(x: real, y: real): var {
+            const p = mapToItem(root.dragSurface, x, y);
+            return root.rowAt(p.x, p.y);
+        }
+
+        onPositionChanged: drag => externalDrop.hit(drag.x, drag.y)
+        onExited: root.clearDropHover()
+        onDropped: drop => {
+            const to = externalDrop.hit(drop.x, drop.y);
+            root.clearDropHover();
+            const paths = FileOps.urlsToPaths(drop.urls);
+            if (!to || paths.length === 0)
+                return;
+            if (to.kind === "phone")
+                root.ui.sendToPhone(to.phone, paths);
+            else if (to.kind === "trash")
+                FileOps.trash(paths, null);
+            else
+                FileOps.transfer(drop.proposedAction === Qt.CopyAction ? "copy" : "move", paths, to.dest, null);
+            drop.accept(Qt.CopyAction);
+        }
+    }
+
+    function showRowMenu(row, gx: real, gy: real): void {
+        const at = root.ui.mapFromGlobal(gx, gy);
+        const items = root.rowMenu(row);
+        if (items.length > 0)
+            root.ui.popup(items, at.x, at.y);
+    }
+
+    function rowMenu(row): var {
+        const m = [];
+        const item = (text, icon, run, extra) => m.push(Object.assign({ text: text, icon: icon, run: run }, extra ?? {}));
+        if (row.connect) {
+            item(Translation.tr("Connect to server…"), "add_link", () => root.ui.connectServer());
+        } else if (row.phone) {
+            item(Translation.tr("Browse files"), "folder_open", () => root.ui.openPhone(row.phone));
+            item(Translation.tr("Send a ping"), "notifications_active", () => root.ui.pingPhone(row.phone));
+        } else if (row.loc === "trash") {
+            item(Translation.tr("Open"), "folder_open", () => root.handleRowClick(row));
+            item(Translation.tr("Empty Trash"), "delete_forever", () => FileOps.emptyTrash(null), { danger: true, disabled: root.trashCount === 0 });
+        } else if (row.run) {
+            item(Translation.tr("Mount"), "play_circle", row.run);
+        } else if (row.loc) {
+            const loc = String(row.loc);
+            item(Translation.tr("Open"), "folder_open", () => root.handleRowClick(row));
+            item(Translation.tr("Open in new tab"), "tab", () => root.store.newTab(loc));
+            if (!root.store.isVirtual(loc)) {
+                item(Translation.tr("Open in terminal"), "terminal", () => FileOps.openTerminal(loc));
+                if (row.bookmark)
+                    item(Translation.tr("Remove bookmark"), "bookmark_remove", () => root.ui.toggleBookmark(loc));
+                if (row.net)
+                    item(Translation.tr("Disconnect"), "eject", () => root.ui.unmountNet(row.net));
+                if (row.ejectMount)
+                    item(Translation.tr("Eject"), "eject", () => root.handleTrailingClick(row));
+                item(Translation.tr("Properties"), "info", () => root.ui.openProperties([loc]));
+            }
+        }
+        return m;
+    }
+
+    Connections {
+        target: FileOps
+        function onMutated(dirs) {
+            if (dirs.indexOf("trash") >= 0)
+                root.refreshTrashCount();
+        }
     }
 
     readonly property bool collapsed: root.forceCollapsed || (root.store?.railCollapsed ?? false)
@@ -104,6 +195,10 @@ Item {
     function handleRowClick(row): void {
         if (!row)
             return;
+        if (row.run) {
+            row.run();
+            return;
+        }
         if (row.isRepoOverview) {
             root.store.repoSel = "";
             root.store.navigate("repos");
@@ -189,7 +284,60 @@ Item {
     }
 
     // ── Real Drives, Devices, and Network/Cloud from FileManagerService ─
-    readonly property var driveRows: {
+    readonly property var driveRows: root._mountedDrives.concat(root._unmounted(false))
+    readonly property var deviceRows: root._mountedDevices.concat(root._cabledRows, root._unmounted(true))
+    readonly property var networkRows: root._mountedNetwork.concat(root._shareRows,
+        [{ key: "connect", label: Translation.tr("Connect to server"), icon: "add_link", connect: true, run: () => root.ui.connectServer() }])
+
+    readonly property var _mountPaths: (FileManagerService.roots ?? []).map(r => String(r.mount))
+
+    function _unmounted(removable: bool): var {
+        return (root.ui?.devices ?? []).filter(d => d.mount.length === 0 && !d.system && d.removable === removable).map(d => ({
+            key: "dev-" + d.dev,
+            label: String(d.name),
+            icon: removable ? "usb" : "hard_drive",
+            trailingIcon: "play_circle",
+            run: () => root.ui.mountDevice(d)
+        }));
+    }
+
+    function _usb(n): bool {
+        return n.scheme === "mtp" || n.scheme === "gphoto2" || n.scheme === "afc";
+    }
+
+    function _netRow(n, usb: bool): var {
+        const waiting = n.mounted === false;
+        return {
+            key: "net-" + n.uri,
+            label: String(n.name),
+            icon: usb ? "smartphone" : "lan",
+            loc: waiting ? "" : String(n.path),
+            net: n,
+            trailingIcon: waiting ? "play_circle" : "",
+            run: waiting ? () => root.ui.mountNet(n.uri) : undefined
+        };
+    }
+
+    readonly property var _cabledRows: (root.ui?.netMounts ?? []).filter(n => root._usb(n) && root._mountPaths.indexOf(n.path) < 0).map(n => root._netRow(n, true))
+    readonly property var _shareRows: (root.ui?.netMounts ?? []).filter(n => !root._usb(n) && root._mountPaths.indexOf(n.path) < 0).map(n => root._netRow(n, false))
+
+    // Folders bookmarked here, in the Files app or in a GTK file chooser
+    readonly property var bookmarkRows: {
+        const have = root.placesRows.map(r => r.loc);
+        return (root.ui?.bookmarks ?? []).filter(b => have.indexOf(b.path) < 0)
+            .map(b => ({ key: "bm-" + b.path, label: String(b.name), icon: "bookmark", loc: String(b.path), bookmark: true }));
+    }
+
+    readonly property var phoneRows: (root.ui?.phones ?? []).map(p => ({
+        key: "kdc-" + p.id,
+        label: String(p.name),
+        icon: p.type === "tablet" ? "tablet_android" : "smartphone",
+        phone: p,
+        trailingText: p.battery >= 0 ? p.battery + "%" : "",
+        run: () => root.ui.openPhone(p)
+    }))
+
+    readonly property var _mountedDrives: {
         const list = FileManagerService.roots ?? [];
         const out = [];
         for (let i = 0; i < list.length; i++) {
@@ -210,7 +358,7 @@ Item {
         return out;
     }
 
-    readonly property var deviceRows: {
+    readonly property var _mountedDevices: {
         const list = FileManagerService.roots ?? [];
         const out = [];
         for (let i = 0; i < list.length; i++) {
@@ -234,7 +382,7 @@ Item {
         return out;
     }
 
-    readonly property var networkRows: {
+    readonly property var _mountedNetwork: {
         const list = FileManagerService.roots ?? [];
         const out = [];
         for (let i = 0; i < list.length; i++) {
@@ -348,9 +496,7 @@ Item {
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
-                TouchpadScrollHandler {
-                    flickable: railFlick
-                }
+                WheelScroll {}
 
                 ColumnLayout {
                     id: railCol
@@ -369,6 +515,8 @@ Item {
                             { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
                         ]
                         onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
                     }
 
                     // GitHub section
@@ -383,6 +531,8 @@ Item {
                             currentLoc: root.currentLoc
                             rows: root.githubRows
                             onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
                         }
                     }
 
@@ -400,6 +550,28 @@ Item {
                             rows: root.placesRows
                             dragOverIdx: root.indexOfKey(root.placesRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
+                        }
+                    }
+
+                    // Bookmarks section
+                    M3ECollapsibleSection {
+                        visible: root.bookmarkRows.length > 0
+                        Layout.fillWidth: true
+                        title: Translation.tr("Bookmarks")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            id: bookmarksGroup
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.bookmarkRows
+                            dragOverIdx: root.indexOfKey(root.bookmarkRows, root.dragOverKey)
+                            onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => root.store.newTab(String(row.loc))
                         }
                     }
 
@@ -418,6 +590,8 @@ Item {
                             rows: root.driveRows
                             dragOverIdx: root.indexOfKey(root.driveRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
                         }
                     }
 
@@ -436,13 +610,14 @@ Item {
                             rows: root.deviceRows
                             dragOverIdx: root.indexOfKey(root.deviceRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
                             onTrailingTriggered: row => root.handleTrailingClick(row)
                         }
                     }
 
                     // Network & cloud section
                     M3ECollapsibleSection {
-                        visible: root.networkRows.length > 0
                         Layout.fillWidth: true
                         title: Translation.tr("Network & cloud")
                         collapsed: root.collapsed
@@ -455,6 +630,27 @@ Item {
                             rows: root.networkRows
                             dragOverIdx: root.indexOfKey(root.networkRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
+                        }
+                    }
+
+                    // Phones paired with KDE Connect
+                    M3ECollapsibleSection {
+                        visible: root.phoneRows.length > 0
+                        Layout.fillWidth: true
+                        title: Translation.tr("Phone")
+                        collapsed: root.collapsed
+
+                        M3ERailGroup {
+                            id: phonesGroup
+                            Layout.fillWidth: true
+                            collapsed: root.collapsed
+                            currentLoc: root.currentLoc
+                            rows: root.phoneRows
+                            dragOverIdx: root.indexOfKey(root.phoneRows, root.dragOverKey)
+                            onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
                         }
                     }
                 }
@@ -487,6 +683,8 @@ Item {
                 }
             ]
             onRowTriggered: row => root.handleRowClick(row)
+                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
         }
     }
 }

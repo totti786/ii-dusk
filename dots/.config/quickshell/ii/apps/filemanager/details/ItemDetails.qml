@@ -65,20 +65,20 @@ ColumnLayout {
             return;
         const tok = ++root._metaToken;
         FileManagerService.loadMeta(p, res => {
-            if (tok !== root._metaToken)
+            if (!root || tok !== root._metaToken)
                 return;
             if (res && res.ok)
                 root.asyncMeta = res;
         });
         if (root.isDir && !root.inTrash) {
             FileManagerService.listDir(p, root.store?.showHidden ?? false, res => {
-                if (tok !== root._metaToken)
+                if (!root || tok !== root._metaToken)
                     return;
                 if (res && res.ok && Array.isArray(res.items))
                     root.folderChildren = res.items;
             });
             FileManagerService.loadDu(p, 500, res => {
-                if (tok !== root._metaToken)
+                if (!root || tok !== root._metaToken)
                     return;
                 if (res && res.ok && Array.isArray(res.items)) {
                     let sum = 0;
@@ -311,7 +311,7 @@ ColumnLayout {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.WrapAnywhere
-            text: String(root.item?.name ?? "")
+            text: FileOps.displayName(root.item)
             font.family: FileManagerStyle.fontTitle
             font.pixelSize: 23
             font.variableAxes: FileManagerStyle.axesDisplay

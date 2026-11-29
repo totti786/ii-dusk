@@ -45,7 +45,7 @@ ColumnLayout {
 
     Component.onCompleted: {
         FileManagerService.loadRecent(6, res => {
-            if (res && res.ok && Array.isArray(res.items))
+            if (root && res && res.ok && Array.isArray(res.items))
                 root.recentItems = res.items;
         });
     }

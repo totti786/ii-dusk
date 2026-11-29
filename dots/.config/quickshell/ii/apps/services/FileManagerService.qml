@@ -8,7 +8,9 @@ import qs.modules.common
 import qs.modules.common.functions
 
 /**
- * Slim filesystem backend service for the standalone File Manager app.
+ * Filesystem service for the standalone File Manager app. In this fork, listing, search and
+ * all changes to files go through FileOps; the helper below still serves drives, details,
+ * disk usage, folder previews and thumbnails.
  *
  * Prefers the native C++17 binary (`scripts/filemanager/fs_helper`) for <2ms
  * latency and minimal RAM, and transparently falls back to `fs_helper.py`
@@ -45,8 +47,11 @@ Singleton {
             if (!it || !it.path)
                 continue;
             const k = String(it.kind ?? "");
-            if (k !== "image" && k !== "video")
+            if (k !== "image" && k !== "video") {
+                if (!it.isDir && FileOps.thumbable[it.mime] && !root.thumbMap[it.path] && !root._thumbInFlight[it.path])
+                    root._systemThumb(it);
                 continue;
+            }
             if (root.thumbMap[it.path] || root._thumbInFlight[it.path])
                 continue;
             root._thumbInFlight[it.path] = true;
@@ -58,6 +63,22 @@ Singleton {
         for (let i = 0; i < batch.length; i += 32)
             root._thumbPending.push(batch.slice(i, i + 32));
         root._pumpThumbs();
+    }
+
+    function _systemThumb(item): void {
+        root._thumbInFlight[item.path] = true;
+        FileOps.request("thumb", { path: item.path, mime: item.mime, size: 320 }, {
+            done: m => {
+                delete root._thumbInFlight[item.path];
+                if (!m.thumb)
+                    return;
+                const next = Object.assign({}, root.thumbMap);
+                next[item.path] = m.thumb;
+                root.thumbMap = next;
+                root.thumbRev += 1;
+            },
+            error: () => delete root._thumbInFlight[item.path]
+        });
     }
 
     function cancelPendingThumbs(): void {
@@ -181,19 +202,35 @@ Singleton {
     }
 
     // ── High-level filesystem API ───────────────────────────────────────
-    function listDir(path: string, showHidden: bool, cb): void {
-        root._enqueue(["list", "--path", String(path ?? ""), "--hidden", showHidden ? "1" : "0"], cb, true);
+    // Listing, search and every operation that changes files go to FileOps (the fork's
+    // long-lived helper), so a running copy never holds up browsing.
+    Connections {
+        target: FileOps
+        function onMutated(dirs) {
+            for (const d of dirs)
+                root.directoryMutated(d);
+        }
     }
 
-    function searchDir(rootPath: string, query: string, showHidden: bool, limit: int, cb): void {
-        const lim = limit > 0 ? limit : 200;
-        root._enqueue([
-            "search",
-            "--root", String(rootPath ?? ""),
-            "--query", String(query ?? ""),
-            "--hidden", showHidden ? "1" : "0",
-            "--limit", String(lim)
-        ], cb, true);
+    /// Returns a ticket for FileOps.cancel(). `partial(items)` shows a huge folder as it is read.
+    function listDir(path: string, showHidden: bool, cb, partial): var {
+        return FileOps.list(path, showHidden, res => {
+            const dirs = res.ok && !res.streamed ? res.items.filter(i => i.isDir).slice(0, 300) : [];
+            if (dirs.length === 0) {
+                cb(res);
+                return;
+            }
+            root._peek(dirs.map(i => i.path), showHidden, peeks => {
+                for (const item of dirs)
+                    Object.assign(item, peeks[item.path] ?? {});
+                cb(res);
+            });
+        }, partial);
+    }
+
+    /// filters: {kind, days, minMb, content}
+    function searchDir(rootPath: string, query: string, showHidden: bool, filters, partial, cb): var {
+        return FileOps.search(rootPath, query, showHidden, filters, partial, cb);
     }
 
     function loadRoots(cb): void {
@@ -210,12 +247,12 @@ Singleton {
     }
 
     function loadTrash(cb): void {
-        root._enqueue(["trash-list"], cb, true);
+        FileOps.list("trash", true, cb, null);
     }
 
     function loadRecent(limit: int, cb): void {
         const lim = limit > 0 ? limit : 36;
-        root._enqueue(["recent", "--limit", String(lim)], cb, true);
+        FileOps.list("recent", true, res => cb(Object.assign({}, res, { items: res.items.slice(0, lim) })), null);
     }
 
     function loadMeta(path: string, cb): void {
@@ -228,31 +265,32 @@ Singleton {
     }
 
     function createFolder(parentPath: string, name: string, cb): void {
-        root._enqueue(["mkdir", "--parent", String(parentPath ?? ""), "--name", String(name ?? "")], cb, true);
+        FileOps.createFolder(parentPath, name, cb);
     }
 
     function createFile(parentPath: string, name: string, cb): void {
-        root._enqueue(["touch", "--parent", String(parentPath ?? ""), "--name", String(name ?? "New document.txt")], cb, true);
+        FileOps.createFile(parentPath, name, cb);
     }
 
     function renameItem(path: string, newName: string, cb): void {
-        root._enqueue(["rename", "--path", String(path ?? ""), "--name", String(newName ?? "")], cb, true);
+        FileOps.rename(path, newName, cb);
     }
 
     function trashItems(paths, cb): void {
-        root._enqueue(["trash", "--paths-json", JSON.stringify(paths ?? [])], cb, true);
+        FileOps.trash(paths, cb);
     }
 
-    function restoreTrash(trashNames, cb): void {
-        root._enqueue(["trash-restore", "--names-json", JSON.stringify(trashNames ?? [])], cb, true);
+    // A trashed item's `trashName` is its path inside the Trash (FileOps.adapt)
+    function restoreTrash(trashPaths, cb): void {
+        FileOps.restore(trashPaths, cb);
     }
 
-    function deleteTrash(trashNames, cb): void {
-        root._enqueue(["trash-delete", "--names-json", JSON.stringify(trashNames ?? [])], cb, true);
+    function deleteTrash(trashPaths, cb): void {
+        FileOps.remove(trashPaths, cb);
     }
 
     function emptyTrash(cb): void {
-        root._enqueue(["trash-empty"], cb, true);
+        FileOps.emptyTrash(cb);
     }
 
     function ejectMount(mountPoint: string, cb): void {
@@ -260,44 +298,20 @@ Singleton {
     }
 
     function compressItems(paths, destArchive: string, cb): void {
-        root._enqueue(["compress", "--paths-json", JSON.stringify(paths ?? []), "--dest", String(destArchive ?? "")], cb, true);
+        const name = FileOps.basename(destArchive).replace(/\.zip$/i, "");
+        FileOps.compress(paths, "zip", "", { name: name, dest: FileOps.dirname(destArchive) }, cb);
     }
 
     function extractArchive(archivePath: string, destDir: string, cb): void {
-        root._enqueue(["extract", "--path", String(archivePath ?? ""), "--dest", String(destDir ?? "")], cb, true);
+        FileOps.extract(archivePath, false, destDir, "", cb);
     }
 
     function moveItems(paths, destDir: string, cb): void {
-        const list = Array.isArray(paths) ? paths.slice() : [];
-        const dest = String(destDir ?? "");
-        root._enqueue(["move", "--paths-json", JSON.stringify(list), "--dest", dest], res => {
-            if (res && res.ok) {
-                root.directoryMutated(dest);
-                const parents = {};
-                for (let i = 0; i < list.length; i++) {
-                    const p = String(list[i] ?? "");
-                    const slash = p.lastIndexOf("/");
-                    const par = slash <= 0 ? "/" : p.slice(0, slash);
-                    if (!parents[par]) {
-                        parents[par] = true;
-                        root.directoryMutated(par);
-                    }
-                }
-            }
-            if (cb)
-                cb(res);
-        }, true);
+        FileOps.transfer("move", paths, destDir, cb);
     }
 
     function copyItems(paths, destDir: string, cb): void {
-        const list = Array.isArray(paths) ? paths.slice() : [];
-        const dest = String(destDir ?? "");
-        root._enqueue(["copy", "--paths-json", JSON.stringify(list), "--dest", dest], res => {
-            if (res && res.ok)
-                root.directoryMutated(dest);
-            if (cb)
-                cb(res);
-        }, true);
+        FileOps.transfer("copy", paths, destDir, cb);
     }
 
     function rootMountOf(path: string): string {
@@ -316,15 +330,50 @@ Singleton {
 
     function openWithDefault(path: string): void {
         const p = String(path ?? "").trim();
-        if (p.length === 0)
-            return;
-        Quickshell.execDetached(["xdg-open", p]);
+        if (p.length > 0)
+            FileOps.open(p);
     }
 
     function openInTerminal(dirPath: string): void {
-        const dir = String(dirPath ?? "").trim() || FileUtils.trimFileProtocol(Directories.home);
-        const term = String(Config.options?.apps?.terminal ?? "foot").trim() || "foot";
-        Quickshell.execDetached(["sh", "-c", 'cd "$1" && exec "$2"', "sh", dir, term]);
+        FileOps.openTerminal(String(dirPath ?? "").trim() || FileUtils.trimFileProtocol(Directories.home));
+    }
+
+    // ── Folder previews: how many items each holds and a picture or two ──
+    property var _peekQueue: []
+
+    function _peek(paths, showHidden: bool, cb): void {
+        root._peekQueue.push({ paths: paths, hidden: showHidden, cb: cb });
+        root._pumpPeek();
+    }
+
+    function _pumpPeek(): void {
+        if (peekProc.running || root._peekQueue.length === 0)
+            return;
+        peekProc.job = root._peekQueue.shift();
+        peekProc.command = ["python3", root.helperPyPath, "peek", "--paths-json", JSON.stringify(peekProc.job.paths), "--hidden", peekProc.job.hidden ? "1" : "0"];
+        peekProc.running = true;
+    }
+
+    Process {
+        id: peekProc
+        property var job: null
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: peekProc._buf = text
+        }
+        onExited: {
+            let peeks = {};
+            try {
+                peeks = JSON.parse(peekProc._buf).peeks ?? {};
+            } catch (e) {}
+            peekProc._buf = "";
+            const job = peekProc.job;
+            peekProc.job = null;
+            // First, so a callback whose view has since closed cannot stall the queue
+            root._pumpPeek();
+            if (job)
+                job.cb(peeks);
+        }
     }
 
     // ── Processes (one-shot only, 0 idle children) ──────────────────────

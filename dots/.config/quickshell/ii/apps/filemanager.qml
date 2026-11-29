@@ -21,6 +21,7 @@ import "./filemanager"
 import "./filemanager/chrome"
 import "./filemanager/views"
 import "./filemanager/details"
+import "./filemanager/ops"
 
 ApplicationWindow {
     id: root
@@ -61,7 +62,14 @@ ApplicationWindow {
             const hit = sidebar.hitTestDrop(winX, winY) || panesHost.hitTestDrop(winX, winY);
             sidebar.clearDropHover();
             panesHost.clearDropHover();
-            if (!hit || !hit.dest)
+            if (!hit)
+                return;
+
+            if (hit.kind === "phone") {
+                fileUi.sendToPhone(hit.phone, paths);
+                return;
+            }
+            if (!hit.dest)
                 return;
 
             if (hit.kind === "trash") {
@@ -161,13 +169,13 @@ ApplicationWindow {
     }
 
     // Global window shortcuts (Tab / Search / Location / Navigation)
-    Shortcut { sequence: "Ctrl+T"; onActivated: store.newTab("home") }
-    Shortcut { sequence: "Ctrl+W"; onActivated: store.closeTab(store.activeTabId) }
-    Shortcut { sequence: "Ctrl+F"; onActivated: toolbar.focusSearch() }
-    Shortcut { sequence: "Ctrl+L"; onActivated: toolbar.focusBreadcrumbEdit() }
-    Shortcut { sequence: "Alt+Left"; onActivated: store.back() }
-    Shortcut { sequence: "Alt+Right"; onActivated: store.forward() }
-    Shortcut { sequence: "Alt+Up"; onActivated: store.up() }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+T"; onActivated: store.newTab("home") }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+W"; onActivated: store.closeTab(store.activeTabId) }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+F"; onActivated: toolbar.focusSearch() }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+L"; onActivated: toolbar.focusBreadcrumbEdit() }
+    Shortcut { enabled: !fileUi.modal; sequence: "Alt+Left"; onActivated: store.back() }
+    Shortcut { enabled: !fileUi.modal; sequence: "Alt+Right"; onActivated: store.forward() }
+    Shortcut { enabled: !fileUi.modal; sequence: "Alt+Up"; onActivated: store.up() }
 
     ScreenFitScale {
         anchors.fill: parent
@@ -189,6 +197,7 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     store: store
                     dragSurface: windowSurface
+                    ui: fileUi
                     forceCollapsed: root.width < 1100
                 }
 
@@ -220,6 +229,23 @@ ApplicationWindow {
                         onCreateFileRequested: name => {
                             const fv = panesHost.activeFolderView();
                             if (fv) fv.createNewFile(name);
+                        }
+
+                        onCompressRequested: {
+                            const sel = store.activePane?.sel ?? [];
+                            if (sel.length > 0)
+                                FileOps.compress(sel, "zip", "", null, null);
+                        }
+
+                        onShareRequested: {
+                            const sel = store.activePane?.sel ?? [];
+                            if (sel.length > 0)
+                                fileUi.quickShare(sel);
+                        }
+
+                        onPasteRequested: {
+                            const fv = panesHost.activeFolderView();
+                            if (fv) fileUi.paste(fv, "");
                         }
 
                         onCopyRequested: cut => {
@@ -264,6 +290,7 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             store: root.fmStore
                             menuHost: contextMenu
+                            ui: fileUi
                             dragSurface: windowSurface
                             onTrashMutated: sidebar.refreshTrashCount()
                         }
@@ -336,7 +363,18 @@ ApplicationWindow {
                 id: contextMenu
             }
 
+            // Menus, dialogs, transfers and name clashes
+            FileUi {
+                id: fileUi
+                anchors.fill: parent
+                store: root.fmStore
+                panes: panesHost
+                toolbar: toolbar
+                windowActive: root.active
+            }
+
             M3ESnackbar {
+                z: 95
                 toast: store.toast
                 onDismissed: store.dismissToast()
             }

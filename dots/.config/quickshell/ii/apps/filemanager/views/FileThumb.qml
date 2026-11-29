@@ -7,6 +7,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets
+import qs.modules.ii.fileManager
 import ".."
 import "../FileManagerFormat.js" as Fmt
 
@@ -46,6 +47,23 @@ ClippingRectangle {
     color: (root.isImage || (root.isVideo && root.cachedThumb.length > 0))
         ? FileManagerStyle.colSurfaceHigh
         : root.hue.container
+
+    // A .desktop file wears the icon it names, over whatever art its kind would get
+    Loader {
+        anchors.fill: parent
+        z: 10
+        active: root.item?.mime === "application/x-desktop"
+        sourceComponent: Rectangle {
+            color: root.color
+            FileIcon {
+                anchors.centerIn: parent
+                width: Math.round(Math.min(parent.width, parent.height) * 0.62)
+                height: width
+                entry: root.item
+                showThumb: false
+            }
+        }
+    }
 
     // ── 1. Fast Disk-Cached Image & Video Thumbnail ─────────────────────
     Image {

@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.fileManager
 import ".."
 import "../FileManagerFormat.js" as Fmt
 
@@ -21,6 +22,7 @@ FocusScope {
 
     required property var store
     required property var menuHost
+    required property var ui     // ops/FileUi
     property Item dragSurface: null
     property int paneIndex: 0
     property bool active: true
@@ -70,6 +72,48 @@ FocusScope {
     property var dirInfo: null
     property bool loading: false
     property int _loadToken: 0
+    property var _listing: null          // the request in flight
+    property bool _staleListing: false   // a change arrived while a name was being typed
+    property string _revealPath: ""      // scrolled into view once it is listed
+    property string _renameWhenListed: ""
+
+    // Search filters (type, age, size, contents)
+    property string filterKind: ""
+    property int filterDays: 0
+    property int filterMinMb: 0
+    property bool filterContent: false
+    readonly property bool hasFilters: filterKind.length > 0 || filterDays > 0 || filterMinMb > 0 || filterContent
+    readonly property bool searching: canWrite && (searchQuery.length > 0 || filterKind.length > 0 || filterDays > 0 || filterMinMb > 0)
+
+    // Folder sizes, counted in the background while they are shown or sorted by
+    property var folderSizes: ({})
+    property var _sizeTicket: null
+    readonly property bool wantSizes: canWrite && !searching && ((store?.showFolderSizes ?? false) || sortKey === "size")
+
+    // ── What the window overlay (ui) needs to know ──────────────────────
+    readonly property bool hasOwnView: !!root.store?.folderViews?.[root.loc]
+    readonly property int columns: viewMode === "grid" ? fileGrid.cols : 1
+    readonly property int pageStep: viewMode === "grid"
+        ? fileGrid.cols * Math.max(1, Math.floor(fileGrid.height / Math.max(1, fileGrid.cellHeight)))
+        : Math.max(1, Math.floor(fileList.height / 54) - 1)
+
+    function ensureVisible(index: int): void {
+        if (index < 0)
+            return;
+        const view = root.viewMode === "grid" ? fileGrid : fileList;
+        view.stopScroll();
+        view.positionViewAtIndex(index, root.viewMode === "grid" ? GridView.Contain : ListView.Contain);
+    }
+
+    /// Where row `index` sits, in this view's coordinates (for menus opened from the keyboard)
+    function itemRect(index: int): rect {
+        const view = root.viewMode === "grid" ? fileGrid : fileList;
+        const item = index >= 0 ? view.itemAtIndex(index) : null;
+        if (!item)
+            return Qt.rect(root.width / 2 - 80, root.height / 3, 160, 40);
+        const at = item.mapToItem(root, 0, 0);
+        return Qt.rect(at.x, at.y, item.width, item.height);
+    }
 
     readonly property var selMap: {
         const m = {};
@@ -153,7 +197,7 @@ FocusScope {
             else if (sk === "date")
                 r = Number(b.mtime ?? 0) - Number(a.mtime ?? 0);
             else if (sk === "size")
-                r = Number(b.size ?? 0) - Number(a.size ?? 0);
+                r = Number(b.totalSize ?? b.size ?? 0) - Number(a.totalSize ?? a.size ?? 0);
             else if (sk === "type")
                 r = String(a.kind ?? "").localeCompare(String(b.kind ?? "")) || String(a.name ?? "").localeCompare(String(b.name ?? ""));
             return r * sd;
@@ -179,111 +223,244 @@ FocusScope {
         return sum;
     }
 
+    function filterMenu(which: string): var {
+        const choices = which === "kind"
+            ? [["", Translation.tr("Any type")], ["image", Translation.tr("Images")], ["video", Translation.tr("Videos")], ["audio", Translation.tr("Audio")],
+                ["document", Translation.tr("Documents")], ["archive", Translation.tr("Archives")], ["code", Translation.tr("Code")], ["folder", Translation.tr("Folders")]]
+            : which === "days"
+                ? [[0, Translation.tr("Any time")], [1, Translation.tr("Last 24 hours")], [7, Translation.tr("Last 7 days")], [30, Translation.tr("Last 30 days")], [365, Translation.tr("Last year")]]
+                : [[0, Translation.tr("Any size")], [10, Translation.tr("Over 10 MB")], [100, Translation.tr("Over 100 MB")], [1000, Translation.tr("Over 1 GB")]];
+        const property = which === "kind" ? "filterKind" : which === "days" ? "filterDays" : "filterMinMb";
+        return choices.map(([value, text]) => ({ text: text, checked: root[property] === value ? true : undefined, run: () => { root[property] = value; } }));
+    }
+
     // ── Real data loader ────────────────────────────────────────────────
     function _restoreScroll(savedY: real): void {
         Qt.callLater(() => {
-            if (root.viewMode === "grid") {
-                const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
-                fileGrid.contentY = Math.max(0, Math.min(maxY, savedY));
-            } else {
-                const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
-                fileList.contentY = Math.max(0, Math.min(maxY, savedY));
-            }
+            const view = root.viewMode === "grid" ? fileGrid : fileList;
+            view.stopScroll();
+            const maxY = Math.max(0, view.contentHeight - view.height + view.bottomMargin);
+            view.contentY = Math.max(0, Math.min(maxY, savedY));
         });
+    }
+
+    function _withSizes(items): var {
+        const sizes = root.folderSizes;
+        return items.map(e => e.isDir && sizes[e.path] !== undefined ? Object.assign({}, e, { totalSize: sizes[e.path] }) : e);
+    }
+
+    function _show(items, keepScroll: bool, savedY: real): void {
+        // New rows would take the name field with them, and what was typed in it
+        if (keepScroll && root.renamingPath.length > 0) {
+            root._staleListing = true;
+            return;
+        }
+        root.rawItems = root.wantSizes ? root._withSizes(items) : items;
+        if (keepScroll) {
+            root._restoreScroll(savedY);
+            // Drop what no longer exists from the selection
+            const here = {};
+            for (const e of items)
+                here[e.path] = true;
+            const sel = root.selList.filter(p => here[p]);
+            if (sel.length !== root.selList.length)
+                root.store.setSel(sel, sel.indexOf(root.pane?.anchor ?? "") >= 0 ? root.pane.anchor : (sel[0] ?? ""), root.paneIndex);
+        }
+        FileManagerService.requestThumbs(root.rawItems);
+        if (root.wantSizes)
+            root.refreshFolderSizes();
+        if (root._revealPath.length > 0 && !items.some(e => e.path === root._revealPath)) {
+            root.store.showToast(Translation.tr("“%1” is not there").arg(FileOps.basename(root._revealPath)), "error", "", null);
+            root._revealPath = "";
+            root.store.setSel([], "", root.paneIndex);
+        }
+        const wanted = root._revealPath.length > 0 ? root._revealPath : String(root.selList[0] ?? "");
+        if (!keepScroll || root._revealPath.length > 0) {
+            if (wanted.length > 0)
+                Qt.callLater(() => root.ensureVisible(root.visibleItems.findIndex(e => e.path === wanted)));
+        }
+        root._revealPath = "";
+        const rename = root._renameWhenListed;
+        if (rename.length > 0 && items.some(e => e.path === rename)) {
+            root._renameWhenListed = "";
+            Qt.callLater(() => {
+                root.ensureVisible(root.visibleItems.findIndex(e => e.path === rename));
+                root.store.setPane({ renaming: rename }, root.paneIndex);
+            });
+        }
     }
 
     function reload(preserveScroll): void {
         const keepScroll = !!preserveScroll;
         const savedY = keepScroll ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
         const token = ++root._loadToken;
+        FileOps.cancel(root._listing);
+        root._listing = null;
+        root._staleListing = false;
         root.loading = true;
         FileManagerService.cancelPendingThumbs();
         const target = root.loc;
-        const q = root.searchQuery;
         const hidden = root.store?.showHidden ?? false;
-
-        if (q.length > 0 && root.canWrite) {
-            FileManagerService.searchDir(target, q, hidden, 200, res => {
-                if (token !== root._loadToken)
-                    return;
-                root.loading = false;
-                root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
-                if (keepScroll) root._restoreScroll(savedY);
-                FileManagerService.requestThumbs(root.rawItems);
-            });
-            return;
-        }
-        if (target === "trash") {
-            FileManagerService.loadTrash(res => {
-                if (token !== root._loadToken)
-                    return;
-                root.loading = false;
-                root.dirInfo = null;
-                root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
-                if (keepScroll) root._restoreScroll(savedY);
-                FileManagerService.requestThumbs(root.rawItems);
-            });
-            return;
-        }
-        if (target === "recent") {
-            FileManagerService.loadRecent(48, res => {
-                if (token !== root._loadToken)
-                    return;
-                root.loading = false;
-                root.dirInfo = null;
-                root.rawItems = (res && res.ok && Array.isArray(res.items)) ? res.items : [];
-                if (keepScroll) root._restoreScroll(savedY);
-                FileManagerService.requestThumbs(root.rawItems);
-            });
-            return;
-        }
-        if (target === "starred") {
-            root.loading = false;
-            root.dirInfo = null;
-            const paths = root.store?.starredPaths ?? [];
-            const out = [];
-            for (let i = 0; i < paths.length; i++) {
-                const p = String(paths[i] ?? "");
-                if (!p)
-                    continue;
-                const slash = p.lastIndexOf("/");
-                const name = slash >= 0 ? p.slice(slash + 1) : p;
-                out.push({ path: p, name: name, isDir: false, size: 0, mtime: 0, kind: "text", ext: "" });
-            }
-            root.rawItems = out;
-            if (keepScroll) root._restoreScroll(savedY);
-            return;
-        }
-        if (!root.canWrite) {
-            root.loading = false;
-            root.rawItems = [];
-            return;
-        }
-        FileManagerService.listDir(target, hidden, res => {
-            if (token !== root._loadToken)
+        // isVirtual, canWrite and searching hang off loc and may not have caught up yet
+        const real = target.length > 0 && !(root.store?.isVirtual(target) ?? false);
+        const searching = real && (root.searchQuery.length > 0 || root.filterKind.length > 0 || root.filterDays > 0 || root.filterMinMb > 0);
+        const finish = res => {
+            // The view may have been closed while the folder was being read
+            if (!root || token !== root._loadToken)
                 return;
             root.loading = false;
-            if (res && res.ok) {
-                root.dirInfo = res.dir || null;
-                root.rawItems = Array.isArray(res.items) ? res.items : [];
-                if (keepScroll) root._restoreScroll(savedY);
-                FileManagerService.requestThumbs(root.rawItems);
-            } else {
-                root.rawItems = [];
-                root.store.showToast(String(res?.error ?? Translation.tr("Could not open folder")), "error", "", null);
+            root._listing = null;
+            root.dirInfo = res?.ok ? (res.dir ?? null) : null;
+            if (res?.notFolder && !searching) {
+                // A file was given as the place to open: show its folder with it selected
+                root._revealPath = target;
+                root.store.revealFile(target, root.paneIndex);
+                return;
             }
-        });
+            root._show(res?.ok && Array.isArray(res.items) ? res.items : [], keepScroll, savedY);
+            if (res && !res.ok)
+                root.store.showToast(String(res.error ?? Translation.tr("Could not open folder")), "error", "", null);
+        };
+        // A huge folder or a search shows up while it is still being read
+        const partial = items => {
+            if (root && token === root._loadToken && !keepScroll)
+                root.rawItems = items;
+        };
+
+        if (!keepScroll && searching)
+            root.rawItems = [];
+        if (searching) {
+            root.dirInfo = null;
+            root._listing = FileManagerService.searchDir(target, root.searchQuery, hidden, {
+                kind: root.filterKind, days: root.filterDays, minMb: root.filterMinMb, content: root.filterContent
+            }, partial, finish);
+        } else if (target === "trash") {
+            FileManagerService.loadTrash(finish);
+        } else if (target === "recent") {
+            FileManagerService.loadRecent(48, finish);
+        } else if (target === "starred") {
+            root._listing = FileManagerService.listDir("starred", true, finish);
+        } else if (real) {
+            root._listing = FileManagerService.listDir(target, hidden, finish, partial);
+        } else {
+            root.loading = false;
+            root.rawItems = [];
+        }
+    }
+
+    function refreshFolderSizes(): void {
+        const dirs = root.rawItems.filter(e => e.isDir && !e.isSymlink).map(e => e.path);
+        FileOps.cancel(root._sizeTicket);
+        root._sizeTicket = null;
+        if (!root.wantSizes || dirs.length === 0)
+            return;
+        const token = root._loadToken;
+        const apply = m => {
+            if (!root || token !== root._loadToken || !m.sizes || root.renamingPath.length > 0)
+                return;
+            let changed = false;
+            const next = Object.assign({}, root.folderSizes);
+            for (const path in m.sizes) {
+                changed = changed || next[path] !== m.sizes[path];
+                next[path] = m.sizes[path];
+            }
+            if (!changed)
+                return;
+            root.folderSizes = next;
+            const view = root.viewMode === "grid" ? fileGrid : fileList;
+            const y = view.contentY;
+            root.rawItems = root._withSizes(root.rawItems);
+            root._restoreScroll(y);
+        };
+        root._sizeTicket = FileOps.request("dirsizes", { paths: dirs.slice(0, 400) }, { partial: apply, done: apply });
+    }
+
+    onWantSizesChanged: {
+        if (root.wantSizes) {
+            root.rawItems = root._withSizes(root.rawItems);
+            root.refreshFolderSizes();
+        } else {
+            FileOps.cancel(root._sizeTicket);
+            root.rawItems = root.rawItems.map(e => {
+                if (e.totalSize === undefined)
+                    return e;
+                const copy = Object.assign({}, e);
+                delete copy.totalSize;
+                return copy;
+            });
+        }
     }
 
     Timer {
         id: searchDebounce
-        interval: 180
+        interval: 280
         repeat: false
         onTriggered: root.reload()
     }
 
-    onLocChanged: root.reload()
+    // Changes on disk arrive in bursts, and wait while a name is being typed
+    Timer {
+        id: refreshDebounce
+        interval: 150
+        onTriggered: {
+            if (root.renamingPath.length > 0)
+                root._staleListing = true;
+            else
+                root.reload(true);
+        }
+    }
+
+    function _watch(): void {
+        if (!root.pane)
+            return;
+        const id = String(root.pane.id);
+        if (!root.store.isVirtual(root.loc))
+            FileOps.watch(id, root.loc);
+        else if (root.loc === "trash")
+            FileOps.watch(id, "trash");
+        else
+            FileOps.unwatch(id);
+        root._watchId = id;
+    }
+    property string _watchId: ""
+    readonly property string paneId: String(root.pane?.id ?? "")
+    onPaneIdChanged: {
+        if (root._watchId.length > 0 && root._watchId !== root.paneId)
+            FileOps.unwatch(root._watchId);
+        root._watch();
+    }
+    Component.onDestruction: {
+        FileOps.cancel(root._listing);
+        FileOps.cancel(root._sizeTicket);
+        if (root._watchId.length > 0)
+            FileOps.unwatch(root._watchId);
+        if (root.ui?.view === root)
+            root.ui.view = null;
+    }
+
+    onLocChanged: {
+        searchDebounce.stop();
+        root.filterKind = "";
+        root.filterDays = 0;
+        root.filterMinMb = 0;
+        root.filterContent = false;
+        root.ui?.typeClear();
+        root._watch();
+        root.reload();
+    }
     onSearchQueryChanged: searchDebounce.restart()
+    onFilterKindChanged: searchDebounce.restart()
+    onFilterDaysChanged: searchDebounce.restart()
+    onFilterMinMbChanged: searchDebounce.restart()
+    onFilterContentChanged: if (root.searchQuery.length > 0) searchDebounce.restart()
+    onRenamingPathChanged: {
+        if (root.renamingPath.length === 0) {
+            if (root._staleListing)
+                refreshDebounce.restart();
+            if (root.active)
+                Qt.callLater(() => root.forceActiveFocus());
+        }
+    }
     onVisibleItemsChanged: {
         if (root.active && root.store)
             root.store.activeItems = root.visibleItems;
@@ -295,15 +472,32 @@ FocusScope {
     Connections {
         target: root.store
         function onShowHiddenChanged() { root.reload(); }
+        // Navigation within the same folder (reveal) only changes the selection
+        function onRevealRequested(path, paneIndex) {
+            if (paneIndex === root.paneIndex)
+                root.ensureVisible(root.visibleItems.findIndex(e => e.path === path));
+        }
     }
     Connections {
         target: FileManagerService
         function onDirectoryMutated(dirPath) {
-            if (dirPath === root.loc || (root.isTrash && dirPath === "trash"))
-                root.reload(true);
+            if (dirPath === root.loc)
+                refreshDebounce.restart();
         }
     }
-    Component.onCompleted: root.reload()
+    Connections {
+        target: FileOps
+        function onChanged(watchId) {
+            if (watchId === root.paneId)
+                refreshDebounce.restart();
+        }
+    }
+    Component.onCompleted: {
+        root._watch();
+        root.reload();
+        if (root.active)
+            Qt.callLater(() => root.forceActiveFocus());
+    }
 
     // ── Rubber-band Marquee Multi-Selection (blocks scroll while dragging) ─
     function beginMarquee(hostX: real, hostY: real, mods): void {
@@ -475,6 +669,7 @@ FocusScope {
 
     // ── Selection & File Actions ────────────────────────────────────────
     function selectItem(item, mouse): void {
+        root.forceActiveFocus();
         root.store.focusPane(root.paneIndex);
         const path = String(item?.path ?? "");
         const list = root.visibleItems ?? [];
@@ -518,8 +713,9 @@ FocusScope {
         if (item.isDir || item.kind === "folder") {
             root.store.navigate(item.path, root.paneIndex);
         } else {
+            // Said first: opening may answer with a message of its own
+            root.store.showToast(Translation.tr("Opening “%1”").arg(FileOps.displayName(item)), "open_in_new", "", null);
             FileManagerService.openWithDefault(item.path);
-            root.store.showToast(Translation.tr("Opening “%1”").arg(item.name), "open_in_new", "", null);
         }
     }
 
@@ -546,9 +742,10 @@ FocusScope {
             return;
         FileManagerService.createFolder(root.loc, "", res => {
             if (res && res.ok && res.item) {
-                root.reload();
+                // The name is asked for once the new item is on screen
                 root.store.setSel([res.item.path], res.item.path, root.paneIndex);
-                root.store.setPane({ renaming: res.item.path }, root.paneIndex);
+                root._renameWhenListed = res.item.path;
+                root.reload(true);
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Failed to create folder")), "error", "", null);
             }
@@ -560,9 +757,10 @@ FocusScope {
             return;
         FileManagerService.createFile(root.loc, name, res => {
             if (res && res.ok && res.item) {
-                root.reload();
+                // The name is asked for once the new item is on screen
                 root.store.setSel([res.item.path], res.item.path, root.paneIndex);
-                root.store.setPane({ renaming: res.item.path }, root.paneIndex);
+                root._renameWhenListed = res.item.path;
+                root.reload(true);
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Failed to create file")), "error", "", null);
             }
@@ -661,101 +859,77 @@ FocusScope {
     }
 
     function openItemContextMenu(item, gx: real, gy: real): void {
+        root.forceActiveFocus();
+        root.store.focusPane(root.paneIndex);
         if (!root.selMap[item.path])
             root.store.setSel([item.path], item.path, root.paneIndex);
-        const pt = root.menuHost.mapFromGlobal(gx, gy);
-        const ids = root.selMap[item.path] ? root.selList : [item.path];
-        const many = ids.length > 1;
-
-        if (root.isTrash) {
-            const objs = root.selectedItemObjects();
-            root.menuHost.openAtPoint(pt.x, pt.y, [
-                [{ icon: "restore_from_trash", label: many ? Translation.tr("Restore %1 items").arg(objs.length) : Translation.tr("Restore"), onClick: () => root.restoreSelectedTrash(objs) }],
-                [{ icon: "delete_forever", label: Translation.tr("Delete permanently"), danger: true, onClick: () => root.deleteSelectedTrash(objs) }]
-            ], { width: 240 });
-            return;
-        }
-
-        const isDir = !!(item.isDir || item.kind === "folder");
-        const g1 = [{ icon: "open_in_new", label: isDir ? Translation.tr("Open") : Translation.tr("Open"), shortcut: "Enter", onClick: () => root.openItem(item) }];
-        if (isDir) {
-            g1.push({ icon: "tab", label: Translation.tr("Open in new tab"), onClick: () => root.store.newTab(item.path) });
-            if (root.split && root.otherIndex >= 0)
-                g1.push({ icon: "view_column_2", label: Translation.tr("Open in other pane"), onClick: () => root.store.navigate(item.path, root.otherIndex) });
-        }
-
-        const g2 = [
-            { icon: "content_cut", label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.canWrite, onClick: () => root.store.setClip(ids, "cut") },
-            { icon: "content_copy", label: Translation.tr("Copy"), shortcut: "Ctrl+C", onClick: () => root.store.setClip(ids, "copy") },
-            { icon: "drive_file_rename_outline", label: Translation.tr("Rename"), shortcut: "F2", disabled: many || !root.canWrite, onClick: () => root.store.setPane({ renaming: item.path }, root.paneIndex) }
-        ];
-        const g3 = [
-            { icon: "star", label: root.store.isStarred(item.path) ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), onClick: () => root.store.toggleStar(ids) },
-            { icon: "info", label: Translation.tr("Properties"), shortcut: "Alt+Enter", onClick: () => root.store.setDetails("pinned") }
-        ];
-        const g4 = [
-            { icon: "delete", label: Translation.tr("Move to trash"), shortcut: "Del", danger: true, disabled: !root.canWrite, onClick: () => root.trashSelection(ids) }
-        ];
-        root.menuHost.openAtPoint(pt.x, pt.y, [g1, g2, g3, g4], { width: 256 });
+        root.ui.showMenu(root, item, gx, gy);
     }
 
     function openBgContextMenu(gx: real, gy: real): void {
-        const pt = root.menuHost.mapFromGlobal(gx, gy);
-        if (root.isTrash) {
-            root.menuHost.openAtPoint(pt.x, pt.y, [
-                [{ icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() }],
-                [{ icon: "delete_forever", label: Translation.tr("Empty trash"), danger: true, onClick: () => root.emptyTrashNow() }]
-            ], { width: 230 });
-            return;
-        }
-        root.menuHost.openAtPoint(pt.x, pt.y, [
-            [
-                { icon: "create_new_folder", label: Translation.tr("New folder"), disabled: !root.canWrite, onClick: () => root.createNewFolder() },
-                { icon: "note_add", label: Translation.tr("New document"), disabled: !root.canWrite, onClick: () => root.createNewFile("New document.txt") }
-            ],
-            [
-                { icon: "select_all", label: Translation.tr("Select all"), shortcut: "Ctrl+A", onClick: () => root.selectAll() },
-                { icon: root.viewMode === "grid" ? "view_list" : "grid_view", label: root.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), onClick: () => root.store.setPane({ view: root.viewMode === "grid" ? "list" : "grid" }, root.paneIndex) },
-                { icon: "terminal", label: Translation.tr("Open in terminal"), onClick: () => FileManagerService.openInTerminal(root.canWrite ? root.loc : root.store.homePath) }
-            ]
-        ], { width: 240 });
+        root.ui.showMenu(root, null, gx, gy);
     }
 
-    // ── Keyboard shortcuts inside FolderView ────────────────────────────
+    // ── Keyboard (ops/FileUi handles every shortcut) ────────────────────
     Keys.onPressed: event => {
-        if (!root.active || root.renamingPath.length > 0)
+        if (!root.active || root.renamingPath.length > 0 || root.ui.modal)
             return;
-        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
-        const shift = (event.modifiers & Qt.ShiftModifier) !== 0;
-        if (ctrl && event.key === Qt.Key_A) {
-            root.selectAll();
-            event.accepted = true;
-        } else if (ctrl && event.key === Qt.Key_C && root.selList.length > 0) {
-            root.store.setClip(root.selList, "copy");
-            event.accepted = true;
-        } else if (ctrl && event.key === Qt.Key_X && root.selList.length > 0 && root.canWrite) {
-            root.store.setClip(root.selList, "cut");
-            event.accepted = true;
-        } else if (ctrl && shift && event.key === Qt.Key_N && root.canWrite) {
-            root.createNewFolder();
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Delete && root.selList.length > 0 && !root.isTrash) {
-            root.trashSelection(root.selList);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_F2 && root.selList.length === 1 && root.canWrite) {
-            root.store.setPane({ renaming: root.selList[0] }, root.paneIndex);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Escape) {
-            root.store.setSel([], "", root.paneIndex);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Return && root.selList.length === 1) {
-            const objs = root.selectedItemObjects();
-            if (objs.length === 1)
-                root.openItem(objs[0]);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Backspace) {
-            root.store.back(root.paneIndex);
-            event.accepted = true;
+        root.ui.view = root;
+        event.accepted = root.ui.handleKey(root, event);
+    }
+
+    // Files dragged in from other programs
+    DropArea {
+        id: externalDrop
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        enabled: !root.store?.dragActive
+        z: 34
+
+        property string folder: ""
+
+        function target(x: real, y: real): string {
+            const view = root.viewMode === "grid" ? fileGrid : fileList;
+            const p = mapToItem(view, x, y);
+            if (p.x < 0 || p.y < 0 || p.x > view.width || p.y > view.height)
+                return "";
+            const i = view.indexAt(p.x + view.contentX, p.y + view.contentY);
+            const e = i >= 0 ? root.visibleItems[i] : null;
+            return e && e.isDir && !root.isTrash ? e.path : "";
+        }
+
+        onPositionChanged: drag => {
+            externalDrop.folder = externalDrop.target(drag.x, drag.y);
+            root.overFolderPath = externalDrop.folder;
+        }
+        onExited: root.clearDropHover()
+        onDropped: drop => {
+            const dest = externalDrop.target(drop.x, drop.y) || (root.canWrite ? root.loc : "");
+            root.clearDropHover();
+            const paths = FileOps.urlsToPaths(drop.urls);
+            if (paths.length === 0)
+                return;
+            if (root.isTrash) {
+                FileOps.trash(paths, null);
+            } else if (dest.length > 0) {
+                const copy = drop.proposedAction === Qt.CopyAction;
+                // Dropping something where it already is does nothing
+                if (copy || !paths.every(p => FileOps.dirname(p) === dest))
+                    FileOps.transfer(copy ? "copy" : "move", paths, dest, null);
+            } else {
+                return;
+            }
+            // "Move" is done here; the source must not delete anything itself
+            drop.accept(Qt.CopyAction);
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 8
+            visible: externalDrop.containsDrag && externalDrop.folder.length === 0
+            radius: 24
+            color: "transparent"
+            border.width: 2
+            border.color: FileManagerStyle.colTertiary
         }
     }
 
@@ -848,6 +1022,31 @@ FocusScope {
             }
         }
 
+        // ── Search filters (type, age, size, contents) ──────────────────
+        SearchFilters {
+            visible: root.canWrite && (root.searchQuery.length > 0 || root.hasFilters)
+            Layout.fillWidth: true
+            Layout.leftMargin: root.split ? 20 : 28
+            Layout.rightMargin: root.split ? 20 : 28
+            Layout.bottomMargin: 8
+            kind: root.filterKind
+            days: root.filterDays
+            minMb: root.filterMinMb
+            content: root.filterContent
+            onMenuRequested: (which, x, y) => {
+                // SearchFilters reports window coordinates
+                const at = root.ui.mapFromItem(null, x, y);
+                root.ui.popup(root.filterMenu(which), at.x, at.y);
+            }
+            onContentToggled: root.filterContent = !root.filterContent
+            onCleared: {
+                root.filterKind = "";
+                root.filterDays = 0;
+                root.filterMinMb = 0;
+                root.filterContent = false;
+            }
+        }
+
         // ── Dynamic Filter Chips row (shown when >2 categories exist) ───
         Flickable {
             visible: root.presentFilters.length > 2
@@ -917,19 +1116,19 @@ FocusScope {
             M3EEmptyState {
                 anchors.centerIn: parent
                 visible: !root.loading && root.visibleItems.length === 0
-                shape: root.searchQuery.length > 0
+                shape: root.searching
                     ? MaterialShape.Shape.Clover4Leaf
                     : (root.isTrash ? MaterialShape.Shape.Scallop : MaterialShape.Shape.Flower)
-                icon: root.searchQuery.length > 0 ? "search_off" : (root.isTrash ? "recycling" : "folder_open")
-                title: root.searchQuery.length > 0
+                icon: root.searching ? "search_off" : (root.isTrash ? "recycling" : "folder_open")
+                title: root.searching
                     ? Translation.tr("Nothing here")
                     : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty folder"))
-                subtitle: root.searchQuery.length > 0
+                subtitle: root.searching
                     ? Translation.tr("Try another term or search from a parent folder.")
                     : (root.isTrash
                         ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
                         : Translation.tr("Drag files here or start by creating something new."))
-                actionLabel: (root.canWrite && root.searchQuery.length === 0) ? Translation.tr("New folder") : ""
+                actionLabel: (root.canWrite && !root.searching) ? Translation.tr("New folder") : ""
                 actionIcon: "create_new_folder"
                 onActionTriggered: root.createNewFolder()
             }
@@ -951,18 +1150,15 @@ FocusScope {
                 cellHeight: Math.round(cellWidth + (root.tileSize < 110 ? 38 : 54))
                 model: root.viewMode === "grid" ? root.visibleItems : []
 
-                // Wheel / touchpad scroll only (never click-and-drag flick; disabled during marquee)
-                WheelHandler {
-                    enabled: !root.marqueePressed && fileGrid.visible
-                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    target: null
-                    onWheel: event => {
-                        const maxY = Math.max(0, fileGrid.contentHeight - fileGrid.height + fileGrid.bottomMargin);
-                        if (maxY <= 0) return;
-                        const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.65);
-                        fileGrid.contentY = Math.max(0, Math.min(maxY, fileGrid.contentY - delta));
-                        event.accepted = true;
-                    }
+                // Wheel / touchpad scroll only (never click-and-drag flick; disabled during marquee).
+                // Speed follows the shell's scrolling settings.
+                function stopScroll(): void {
+                    gridWheel.stopMotion();
+                }
+                WheelScroll {
+                    id: gridWheel
+                    wheelOnly: true
+                    enabled: canScroll && !root.marqueePressed
                 }
 
                 ScrollBar.vertical: StyledScrollBar {}
@@ -1077,17 +1273,13 @@ FocusScope {
                     interactive: false
                     model: root.viewMode === "list" ? root.visibleItems : []
 
-                    WheelHandler {
-                        enabled: !root.marqueePressed && fileList.visible
-                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                        target: null
-                        onWheel: event => {
-                            const maxY = Math.max(0, fileList.contentHeight - fileList.height + fileList.bottomMargin);
-                            if (maxY <= 0) return;
-                            const delta = event.pixelDelta.y !== 0 ? event.pixelDelta.y : (event.angleDelta.y * 0.65);
-                            fileList.contentY = Math.max(0, Math.min(maxY, fileList.contentY - delta));
-                            event.accepted = true;
-                        }
+                    function stopScroll(): void {
+                        listWheel.stopMotion();
+                    }
+                    WheelScroll {
+                        id: listWheel
+                        wheelOnly: true
+                        enabled: canScroll && !root.marqueePressed
                     }
 
                     ScrollBar.vertical: StyledScrollBar {}
@@ -1384,7 +1576,7 @@ FocusScope {
             target: fab
         }
 
-        onClicked: root.createNewFolder()
+        onClicked: fab.hasClip ? root.ui.paste(root, "") : root.createNewFolder()
 
         contentItem: Item {
             anchors.fill: parent

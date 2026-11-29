@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.services
 import qs.modules.common
 import qs.modules.common.functions
 
@@ -30,6 +31,8 @@ QtObject {
     property var starredPaths: []             // array of absolute paths
     property var fileTags: ({})               // { path: [tagName, ...] }
     property var folderIcons: ({})            // { path: { icon: "...", hue: "..." } }
+    property var folderViews: ({})            // { path: { view, tile, sort, dir } }
+    property bool showFolderSizes: false
 
     // ── Live session UI state ───────────────────────────────────────────
     property var tabs: []
@@ -107,6 +110,8 @@ QtObject {
     signal navigationChanged()
     signal tabSwitched()
     signal detailsVisibilityChanged()
+    signal bookmarksChanged()                 // bookmarks, drives or network places changed
+    signal revealRequested(string path, int paneIndex)
 
     // ── Virtual location metadata ───────────────────────────────────────
     readonly property var virtualLocations: ({
@@ -144,23 +149,39 @@ QtObject {
         return `${prefix}-${Date.now().toString(36)}-${store._seq.toString(36)}`;
     }
 
+    /// The view a folder was last left in, else the last one chosen anywhere
+    function _viewFor(loc: string): var {
+        const own = store.folderViews?.[loc] ?? {};
+        return {
+            view: own.view ?? store.defaultView,
+            tile: own.tile ?? store.defaultTileSize,
+            sort: own.sort ?? "name",
+            dir: own.dir ?? 1
+        };
+    }
+
+    function forgetFolderView(loc: string, paneIndex): void {
+        const next = Object.assign({}, store.folderViews);
+        delete next[loc];
+        store.folderViews = next;
+        store._updatePane(p => Object.assign({}, p, store._viewFor(loc)), paneIndex);
+        store.scheduleSave();
+    }
+
     function _makePane(loc: string): var {
         const target = String(loc ?? "").trim() || "home";
-        return {
+        return Object.assign({
             id: store._newId("p"),
             history: [target],
             idx: 0,
             sel: [],
             anchor: "",
-            view: store.defaultView,
-            tile: store.defaultTileSize,
-            sort: "name",
-            dir: 1,
+            cursor: "",
             filter: "all",
             query: "",
             renaming: "",
             scrollY: 0
-        };
+        }, store._viewFor(target));
     }
 
     function _makeTab(loc: string): var {
@@ -245,7 +266,16 @@ QtObject {
             const targetIdx = (paneIndex !== undefined && paneIndex !== null) ? paneIndex : (t.active ?? 0);
             const nextPanes = [];
             for (let j = 0; j < t.panes.length; j++) {
-                nextPanes.push(j === targetIdx ? fn(t.panes[j]) : t.panes[j]);
+                if (j !== targetIdx) {
+                    nextPanes.push(t.panes[j]);
+                    continue;
+                }
+                const before = t.panes[j].history[t.panes[j].idx];
+                let pane = fn(t.panes[j]);
+                const after = pane.history[pane.idx];
+                if (after !== before)
+                    pane = Object.assign({}, pane, store._viewFor(after), { cursor: "" });
+                nextPanes.push(pane);
             }
             nextTabs.push({ id: t.id, panes: nextPanes, active: t.active });
         }
@@ -336,14 +366,29 @@ QtObject {
     }
 
     function setSel(paths, anchor, paneIndex): void {
+        const list = Array.isArray(paths) ? paths.slice() : [];
         store._updatePane(p => Object.assign({}, p, {
-            sel: Array.isArray(paths) ? paths.slice() : [],
-            anchor: anchor === undefined ? p.anchor : String(anchor ?? "")
+            sel: list,
+            anchor: anchor === undefined ? p.anchor : String(anchor ?? ""),
+            // The keyboard carries on from the last single pick
+            cursor: list.length === 1 ? list[0] : p.cursor
         }), paneIndex);
     }
 
     function setPane(patch, paneIndex): void {
         store._updatePane(p => Object.assign({}, p, patch), paneIndex);
+        const keys = ["view", "tile", "sort", "dir"].filter(k => patch && patch[k] !== undefined);
+        if (keys.length > 0) {
+            const tab = store.activeTab;
+            const pane = tab?.panes?.[paneIndex ?? tab.active ?? 0];
+            const loc = pane ? pane.history[pane.idx] : "";
+            if (loc.length > 0 && !store.isVirtual(loc)) {
+                const next = Object.assign({}, store.folderViews);
+                next[loc] = { view: pane.view, tile: pane.tile, sort: pane.sort, dir: pane.dir };
+                store.folderViews = next;
+                store.scheduleSave();
+            }
+        }
         if (patch && patch.view !== undefined) {
             store.defaultView = patch.view;
             store.scheduleSave();
@@ -352,6 +397,24 @@ QtObject {
             store.defaultTileSize = patch.tile;
             store.scheduleSave();
         }
+    }
+
+    /// A file was given where a folder belongs: show its folder instead, with it selected
+    function revealFile(path: string, paneIndex): void {
+        const slash = path.lastIndexOf("/");
+        const parent = slash <= 0 ? "/" : path.slice(0, slash);
+        store._updatePane(p => {
+            const history = p.history.slice();
+            history[p.idx] = parent;
+            return Object.assign({}, p, { history: history, sel: [path], anchor: path, query: "", renaming: "" });
+        }, paneIndex);
+        store.navigationChanged();
+        store.revealRequested(path, paneIndex ?? store.activeTab?.active ?? 0);
+    }
+
+    function setShowFolderSizes(show: bool): void {
+        store.showFolderSizes = show;
+        store.scheduleSave();
     }
 
     function newTab(loc: string): void {
@@ -561,6 +624,7 @@ QtObject {
                 break;
             }
         }
+        FileOps.request("meta_set", { kind: "star", paths: list, on: !allOn }, null);
         let next;
         if (allOn) {
             next = cur.filter(p => list.indexOf(p) < 0);
@@ -583,6 +647,7 @@ QtObject {
             return;
         const mode = op === "cut" ? "cut" : "copy";
         store.clip = { paths: list, op: mode };
+        FileOps.setClipboard(list, mode === "cut");
         store.showToast(
             `${list.length} ${list.length === 1 ? "item" : "items"} ${mode === "cut" ? "cut" : "copied"}`,
             mode === "cut" ? "content_cut" : "content_copy",
@@ -591,6 +656,7 @@ QtObject {
         );
     }
 
+    // The moved files are gone from where the system clipboard points, so only this needs clearing
     function clearClip(): void {
         store.clip = null;
     }
@@ -648,6 +714,12 @@ QtObject {
             store.fileTags = parsed.fileTags;
         if (parsed.folderIcons && typeof parsed.folderIcons === "object")
             store.folderIcons = parsed.folderIcons;
+        if (parsed.folderViews && typeof parsed.folderViews === "object")
+            store.folderViews = parsed.folderViews;
+        if (typeof parsed.starsShared === "boolean")
+            store._starsShared = parsed.starsShared;
+        if (typeof parsed.showFolderSizes === "boolean")
+            store.showFolderSizes = parsed.showFolderSizes;
         store.prefsLoaded = true;
     }
 
@@ -666,7 +738,10 @@ QtObject {
             trackedRepos: store.trackedRepos,
             starredPaths: store.starredPaths,
             fileTags: store.fileTags,
-            folderIcons: store.folderIcons
+            folderIcons: store.folderIcons,
+            folderViews: store.folderViews,
+            showFolderSizes: store.showFolderSizes,
+            starsShared: store._starsShared
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
@@ -706,5 +781,22 @@ QtObject {
         const firstTab = store._makeTab(initialLoc);
         store.tabs = [firstTab];
         store.activeTabId = firstTab.id;
+        store._loadStars();
     }
+
+    // Stars are shared with the shell's Files app. Ones saved only here are handed over first.
+    function _loadStars(): void {
+        FileOps.request("meta_get", {}, { done: m => {
+            const shared = m.starred ?? [];
+            const only = (store.starredPaths ?? []).filter(p => shared.indexOf(p) < 0);
+            if (only.length > 0 && !store._starsShared)
+                FileOps.request("meta_set", { kind: "star", paths: only, on: true }, null);
+            store.starredPaths = store._starsShared ? shared : shared.concat(only);
+            if (!store._starsShared) {
+                store._starsShared = true;
+                store.scheduleSave();
+            }
+        } });
+    }
+    property bool _starsShared: false
 }

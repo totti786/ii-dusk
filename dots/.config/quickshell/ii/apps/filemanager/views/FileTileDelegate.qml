@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
@@ -357,7 +358,7 @@ Item {
                 maximumLineCount: 2
                 wrapMode: Text.WrapAnywhere
                 elide: Text.ElideRight
-                text: String(root.item?.name ?? "")
+                text: FileOps.displayName(root.item)
                 font.pixelSize: root.compact ? 12 : 13
                 font.weight: root.selected ? Font.Bold : Font.Medium
                 color: root.selected
@@ -372,9 +373,9 @@ Item {
                 elide: Text.ElideRight
                 text: root.subText.length > 0
                     ? root.subText
-                    : (root.isDir
-                        ? `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
-                        : Fmt.fmtAgo(root.item?.mtime ?? 0))
+                    : !root.isDir ? Fmt.fmtAgo(root.item?.mtime ?? 0)
+                    : root.item?.totalSize !== undefined ? Fmt.fmtSize(root.item.totalSize)
+                    : `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
                 font.pixelSize: 11
                 font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected

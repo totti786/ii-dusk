@@ -29,7 +29,8 @@ Item {
         && ["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"].indexOf(String(entry.mime ?? "")) >= 0
     // The icon pack is recoloured with the wallpaper; the revision flips after each rebuild so the
     // path is looked up again and the (same-named) file is read from disk instead of the image cache
-    readonly property int themeRev: TaskbarApps.iconThemeRevision
+    // The standalone apps have no taskbar service
+    readonly property int themeRev: typeof TaskbarApps === "undefined" ? 0 : TaskbarApps.iconThemeRevision
     // The Icon= of a .desktop file: a theme name or an absolute path
     readonly property string launcherIcon: launcherLoader.item?.icon ?? ""
     readonly property string themed: {
