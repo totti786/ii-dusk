@@ -140,6 +140,10 @@ Item {
                     out.push({ icon: root.store.sourceIcon(g.source), text: g.source === "emulator" ? (g.system || "") : root.store.sourceLabel(g.source) });
                     if (g.size)
                         out.push({ icon: "hard_drive", text: root.store.sizeText(g.size) });
+                    const c = root.store.compat[g.id];
+                    const label = root.store.compatLabel(c);
+                    if (label)
+                        out.push({ icon: c.native ? "check_circle" : "verified", text: c.native ? label : "ProtonDB " + label });
                     return out;
                 }
                 delegate: Row {

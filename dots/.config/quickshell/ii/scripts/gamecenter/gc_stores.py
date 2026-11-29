@@ -165,6 +165,7 @@ def sync(store):
             if (meta.get("categories") and any(c.get("path") == "addons" for c in meta.get("categories"))) or g.get("is_dlc"):
                 continue
             games.append({"key": g.get("app_name"), "title": g.get("app_title") or meta.get("title"),
+                          "namespace": meta.get("namespace") or "",
                           "art": {"cover": _epic_img(imgs, "DieselGameBoxTall", "OfferImageTall"),
                                   "hero": _epic_img(imgs, "DieselGameBox", "OfferImageWide"),
                                   "logo": _epic_img(imgs, "DieselGameBoxLogo")}})
@@ -256,6 +257,7 @@ def games():
                    "platforms": g.get("platforms") or []}
             if store == "epic":
                 rec["appName"] = key
+                rec["namespace"] = g.get("namespace") or ""
             out.append(rec)
     return out
 

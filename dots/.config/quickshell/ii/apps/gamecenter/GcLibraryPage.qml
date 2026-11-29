@@ -61,7 +61,7 @@ Item {
 
             GcSearchField {
                 id: search
-                Layout.preferredWidth: 340
+                Layout.preferredWidth: 260
                 onTextChanged: root.store.search = text
                 input.Keys.onDownPressed: grid.forceActiveFocus()
             }
@@ -74,7 +74,8 @@ Item {
                     { value: "recent", label: Translation.tr("Recent") },
                     { value: "az", label: Translation.tr("A–Z") },
                     { value: "playtime", label: Translation.tr("Most played") },
-                    { value: "added", label: Translation.tr("Newest") }
+                    { value: "added", label: Translation.tr("Newest") },
+                    { value: "rating", label: Translation.tr("Rating"), hint: Translation.tr("Native Linux games first, then by ProtonDB rating") }
                 ]
                 onPicked: v => root.store.sort = v
             }

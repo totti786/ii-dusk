@@ -19,6 +19,7 @@ Item {
 
     readonly property bool running: { const _ = root.store.running; return root.store.isRunning(root.game.id); }
     readonly property var job: root.store.jobs[root.game.id] ?? null
+    readonly property var compat: root.store.compat[root.game.id] ?? null
     readonly property bool hot: mouse.containsMouse || playBtn.hovered || root.focusedByKeys
 
     signal activated()
@@ -203,6 +204,9 @@ Item {
             font.pixelSize: Appearance.font.pixelSize.normal
             font.variableAxes: ({ "wght": 600, "ROND": 100 })
         }
+        RowLayout {
+        Layout.fillWidth: true
+        spacing: 8
         StyledText {
             Layout.fillWidth: true
             elide: Text.ElideRight
@@ -220,6 +224,33 @@ Item {
                     parts.push(root.store.playtimeText(root.game.playtime));
                 return parts.join(" · ");
             }
+        }
+        // Linux compatibility in a word: ProtonDB's tier, or Native; a shield when anti-cheat
+        // keeps online play from working
+        MaterialSymbol {
+            visible: root.store.antiCheatBlocks(root.compat)
+            text: "shield"
+            iconSize: 15
+            color: Appearance.colors.colError
+        }
+        Row {
+            visible: tierText.text.length > 0
+            spacing: 5
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 7
+                height: 7
+                radius: 3.5
+                color: root.store.tierColor(root.compat?.native ? "native" : (root.compat?.protondb?.tier ?? ""))
+            }
+            StyledText {
+                id: tierText
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.store.compatLabel(root.compat)
+                color: Appearance.colors.colSubtext
+                font.pixelSize: Appearance.font.pixelSize.smaller
+            }
+        }
         }
     }
 }

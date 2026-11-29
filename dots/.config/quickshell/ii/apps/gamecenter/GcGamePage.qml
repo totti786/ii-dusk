@@ -713,6 +713,121 @@ Item {
                     Layout.alignment: Qt.AlignTop
                     spacing: 18
 
+                    // How well it runs on Linux: ProtonDB, Steam's own data, AreWeAntiCheatYet
+                    GcCard {
+                        id: compatCard
+                        readonly property var c: root.game ? (root.store.compat[root.game.id] ?? null) : null
+                        readonly property var pdb: compatCard.c?.protondb ?? null
+                        Layout.fillWidth: true
+                        visible: compatCard.c !== null
+                        title: Translation.tr("Runs on Linux")
+                        icon: "verified"
+
+                        RowLayout {
+                            visible: compatCard.c?.native ?? false
+                            spacing: 10
+                            Rectangle { width: 10; height: 10; radius: 5; color: root.store.tierColor("native") }
+                            StyledText {
+                                text: Translation.tr("Native Linux version")
+                                color: Appearance.colors.colOnLayer2
+                                font.variableAxes: ({ "wght": 650 })
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: compatCard.pdb !== null
+                            Layout.fillWidth: true
+                            spacing: 2
+                            RowLayout {
+                                spacing: 10
+                                Rectangle { width: 10; height: 10; radius: 5; color: root.store.tierColor(compatCard.pdb?.tier ?? "") }
+                                StyledText {
+                                    text: "ProtonDB " + root.store.tierName(compatCard.pdb?.tier ?? "")
+                                    color: Appearance.colors.colOnLayer2
+                                    font.variableAxes: ({ "wght": 650 })
+                                }
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Appearance.colors.colSubtext
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                text: {
+                                    const p = compatCard.pdb;
+                                    if (!p)
+                                        return "";
+                                    const parts = [Translation.tr("%1 reports").arg(Number(p.total || 0).toLocaleString(Qt.locale(), "f", 0))];
+                                    if (p.confidence)
+                                        parts.push(Translation.tr("%1 confidence").arg(p.confidence));
+                                    if (p.trending && p.trending !== p.tier)
+                                        parts.push(Translation.tr("lately %1").arg(root.store.tierName(p.trending)));
+                                    return parts.join(" · ");
+                                }
+                            }
+                        }
+
+                        StyledText {
+                            visible: (compatCard.c?.deck ?? "").length > 0
+                            Layout.fillWidth: true
+                            text: Translation.tr("Steam Deck: %1").arg(({ verified: Translation.tr("Verified"), playable: Translation.tr("Playable"), unsupported: Translation.tr("Unsupported") })[compatCard.c?.deck ?? ""] ?? "")
+                            color: Appearance.colors.colOnLayer2
+                            font.pixelSize: Appearance.font.pixelSize.small
+                        }
+
+                        ColumnLayout {
+                            visible: compatCard.c?.anticheat !== undefined
+                            Layout.fillWidth: true
+                            Layout.topMargin: 4
+                            spacing: 2
+                            RowLayout {
+                                spacing: 8
+                                MaterialSymbol {
+                                    text: "shield"
+                                    iconSize: 18
+                                    color: root.store.antiCheatBlocks(compatCard.c) ? Appearance.colors.colError : Appearance.colors.colPrimary
+                                }
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    color: root.store.antiCheatBlocks(compatCard.c) ? Appearance.colors.colError : Appearance.colors.colOnLayer2
+                                    font.variableAxes: ({ "wght": 620 })
+                                    text: {
+                                        const s = compatCard.c?.anticheat?.status ?? "";
+                                        return ({ Supported: Translation.tr("Anti-cheat supports Linux"), Running: Translation.tr("Anti-cheat runs, not officially"),
+                                            Broken: Translation.tr("Anti-cheat blocks online play"), Denied: Translation.tr("Linux blocked by the developer"),
+                                            Planned: Translation.tr("Linux anti-cheat support planned") })[s] ?? s;
+                                    }
+                                }
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: Appearance.colors.colSubtext
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                text: [(compatCard.c?.anticheat?.anticheats ?? []).join(", ")].concat(compatCard.c?.anticheat?.notes ?? []).filter(x => x).join(" · ")
+                            }
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            GcButton {
+                                visible: root.game?.source === "steam"
+                                kind: "text"
+                                iconName: "open_in_new"
+                                label: "ProtonDB"
+                                onClicked: Qt.openUrlExternally("https://www.protondb.com/app/" + root.game.appid)
+                            }
+                            GcButton {
+                                visible: (compatCard.c?.anticheat?.url ?? "").length > 0
+                                kind: "text"
+                                iconName: "open_in_new"
+                                label: "AreWeAntiCheatYet"
+                                onClicked: Qt.openUrlExternally(compatCard.c.anticheat.url)
+                            }
+                        }
+                    }
+
                     GcCard {
                         Layout.fillWidth: true
                         title: Translation.tr("About")

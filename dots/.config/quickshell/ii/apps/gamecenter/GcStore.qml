@@ -21,12 +21,17 @@ Item {
         onUnsolicited: msg => {
             if (msg.event === "pad")
                 store.padEvent(msg);
+            else if (msg.event === "compat")
+                store.compat = Object.assign({}, store.compat, msg.games ?? {});
         }
     }
 
     // ───────────────────────── library ─────────────────────────
     property var games: []
     property var byId: ({})
+    /// gameId -> {protondb: {tier, score, total, confidence, trending}, native, deck, anticheat}.
+    /// Kept apart from `games` so a rating arriving does not rebuild the grid.
+    property var compat: ({})
     property int artRev: 0
     property bool loading: false
     property bool loadedOnce: false
@@ -130,6 +135,7 @@ Item {
                 }
                 store.pollRunning();
                 store.fetchMissingArt();
+                backend.request("compat", {}, { done: c => store.compat = Object.assign({}, store.compat, c.compat ?? {}) });
             },
             error: e => {
                 store.loading = false;
@@ -250,7 +256,10 @@ Item {
             list.sort(byTitle);
         else if (store.sort === "playtime")
             list.sort((a, b) => (b.playtime - a.playtime) || byTitle(a, b));
-        else if (store.sort === "added")
+        else if (store.sort === "rating") {
+            const c = store.compat;
+            list.sort((a, b) => (store.compatRank(c[b.id]) - store.compatRank(c[a.id])) || byTitle(a, b));
+        } else if (store.sort === "added")
             list.sort((a, b) => ((b.addedAt || 0) - (a.addedAt || 0)) || byTitle(a, b));
         else
             list.sort((a, b) => (b.installed - a.installed) || (b.lastPlayed - a.lastPlayed) || byTitle(a, b));
@@ -526,6 +535,39 @@ Item {
             i++;
         }
         return (v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)) + " " + u[i];
+    }
+
+    // ───────────────────────── Linux compatibility ─────────────────────────
+    readonly property var tierOrder: ["borked", "bronze", "silver", "gold", "platinum"]
+
+    function compatRank(c: var): int {
+        if (!c)
+            return -1;
+        if (c.native)
+            return 10;
+        return store.tierOrder.indexOf(c.protondb?.tier ?? "");
+    }
+    /// What a tile or the hero says in a word: "Native", "Platinum"…, or "" when nothing is known
+    function compatLabel(c: var): string {
+        if (!c)
+            return "";
+        if (c.native)
+            return Translation.tr("Native");
+        const t = c.protondb?.tier ?? "";
+        return store.tierOrder.indexOf(t) >= 0 ? store.tierName(t) : "";
+    }
+    function tierName(t: string): string {
+        return ({ borked: Translation.tr("Borked"), bronze: Translation.tr("Bronze"), silver: Translation.tr("Silver"),
+            gold: Translation.tr("Gold"), platinum: Translation.tr("Platinum"), pending: Translation.tr("Pending") })[t] ?? t;
+    }
+    /// ProtonDB's own tier colours, so a rating reads the same as on protondb.com
+    function tierColor(t: string): color {
+        return ({ native: "#7bc96f", platinum: "#b4c7dc", gold: "#cfb53b", silver: "#a6a6a6", bronze: "#cd7f32", borked: "#ff5a4f" })[t] ?? Appearance.colors.colSubtext;
+    }
+    /// Anti-cheat that keeps online play from working on Linux
+    function antiCheatBlocks(c: var): bool {
+        const s = c?.anticheat?.status ?? "";
+        return s === "Broken" || s === "Denied";
     }
 
     function sourceLabel(src: string): string {

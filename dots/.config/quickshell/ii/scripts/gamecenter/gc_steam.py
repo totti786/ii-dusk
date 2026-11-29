@@ -115,7 +115,8 @@ _appinfo_cache = {"mtime": 0, "data": {}}
 
 
 def appinfo_names(root):
-    """appid -> {name, type} for every app Steam has info on (cached by file mtime)."""
+    """appid -> {name, type, os, deck} for every app Steam has info on (cached by file mtime).
+    `os` is Steam's oslist ("windows,linux"), `deck` its Steam Deck category (1-3, 0 = untested)."""
     path = os.path.join(root, "appcache/appinfo.vdf")
     try:
         mt = os.path.getmtime(path)
@@ -125,7 +126,7 @@ def appinfo_names(root):
         return _appinfo_cache["data"]
     cache_path = os.path.join(C.CACHE_DIR, "steam-appinfo.json")
     cached = C.read_json(cache_path, {})
-    if cached.get("mtime") == mt:
+    if cached.get("mtime") == mt and cached.get("v") == 2:
         data = {int(k): v for k, v in cached.get("apps", {}).items()}
     else:
         data = {}
@@ -134,10 +135,16 @@ def appinfo_names(root):
                 name = com.get("name")
                 if not name:
                     continue
-                data[aid] = {"name": str(name), "type": str(com.get("type", "")).lower()}
+                deck = com.get("steam_deck_compatibility")
+                try:
+                    deck = int((deck or {}).get("category") or 0) if isinstance(deck, dict) else 0
+                except (TypeError, ValueError):
+                    deck = 0
+                data[aid] = {"name": str(name), "type": str(com.get("type", "")).lower(),
+                             "os": str(com.get("oslist") or ""), "deck": deck}
         except (OSError, ValueError):
             data = {}
-        C.write_json_atomic(cache_path, {"mtime": mt, "apps": {str(k): v for k, v in data.items()}})
+        C.write_json_atomic(cache_path, {"mtime": mt, "v": 2, "apps": {str(k): v for k, v in data.items()}})
     _appinfo_cache.update(mtime=mt, data=data)
     return data
 

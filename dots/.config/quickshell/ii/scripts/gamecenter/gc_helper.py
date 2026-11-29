@@ -25,6 +25,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gc_art as A  # noqa: E402
 import gc_common as C  # noqa: E402
+import gc_compat as CP  # noqa: E402
 import gc_components as CO  # noqa: E402
 import gc_launch as L  # noqa: E402
 import gc_local as LO  # noqa: E402
@@ -165,6 +166,47 @@ def game(gid):
 
 
 # ───────────────────────────── ops ─────────────────────────────
+
+_compat_busy = threading.Event()
+
+
+def _steam_appinfo():
+    root = S.steam_root()
+    return S.appinfo_names(root) if root else {}
+
+
+def op_compat(rid, p):
+    """Ratings and anti-cheat status for every game, from the caches; then, in the background,
+    fetches ProtonDB summaries that are missing or a week old and pushes them as `compat` events."""
+    games = list(_games.values()) or build_library()[0]
+    info = _steam_appinfo()
+    reply(rid, compat=CP.for_games(games, info))
+    if _compat_busy.is_set():
+        return
+    steam = {g["appid"]: g for g in games if g.get("source") == "steam"
+             and "linux" not in (info.get(g["appid"]) or {}).get("os", "").split(",")}
+    stale = CP.pdb_stale(list(steam))
+    if not stale:
+        return
+    _compat_busy.set()
+
+    def run():
+        try:
+            done = []
+            with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+                for aid, res in zip(stale, ex.map(CP.pdb_fetch, stale)):
+                    if res and res.get("tier"):
+                        done.append(steam[aid])
+                    if len(done) >= 10:
+                        emit({"event": "compat", "games": CP.for_games(done, info)})
+                        done = []
+            if done:
+                emit({"event": "compat", "games": CP.for_games(done, info)})
+        finally:
+            _compat_busy.clear()
+
+    threading.Thread(target=run, daemon=True).start()
+
 
 def op_library(rid, p):
     games, steam_info = build_library()
