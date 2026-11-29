@@ -452,6 +452,9 @@ def build(game, settings=None):
 def _merge(a, b):
     out = dict(a)
     out.update(b)
+    # Overrides add up (a later one wins per DLL): a game's own must not drop DXVK's
+    if a.get("WINEDLLOVERRIDES") and b.get("WINEDLLOVERRIDES"):
+        out["WINEDLLOVERRIDES"] = a["WINEDLLOVERRIDES"] + ";" + b["WINEDLLOVERRIDES"]
     return out
 
 
