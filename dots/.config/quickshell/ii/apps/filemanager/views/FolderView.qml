@@ -545,7 +545,8 @@ FocusScope {
             for (let i = 0; i < list.length; i++) {
                 const col = i % cols;
                 const row = Math.floor(i / cols);
-                const ix = col * cw + 6;
+                // A mirrored grid fills its columns from the right
+                const ix = (Translation.isRtl ? fileGrid.width - (col + 1) * cw : col * cw) + 6;
                 const iy = row * ch + 6;
                 if ((ix + cw - 12) > cl && ix < cr && (iy + ch - 12) > ct && iy < cb)
                     hits.push(list[i].path);
@@ -1049,6 +1050,7 @@ FocusScope {
 
         // ── Dynamic Filter Chips row (shown when >2 categories exist) ───
         Flickable {
+            id: chipsFlick
             visible: root.presentFilters.length > 2
             Layout.fillWidth: true
             Layout.leftMargin: root.split ? 20 : 28
@@ -1058,6 +1060,12 @@ FocusScope {
             contentWidth: chipsRow.implicitWidth
             contentHeight: 36
             clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            TouchpadScrollHandler {
+                flickable: chipsFlick
+                orientation: Qt.Horizontal
+            }
 
             Row {
                 id: chipsRow
@@ -1158,7 +1166,25 @@ FocusScope {
                 WheelScroll {
                     id: gridWheel
                     wheelOnly: true
+                    // Ctrl is left to the zoom handler
+                    acceptedModifiers: Qt.NoModifier
                     enabled: canScroll && !root.marqueePressed
+                }
+
+                // Ctrl + wheel resizes the icons: one step per notch, or per notch's worth of finger travel
+                WheelHandler {
+                    id: gridZoom
+                    property real travel: 0
+                    target: null
+                    acceptedModifiers: Qt.ControlModifier
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => {
+                        gridZoom.travel += event.angleDelta.y;
+                        while (Math.abs(gridZoom.travel) >= 120) {
+                            root.ui.zoom(root, gridZoom.travel > 0 ? 1 : -1);
+                            gridZoom.travel -= gridZoom.travel > 0 ? 120 : -120;
+                        }
+                    }
                 }
 
                 ScrollBar.vertical: StyledScrollBar {}
@@ -1182,6 +1208,7 @@ FocusScope {
 
                     onClicked: mouse => root.selectItem(modelData, mouse)
                     onDoubleClicked: root.openItem(modelData)
+                    onMiddleClicked: if (modelData.isDir && !root.isTrash) root.store.openInBackground(modelData.path)
                     onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                     onRenameCommitted: newName => root.commitRename(modelData, newName)
                     onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
@@ -1301,6 +1328,7 @@ FocusScope {
 
                         onClicked: mouse => root.selectItem(modelData, mouse)
                         onDoubleClicked: root.openItem(modelData)
+                        onMiddleClicked: if (modelData.isDir && !root.isTrash) root.store.openInBackground(modelData.path)
                         onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                         onRenameCommitted: newName => root.commitRename(modelData, newName)
                         onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)

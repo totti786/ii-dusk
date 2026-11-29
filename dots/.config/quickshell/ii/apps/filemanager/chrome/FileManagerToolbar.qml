@@ -31,6 +31,19 @@ Rectangle {
     signal compressRequested()
     signal shareRequested()
 
+    /// The path segment under a point of `surface`, as a target for items being dragged
+    function hitTestDrop(surface: Item, winX: real, winY: real): var {
+        for (let i = 0; i < crumbRepeater.count; i++) {
+            const row = crumbRepeater.itemAt(i);
+            if (!row || !row.visible || row.modelData.overflow)
+                continue;
+            const p = surface.mapToItem(row, winX, winY);
+            if (p.x >= 0 && p.y >= 0 && p.x <= row.width && p.y <= row.height)
+                return { kind: "sidebar", dest: String(row.modelData.path), label: String(row.modelData.name ?? "") };
+        }
+        return null;
+    }
+
     readonly property var pane: root.store?.activePane ?? null
     readonly property string loc: root.store?.currentLocation ?? "home"
     readonly property bool isVirtual: root.store ? root.store.isVirtual(loc) : true
@@ -315,6 +328,7 @@ Rectangle {
                     clip: true
 
                     Repeater {
+                        id: crumbRepeater
                         model: breadcrumbBox.shownSegs
 
                         delegate: Row {
@@ -367,6 +381,33 @@ Rectangle {
                                 colBackground: "transparent"
                                 colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
                                 onClicked: root.store.navigate(segDelegate.modelData.path)
+
+                                TapHandler {
+                                    acceptedButtons: Qt.MiddleButton
+                                    onTapped: root.store.openInBackground(segDelegate.modelData.path)
+                                }
+                                // Files from other programs can be dropped on a path segment
+                                DropArea {
+                                    id: crumbDrop
+                                    anchors.fill: parent
+                                    keys: ["text/uri-list"]
+                                    enabled: !root.store.dragActive
+                                    onDropped: drop => {
+                                        const paths = FileOps.urlsToPaths(drop.urls);
+                                        const dest = String(segDelegate.modelData.path);
+                                        if (paths.length > 0 && !paths.every(p => FileOps.dirname(p) === dest))
+                                            FileOps.transfer(drop.proposedAction === Qt.CopyAction ? "copy" : "move", paths, dest, null);
+                                        drop.accept(Qt.CopyAction);
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 18
+                                        color: "transparent"
+                                        border.width: 2
+                                        border.color: FileManagerStyle.colTertiary
+                                        visible: crumbDrop.containsDrag
+                                    }
+                                }
 
                                 contentItem: Item {
                                     anchors.fill: parent

@@ -417,6 +417,12 @@ QtObject {
         store.scheduleSave();
     }
 
+    /// A tab opened behind the current one (middle click)
+    function openInBackground(loc: string): void {
+        store.tabs = (store.tabs ?? []).concat([store._makeTab(store.normalizePath(loc))]);
+        store.showToast(Translation.tr("Opened “%1” in a new tab").arg(store.locationLabel(loc)), "tab", "", null);
+    }
+
     function newTab(loc: string): void {
         const target = store.normalizePath(loc || "home");
         const t = store._makeTab(target);

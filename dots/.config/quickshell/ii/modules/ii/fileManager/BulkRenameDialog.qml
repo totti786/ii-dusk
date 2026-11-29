@@ -102,6 +102,7 @@ FmDialog {
             clip: true
             model: root.pairs
             boundsBehavior: Flickable.StopAtBounds
+            WheelScroll {}
             delegate: RowLayout {
                 id: pr
                 required property var modelData

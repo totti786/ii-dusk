@@ -212,6 +212,9 @@ Singleton {
 
     // ───────────────────────── jobs ─────────────────────────
 
+    /// Work is under way that ending the process would cut short
+    readonly property bool busy: root.jobs.some(j => j.state === "running")
+
     function _addJob(job: var): void {
         root.jobs = root.jobs.concat([job]);
     }

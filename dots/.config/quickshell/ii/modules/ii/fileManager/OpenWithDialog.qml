@@ -49,6 +49,7 @@ FmDialog {
         clip: true
         model: root.shown
         boundsBehavior: Flickable.StopAtBounds
+        WheelScroll {}
         delegate: Rectangle {
             id: app
             required property var modelData

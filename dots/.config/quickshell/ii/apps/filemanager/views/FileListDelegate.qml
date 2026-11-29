@@ -29,6 +29,7 @@ Item {
 
     signal clicked(var mouse)
     signal doubleClicked()
+    signal middleClicked()
     signal contextMenuRequested(real globalX, real globalY)
     signal renameCommitted(string newName)
     signal renameCancelled()
@@ -88,7 +89,7 @@ Item {
         MouseArea {
             id: rowMouse
             anchors.fill: parent
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
             preventStealing: true
 
             property real pressX: 0
@@ -139,7 +140,9 @@ Item {
                     justDragged = false;
                     return;
                 }
-                if (mouse.button === Qt.RightButton) {
+                if (mouse.button === Qt.MiddleButton) {
+                    root.middleClicked();
+                } else if (mouse.button === Qt.RightButton) {
                     const pt = mapToGlobal(mouse.x, mouse.y);
                     root.contextMenuRequested(pt.x, pt.y);
                 } else {

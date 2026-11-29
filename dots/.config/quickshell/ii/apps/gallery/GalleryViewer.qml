@@ -706,9 +706,17 @@ FocusScope {
                             }
                         }
                         onDoubleClicked: mouse => root.setZoomAt(root.zoom > 1.0 ? 1.0 : 2.2, mouse.x, mouse.y)
+                        // A mouse notch zooms one step; a touchpad zooms by how far the fingers travel,
+                        // at the shell's touchpad scrolling speed
                         onWheel: wheel => {
-                            const factor = wheel.angleDelta.y > 0 ? 1.2 : (1 / 1.2);
-                            root.setZoomAt(root.zoom * factor, wheel.x, wheel.y);
+                            const settings = Config.options?.interactions?.scrolling;
+                            // Qt gives a scroll phase to touchpad events only
+                            const finger = wheel.phase !== undefined ? wheel.phase !== Qt.NoScrollPhase
+                                : wheel.pixelDelta.y !== 0 || wheel.angleDelta.y % 120 !== 0;
+                            const notches = finger ? ScrollWheel.touchpadStep(wheel.angleDelta.y, wheel.pixelDelta.y, settings) / 120
+                                : wheel.angleDelta.y / 120;
+                            if (notches !== 0)
+                                root.setZoomAt(root.zoom * Math.pow(1.2, notches), wheel.x, wheel.y);
                         }
                     }
 

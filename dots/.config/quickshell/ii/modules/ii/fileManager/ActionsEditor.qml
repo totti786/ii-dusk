@@ -108,6 +108,7 @@ FmDialog {
                     clip: true
                     model: root.items
                     boundsBehavior: Flickable.StopAtBounds
+                    WheelScroll {}
                     delegate: Rectangle {
                         id: item
                         required property var modelData
@@ -159,11 +160,13 @@ FmDialog {
 
         // Form
         ScrollView {
+            id: form
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             contentWidth: availableWidth
             ColumnLayout {
+                TouchpadScrollHandler { flickable: form.contentItem }
                 visible: root.cur !== null
                 width: parent.width - 12
                 spacing: 10

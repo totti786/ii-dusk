@@ -1033,7 +1033,7 @@ Item {
         };
         // A mirrored window lays items out from the right, so Left and Right trade places
         let key = ev.key;
-        if (v.LayoutMirroring.enabled && !alt && (key === Qt.Key_Left || key === Qt.Key_Right))
+        if (Translation.isRtl && !alt && (key === Qt.Key_Left || key === Qt.Key_Right))
             key = key === Qt.Key_Left ? Qt.Key_Right : Qt.Key_Left;
         const grid = v.viewMode === "grid";
         switch (key) {

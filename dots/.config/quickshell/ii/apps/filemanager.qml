@@ -32,9 +32,40 @@ ApplicationWindow {
     minimumWidth: 880
     minimumHeight: 560
     title: "File Manager"
+    // Mirror the whole window for right-to-left languages
+    contentItem.LayoutMirroring.enabled: Translation.isRtl
+    contentItem.LayoutMirroring.childrenInherit: true
     color: FileManagerStyle.colSurface
 
-    onClosing: Qt.quit()
+    // The helper ends with the process, so closing in the middle of a copy would leave it half done
+    property bool quitting: false
+
+    function requestClose(): void {
+        if (root.quitting || !FileOps.busy) {
+            Qt.quit();
+            return;
+        }
+        root.raise();
+        root.requestActivate();
+        FileOps.ask({
+            title: Translation.tr("Stop and close?"),
+            message: Translation.tr("Files are still being processed. Closing now leaves the work unfinished."),
+            input: false, danger: true, confirmText: Translation.tr("Close anyway"),
+            accept: () => {
+                root.quitting = true;
+                Qt.quit();
+            }
+        });
+    }
+
+    onClosing: close => {
+        if (!root.quitting && FileOps.busy) {
+            close.accepted = false;
+            root.requestClose();
+            return;
+        }
+        Qt.quit();
+    }
 
     readonly property alias fmStore: store
 
@@ -45,10 +76,27 @@ ApplicationWindow {
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
 
         onDragMoved: (winX, winY, copyMode) => {
+            // Past the window's edge the drag is handed to the system, so other programs can take the files
+            if (winX < 0 || winY < 0 || winX > windowSurface.width || winY > windowSurface.height) {
+                const out = (store.dragPaths ?? []).slice();
+                if (out.length > 0 && !nativeDrag.Drag.active) {
+                    store.cancelDrag();
+                    nativeDrag.Drag.mimeData = { "text/uri-list": FileOps.uriList(out) };
+                    // An automatic drag starts the moment Drag.active turns on
+                    nativeDrag.Drag.active = true;
+                }
+                return;
+            }
             const sideHit = sidebar.hitTestDrop(winX, winY);
             if (sideHit) {
                 panesHost.clearDropHover();
                 store.dragTargetLabel = sideHit.label;
+                return;
+            }
+            const crumbHit = toolbar.hitTestDrop(windowSurface, winX, winY);
+            if (crumbHit) {
+                panesHost.clearDropHover();
+                store.dragTargetLabel = crumbHit.label;
                 return;
             }
             const paneHit = panesHost.hitTestDrop(winX, winY);
@@ -59,7 +107,7 @@ ApplicationWindow {
             const paths = (store.dragPaths ?? []).slice();
             if (paths.length === 0)
                 return;
-            const hit = sidebar.hitTestDrop(winX, winY) || panesHost.hitTestDrop(winX, winY);
+            const hit = sidebar.hitTestDrop(winX, winY) || toolbar.hitTestDrop(windowSurface, winX, winY) || panesHost.hitTestDrop(winX, winY);
             sidebar.clearDropHover();
             panesHost.clearDropHover();
             if (!hit)
@@ -164,7 +212,7 @@ ApplicationWindow {
         }
 
         function quit(): void {
-            Qt.quit();
+            root.requestClose();
         }
     }
 
@@ -211,7 +259,7 @@ ApplicationWindow {
                         id: tabBar
                         Layout.fillWidth: true
                         store: store
-                        onCloseWindowRequested: Qt.quit()
+                        onCloseWindowRequested: root.requestClose()
                     }
 
                     FileManagerToolbar {
@@ -302,6 +350,18 @@ ApplicationWindow {
                             onTrashMutated: sidebar.refreshTrashCount()
                         }
                     }
+                }
+            }
+
+            // Stands in for the dragged items once they leave the window
+            Item {
+                id: nativeDrag
+                Drag.dragType: Drag.Automatic
+                Drag.supportedActions: Qt.CopyAction | Qt.MoveAction | Qt.LinkAction
+                Drag.proposedAction: Qt.MoveAction
+                Drag.onDragFinished: {
+                    nativeDrag.Drag.active = false;
+                    nativeDrag.Drag.mimeData = ({});
                 }
             }
 
