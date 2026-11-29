@@ -23226,5 +23226,8 @@
   "New branch…": "فرع جديد…",
   "Clone a repository here…": "استنساخ مستودع هنا…",
   "Public": "عام",
-  "History of %1": "سجل %1"
+  "History of %1": "سجل %1",
+  "%1 was unmounted": "تم فصل %1",
+  "A transfer is still using the phone": "لا يزال هناك نقل يستخدم الهاتف",
+  "Could not unmount the phone": "تعذّر فصل الهاتف"
 }

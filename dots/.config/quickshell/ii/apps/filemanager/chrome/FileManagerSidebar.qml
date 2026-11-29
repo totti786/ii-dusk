@@ -52,6 +52,9 @@ Item {
             const hit = grp.hitTestRow(root.dragSurface, winX, winY);
             if (!hit || !hit.row)
                 continue;
+            // A drop here would move files into the phone's storage root
+            if (hit.row.iiPhone)
+                continue;
             if (hit.row.phone) {
                 root.dragOverKey = String(hit.row.key ?? "");
                 return { kind: "phone", dest: "", phone: hit.row.phone, label: String(hit.row.label ?? "") };
@@ -125,6 +128,13 @@ Item {
         const item = (text, icon, run, extra) => m.push(Object.assign({ text: text, icon: icon, run: run }, extra ?? {}));
         if (row.connect) {
             item(Translation.tr("Connect to server…"), "add_link", () => root.ui.connectServer());
+        } else if (row.iiPhone) {
+            const phone = row.iiPhone;
+            item(Translation.tr("Open"), "folder_open", () => root.ui.openIiPhone(phone));
+            if (row.loc)
+                item(Translation.tr("Open in new tab"), "tab", () => root.store.newTab(String(row.loc)));
+            if (phone.mounted || phone.leftover)
+                item(Translation.tr("Unmount"), "eject", () => root.ui.unmountIiPhone(phone));
         } else if (row.phone) {
             item(Translation.tr("Browse files"), "folder_open", () => root.ui.openPhone(row.phone));
             item(Translation.tr("Send a ping"), "notifications_active", () => root.ui.pingPhone(row.phone));
@@ -220,6 +230,10 @@ Item {
     }
 
     function handleTrailingClick(row): void {
+        if (row?.iiPhone) {
+            root.ui.unmountIiPhone(row.iiPhone);
+            return;
+        }
         if (!row || !row.ejectMount)
             return;
         const mnt = String(row.ejectMount);
@@ -334,14 +348,31 @@ Item {
             .map(b => ({ key: "bm-" + b.path, label: String(b.name), icon: "bookmark", loc: String(b.path), bookmark: true }));
     }
 
-    readonly property var phoneRows: (root.ui?.phones ?? []).map(p => ({
+    readonly property var _iiPhoneRows: (root.ui?.iiPhones ?? []).map(p => {
+        const held = p.mounted || p.leftover;
+        return {
+            key: "iit-" + p.id,
+            label: String(p.name),
+            icon: "smartphone",
+            iiPhone: p,
+            loc: p.mounted ? String(p.open || p.dir) : "",
+            active: p.mounted && (root.currentLoc === p.dir || root.currentLoc.startsWith(p.dir + "/")),
+            trailingText: !held && p.battery >= 0 ? p.battery + "%" : "",
+            trailingIcon: held ? "eject" : "",
+            trailingClickable: held,
+            trailingTooltip: held ? Translation.tr("Unmount") : "",
+            run: () => root.ui.openIiPhone(p)
+        };
+    })
+
+    readonly property var phoneRows: root._iiPhoneRows.concat((root.ui?.phones ?? []).map(p => ({
         key: "kdc-" + p.id,
         label: String(p.name),
         icon: p.type === "tablet" ? "tablet_android" : "smartphone",
         phone: p,
         trailingText: p.battery >= 0 ? p.battery + "%" : "",
         run: () => root.ui.openPhone(p)
-    }))
+    })))
 
     readonly property var _mountedDrives: {
         const list = FileManagerService.roots ?? [];
@@ -394,6 +425,9 @@ Item {
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
             if (r.type !== "network" && r.type !== "cloud")
+                continue;
+            // An ii tools phone has its own row, with Unmount, under Phone
+            if ((root.ui?.iiPhones ?? []).some(p => p.dir === r.mount))
                 continue;
             out.push({
                 key: r.mount,
@@ -639,7 +673,7 @@ Item {
                         }
                     }
 
-                    // Phones paired with KDE Connect
+                    // Phones linked with ii tools or paired with KDE Connect
                     M3ECollapsibleSection {
                         visible: root.phoneRows.length > 0
                         Layout.fillWidth: true
@@ -655,6 +689,8 @@ Item {
                             dragOverIdx: root.indexOfKey(root.phoneRows, root.dragOverKey)
                             onRowTriggered: row => root.handleRowClick(row)
                             onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
+                            onTrailingTriggered: row => root.handleTrailingClick(row)
                         }
                     }
                 }

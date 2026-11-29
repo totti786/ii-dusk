@@ -17158,5 +17158,8 @@
     "Not found": "Not found",
     "Switching…": "Switching…",
     "Fetching…": "Fetching…",
-    "History of %1": "History of %1"
+    "History of %1": "History of %1",
+    "%1 was unmounted": "%1 was unmounted",
+    "A transfer is still using the phone": "A transfer is still using the phone",
+    "Could not unmount the phone": "Could not unmount the phone"
 }

@@ -32,6 +32,7 @@ Item {
     property var devices: []      // disks and partitions, mounted or not
     property var netMounts: []    // network shares and phones over USB
     property var phones: []       // KDE Connect
+    readonly property var iiPhones: iiPhoneFiles.phones   // ii tools
     property bool windowActive: true
     property string typeBuffer: ""
     property bool typeMiss: false
@@ -65,6 +66,20 @@ Item {
         FileOps.request("devices", {}, { done: m => root._assign("devices", m.devices ?? []) });
         FileOps.request("net_places", {}, { done: m => root._assign("netMounts", m.mounts ?? []), error: () => root._assign("netMounts", []) });
         FileOps.request("kdc_devices", {}, { done: m => root._assign("phones", m.devices ?? []), error: () => root._assign("phones", []) });
+        iiPhoneFiles.refresh();
+    }
+
+    IiPhoneFiles {
+        id: iiPhoneFiles
+        onOpened: path => {
+            FileManagerService.loadRoots(null);
+            root.store.navigate(path);
+        }
+        onReleased: phone => {
+            FileManagerService.loadRoots(null);
+            root.toast(Translation.tr("%1 was unmounted").arg(phone.name), "eject");
+        }
+        onProblem: text => root.toast(text, "error")
     }
 
     // Something plugged in later shows up without reopening the window
@@ -114,6 +129,23 @@ Item {
             },
             error: msg => root.toast(msg, "error")
         });
+    }
+
+    function openIiPhone(phone: var): void {
+        if (!phone.mounted)
+            root.toast(Translation.tr("Connecting to %1…").arg(phone.name), "smartphone");
+        iiPhoneFiles.open(phone);
+    }
+
+    function unmountIiPhone(phone: var): void {
+        const inside = path => path === phone.dir || String(path).startsWith(phone.dir + "/");
+        if (FileOps.jobs.some(j => j.state === "running" && (j.paths ?? []).some(inside))) {
+            root.toast(Translation.tr("A transfer is still using the phone"), "error");
+            return;
+        }
+        if (inside(root.store.currentLocation))
+            root.store.navigate("home");
+        iiPhoneFiles.release(phone);
     }
 
     function pingPhone(device: var): void {

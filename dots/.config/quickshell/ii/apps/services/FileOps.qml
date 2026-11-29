@@ -292,7 +292,8 @@ Singleton {
                 after({ ok: false, error: msg });
             }
         });
-        root._addJob({ id: ticket.id, title: title, state: "running", done: 0, total: 0, speed: 0, current: "", icon: "sync" });
+        const paths = [payload?.dest, payload?.src, payload?.path].concat(payload?.paths ?? [], payload?.srcs ?? []).filter(p => !!p);
+        root._addJob({ id: ticket.id, title: title, state: "running", done: 0, total: 0, speed: 0, current: "", icon: "sync", paths: paths });
     }
 
     function _parents(paths: var): var {
@@ -338,7 +339,7 @@ Singleton {
                     done({ ok: false, error: msg, count: 0, destPaths: [] });
             }
         });
-        root._addJob({ id: ticket.id, title: title, state: "running", done: 0, total: 0, speed: 0, current: "", icon: mode === "copy" ? "content_copy" : "drive_file_move" });
+        root._addJob({ id: ticket.id, title: title, state: "running", done: 0, total: 0, speed: 0, current: "", icon: mode === "copy" ? "content_copy" : "drive_file_move", paths: [dest].concat(list) });
     }
 
     /// Files for other apps to paste, and for the next paste here

@@ -3815,6 +3815,31 @@ Singleton {
     property var filesMounts: ({})
     property var _filesMountCallbacks: ({})
     property var _filesMounting: ({})
+    /// dev → why the last mount failed, until the next attempt.
+    property var _filesErrors: ({})
+
+    FileView {
+        id: mountTable
+        path: "/proc/self/mountinfo"
+        preload: false
+        blockAllReads: true
+        printErrors: false
+    }
+
+    /// Whether `dir` is a mount point now. The record in `filesMounts` can disagree: the
+    /// mount can be taken down from outside, and a shell reload forgets the record while
+    /// the mount stays.
+    function _isMounted(dir): bool {
+        mountTable.reload();
+        const field = String(dir).replace(/\\/g, "\\134").replace(/ /g, "\\040").replace(/\t/g, "\\011").replace(/\n/g, "\\012");
+        return mountTable.text().split("\n").some(line => line.split(" ")[4] === field);
+    }
+
+    function _forgetFilesMount(dev): void {
+        const next = Object.assign({}, root.filesMounts);
+        delete next[dev];
+        root.filesMounts = next;
+    }
 
     function _filesDir(dev): string {
         const peer = root.peers.find(p => p.id === dev);
@@ -3823,6 +3848,12 @@ Singleton {
     }
 
     function _resolveFilesMount(dev, dir, openPath, err): void {
+        const errors = Object.assign({}, root._filesErrors);
+        if (err && err !== "unmounted")
+            errors[dev] = String(err);
+        else
+            delete errors[dev];
+        root._filesErrors = errors;
         const mounting = Object.assign({}, root._filesMounting);
         delete mounting[dev];
         root._filesMounting = mounting;
@@ -3843,17 +3874,22 @@ Singleton {
         if (!root.filesEnabled || root.connections[dev] === undefined || !(root.phoneCaps[dev] ?? []).includes("files"))
             return false;
         const existing = root.filesMounts[dev];
-        if (existing) {
+        if (existing && root._isMounted(existing.dir)) {
             if (callback)
                 callback(existing.dir, existing.open, "");
             return true;
         }
+        if (existing)
+            root._forgetFilesMount(dev);
         if (callback) {
             const nextCbs = Object.assign({}, root._filesMountCallbacks);
             nextCbs[dev] = (nextCbs[dev] ?? []).concat([callback]);
             root._filesMountCallbacks = nextCbs;
         }
         if (!root._filesMounting[dev]) {
+            const errors = Object.assign({}, root._filesErrors);
+            delete errors[dev];
+            root._filesErrors = errors;
             const mounting = Object.assign({}, root._filesMounting);
             mounting[dev] = true;
             root._filesMounting = mounting;
@@ -3950,15 +3986,50 @@ Singleton {
         if (!m)
             return;
         Quickshell.execDetached(["fusermount3", "-uz", "--", m.dir]);
-        const next = Object.assign({}, root.filesMounts);
-        delete next[dev];
-        root.filesMounts = next;
+        root._forgetFilesMount(dev);
         if (tellPhone)
             root.sendTo(dev, { t: "files", a: "stop" });
     }
 
     function unmountPhoneFiles(dev): void {
         root._unmountFiles(dev, true);
+    }
+
+    /// Unmounts whatever there is for this phone: the recorded mount, one still being set
+    /// up, or one left from before a shell reload, which nothing records.
+    function releasePhoneFiles(dev): void {
+        if (root.filesMounts[dev]) {
+            root.unmountPhoneFiles(dev);
+            return;
+        }
+        root._unmountFiles(dev, false);
+        const dir = root._filesDir(dev);
+        if (root._isMounted(dir))
+            Quickshell.execDetached(["fusermount3", "-uz", "--", dir]);
+        root.sendTo(dev, { t: "files", a: "stop" });
+    }
+
+    /// The connected phones that share files, with the state of their mounts.
+    function phoneFilesState(): var {
+        if (!root.filesEnabled)
+            return [];
+        return root.phoneDevices.filter(d => d.reachable && d.supportedPlugins.includes("kdeconnect_sftp")).map(d => {
+            const dev = root._peerOf(d.id);
+            const record = root.filesMounts[dev];
+            const dir = record?.dir ?? root._filesDir(dev);
+            const onDisk = root._isMounted(dir);
+            return {
+                id: dev,
+                name: d.name,
+                battery: d.charge,
+                dir: dir,
+                open: record?.open ?? "",
+                mounted: !!record && onDisk,
+                leftover: !record && onDisk,
+                mounting: !!root._filesMounting[dev],
+                error: root._filesErrors[dev] ?? ""
+            };
+        });
     }
 
     // ── Launcher icons for the Android Apps page ────────────────────────
@@ -5577,12 +5648,24 @@ Singleton {
         function pcs(): string {
             return JSON.stringify(root.pcPeers.map(p => ({ name: p.name, fp: p.fp, connected: root.pcConnections[p.fp] !== undefined })));
         }
-        /// The notifications mirrored over the link: app, title and actions, newest last.
         /// Opens the first connected phone's storage in the file manager.
         function browseFiles(): string {
             const dev = Object.keys(root.connections)[0] ?? "";
             return root.browsePhoneFiles(dev) ? "ok" : "unavailable";
         }
+        /// For the file manager's sidebar: phones that share files, and their mounts.
+        function filesPhones(): string {
+            return JSON.stringify({ phones: root.phoneFilesState() });
+        }
+        /// Mounts a phone's storage without opening a window; watch `filesPhones`.
+        function mountFiles(id: string): string {
+            return root.mountPhoneFiles(id, null) ? "ok" : "unavailable";
+        }
+        function unmountFiles(id: string): string {
+            root.releasePhoneFiles(id);
+            return "ok";
+        }
+        /// The notifications mirrored over the link: app, title and actions, newest last.
         function notifications(): string {
             return JSON.stringify(root.linkNotifications.map(n => ({ app: n.app, title: n.title, text: n.text, actions: n.actions.length, image: n.image !== "", avatar: n.avatar !== "" })));
         }
