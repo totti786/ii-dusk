@@ -130,7 +130,7 @@ ColumnLayout {
         rows.push({
             icon: "edit_calendar",
             label: Translation.tr("Modified"),
-            value: `${Fmt.fmtDate(root.item?.mtime ?? 0)} · ${Fmt.fmtAgo(root.item?.mtime ?? 0)}`
+            value: `${Fmt.fmtDate(root.item?.mtime ?? 0, Translation.formatDate)} · ${Fmt.fmtAgo(root.item?.mtime ?? 0, Translation.tr)}`
         });
         const sl = root.itemPath.lastIndexOf("/");
         const par = sl <= 0 ? "/" : root.itemPath.slice(0, sl);
@@ -602,6 +602,12 @@ ColumnLayout {
                         }
                         StyledText {
                             anchors.horizontalCenter: parent.horizontalCenter
+                            // A long translation shrinks to stay inside its button
+                            width: qaBtn.width - 8
+                            horizontalAlignment: Text.AlignHCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 8
+                            elide: Text.ElideRight
                             text: qaBtn.modelData.label
                             font.pixelSize: 11
                             font.weight: Font.DemiBold

@@ -634,14 +634,14 @@ QtObject {
         let next;
         if (allOn) {
             next = cur.filter(p => list.indexOf(p) < 0);
-            store.showToast(list.length > 1 ? `Removed ${list.length} items from starred` : "Removed from starred", "star", "", null);
+            store.showToast(list.length > 1 ? Translation.tr("Removed %1 items from starred").arg(list.length) : Translation.tr("Removed from starred"), "star", "", null);
         } else {
             next = cur.slice();
             for (let i = 0; i < list.length; i++) {
                 if (next.indexOf(list[i]) < 0)
                     next.push(list[i]);
             }
-            store.showToast(list.length > 1 ? `Added ${list.length} items to starred` : "Added to starred", "star", "", null);
+            store.showToast(list.length > 1 ? Translation.tr("Added %1 items to starred").arg(list.length) : Translation.tr("Added to starred"), "star", "", null);
         }
         store.starredPaths = next;
         store.scheduleSave();
@@ -655,7 +655,9 @@ QtObject {
         store.clip = { paths: list, op: mode };
         FileOps.setClipboard(list, mode === "cut");
         store.showToast(
-            `${list.length} ${list.length === 1 ? "item" : "items"} ${mode === "cut" ? "cut" : "copied"}`,
+            mode === "cut"
+                ? (list.length === 1 ? Translation.tr("1 item cut") : Translation.tr("%1 items cut").arg(list.length))
+                : (list.length === 1 ? Translation.tr("1 item copied") : Translation.tr("%1 items copied").arg(list.length)),
             mode === "cut" ? "content_cut" : "content_copy",
             "",
             null

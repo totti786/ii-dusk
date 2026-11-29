@@ -47,7 +47,8 @@ Rectangle {
     Rectangle {
         id: indicator
         y: root.pad
-        x: root.pad + root.activeIndex * root.tabWidth
+        // The row of tabs runs from the right in right-to-left languages
+        x: root.pad + (Translation.isRtl ? root.tabs.length - 1 - root.activeIndex : root.activeIndex) * root.tabWidth
         width: root.tabWidth
         height: root.tabHeight
         radius: Appearance.rounding.full

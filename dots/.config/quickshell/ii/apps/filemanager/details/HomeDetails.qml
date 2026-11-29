@@ -212,7 +212,7 @@ ColumnLayout {
                                     color: FileManagerStyle.colOnSurface
                                 }
                                 StyledText {
-                                    text: `${Fmt.fmtClock(actBtn.modelData?.mtime ?? 0)} · ${Fmt.fmtAgo(actBtn.modelData?.mtime ?? 0)}`
+                                    text: `${Fmt.fmtClock(actBtn.modelData?.mtime ?? 0)} · ${Fmt.fmtAgo(actBtn.modelData?.mtime ?? 0, Translation.tr)}`
                                     font.pixelSize: 11
                                     font.weight: Font.DemiBold
                                     font.variableAxes: FileManagerStyle.axesCondensed

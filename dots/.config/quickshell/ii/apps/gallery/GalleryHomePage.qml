@@ -238,10 +238,11 @@ Item {
             const gap = 8;
             const cols = store.gridColumns;
             const contentW = timelineList.width - timelineList.leftMargin - timelineList.rightMargin;
-            const gridStartX = timelineList.leftMargin + railW + 18;
             const gridAreaW = Math.max(200, contentW - railW - 18);
             const tileSize = Math.max(72, Math.floor((gridAreaW - gap * (cols - 1)) / cols));
-            const relX = vx - gridStartX;
+            // Right-to-left puts the rail on the right and fills each row from its side
+            const relX = Translation.isRtl ? timelineList.leftMargin + contentW - railW - 18 - vx
+                : vx - (timelineList.leftMargin + railW + 18);
             if (relX < 0)
                 return "";
             const col = Math.floor(relX / (tileSize + gap));
@@ -478,7 +479,7 @@ Item {
 
             // Continuous vertical timeline track background
             Rectangle {
-                x: 13
+                x: Translation.isRtl ? parent.width - 17 : 13
                 y: 0
                 width: 4
                 height: parent.height
@@ -488,7 +489,7 @@ Item {
 
             // Scroll-following vertical progress fill
             Rectangle {
-                x: 13
+                x: Translation.isRtl ? parent.width - 17 : 13
                 y: 0
                 width: 4
                 height: rowItem.filledHeight
@@ -499,13 +500,13 @@ Item {
             // Left day marker (shown on first row of each day group)
             Item {
                 visible: rowItem.modelData.isFirstRowOfGroup
-                x: 0
+                x: Translation.isRtl ? rowItem.width - width : 0
                 y: 0
                 width: rowItem.railWidth
                 height: 132
 
                 MaterialShape {
-                    x: 0
+                    x: Translation.isRtl ? parent.width - width : 0
                     y: 2
                     width: 30
                     height: 30
@@ -528,7 +529,7 @@ Item {
                 }
 
                 ColumnLayout {
-                    x: 42
+                    x: Translation.isRtl ? 0 : 42
                     y: 0
                     width: parent.width - 42
                     spacing: 2
@@ -578,7 +579,7 @@ Item {
 
             // Right media tiles row
             Row {
-                x: rowItem.railWidth + 18
+                x: Translation.isRtl ? rowItem.width - rowItem.railWidth - 18 - width : rowItem.railWidth + 18
                 y: 0
                 spacing: rowItem.gap
 

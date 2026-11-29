@@ -1297,6 +1297,9 @@ FocusScope {
 
                         // Compact vertically-centered Current / Total time
                         RowLayout {
+                            // Media time runs left to right in every language
+                            LayoutMirroring.enabled: false
+                            LayoutMirroring.childrenInherit: true
                             Layout.alignment: Qt.AlignVCenter
                             Layout.leftMargin: 4
                             Layout.rightMargin: 6
@@ -1322,6 +1325,8 @@ FocusScope {
                         // M3E Wavy Progress Bar (interactive seek)
                         Item {
                             id: seekTrack
+                            LayoutMirroring.enabled: false
+                            LayoutMirroring.childrenInherit: true
                             Layout.fillWidth: true
                             Layout.preferredHeight: 40
 

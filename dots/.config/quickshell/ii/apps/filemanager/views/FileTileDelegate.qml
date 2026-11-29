@@ -376,9 +376,9 @@ Item {
                 elide: Text.ElideRight
                 text: root.subText.length > 0
                     ? root.subText
-                    : !root.isDir ? Fmt.fmtAgo(root.item?.mtime ?? 0)
+                    : !root.isDir ? Fmt.fmtAgo(root.item?.mtime ?? 0, Translation.tr)
                     : root.item?.totalSize !== undefined ? Fmt.fmtSize(root.item.totalSize)
-                    : `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
+                    : root.childCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(root.childCount)
                 font.pixelSize: 11
                 font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected

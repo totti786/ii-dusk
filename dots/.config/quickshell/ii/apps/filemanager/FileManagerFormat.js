@@ -105,32 +105,38 @@ function fmtSize(bytes, digits) {
     return v.toFixed(prec).replace(/\.0$/, "") + " " + units[i];
 }
 
-function fmtAgo(mtimeMs) {
+// tr: Translation.tr, which a library script cannot reach itself
+function fmtAgo(mtimeMs, tr) {
+    var t = tr || function (s) { return s; };
+    var count = function (key, n) { return t(key).replace("%1", n); };
     var ms = Number(mtimeMs || 0);
     if (ms <= 0)
         return "";
     var min = Math.max(0, (Date.now() - ms) / 60000);
     if (min < 1)
-        return "just now";
+        return t("just now");
     if (min < 60)
-        return Math.round(min) + " min ago";
+        return count("%1 min ago", Math.round(min));
     if (min < 60 * 24)
-        return Math.round(min / 60) + " h ago";
+        return count("%1 h ago", Math.round(min / 60));
     var days = Math.round(min / (60 * 24));
     if (days === 1)
-        return "yesterday";
+        return t("yesterday");
     if (days < 30)
-        return days + " days ago";
+        return count("%1 days ago", days);
     if (days < 365)
-        return Math.round(days / 30) + " months ago";
-    return Math.round(days / 365) + " years ago";
+        return count("%1 months ago", Math.round(days / 30));
+    return count("%1 years ago", Math.round(days / 365));
 }
 
-function fmtDate(mtimeMs) {
+// format: Translation.formatDate, for the interface language's month names
+function fmtDate(mtimeMs, format) {
     var ms = Number(mtimeMs || 0);
     if (ms <= 0)
         return "—";
     var d = new Date(ms);
+    if (format)
+        return format(d, "MMM d, yyyy");
     var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     return months[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
 }

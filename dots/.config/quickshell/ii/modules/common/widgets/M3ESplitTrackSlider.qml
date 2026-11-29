@@ -27,6 +27,9 @@ RowLayout {
     readonly property bool dragging: dragArea.pressed
 
     spacing: 8
+    // The handle is placed by hand from the left, so the whole slider stays left to right
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
 
     MaterialSymbol {
         visible: root.leadingIcon.length > 0

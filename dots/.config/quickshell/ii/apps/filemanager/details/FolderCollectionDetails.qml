@@ -147,7 +147,7 @@ ColumnLayout {
 
                     StyledText {
                         visible: root.latestMtime > 0
-                        text: Fmt.fmtAgo(root.latestMtime)
+                        text: Fmt.fmtAgo(root.latestMtime, Translation.tr)
                         font.pixelSize: 11
                         font.weight: Font.Bold
                         font.variableAxes: FileManagerStyle.axesCondensed
@@ -269,7 +269,7 @@ ColumnLayout {
                                     color: FileManagerStyle.colOnSurface
                                 }
                                 StyledText {
-                                    text: Fmt.fmtAgo(recBtn.modelData?.mtime ?? 0)
+                                    text: Fmt.fmtAgo(recBtn.modelData?.mtime ?? 0, Translation.tr)
                                     font.pixelSize: 11
                                     color: FileManagerStyle.colSubtext
                                 }

@@ -270,7 +270,7 @@ Item {
             StyledText {
                 Layout.preferredWidth: 150
                 elide: Text.ElideRight
-                text: root.subText.length > 0 ? root.subText : Fmt.fmtAgo(root.item?.mtime ?? 0)
+                text: root.subText.length > 0 ? root.subText : Fmt.fmtAgo(root.item?.mtime ?? 0, Translation.tr)
                 font.pixelSize: 13
                 font.variableAxes: FileManagerStyle.axesCondensed
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext
@@ -293,7 +293,7 @@ Item {
                 // Folders show how many items they hold, or their size once it has been counted
                 text: !root.isDir ? Fmt.fmtSize(root.item?.size ?? 0)
                     : root.item?.totalSize !== undefined ? Fmt.fmtSize(root.item.totalSize)
-                    : `${root.childCount} ${root.childCount === 1 ? "item" : "items"}`
+                    : root.childCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(root.childCount)
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
                 font.variableAxes: FileManagerStyle.axesCondensed
