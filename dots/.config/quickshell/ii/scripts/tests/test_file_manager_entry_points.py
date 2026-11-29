@@ -6,12 +6,15 @@ functions against stand-ins for `qs` and `hyprctl`.
 """
 import json
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
 
+# The tests run both as files from this folder and as modules from the repository
+sys.path.insert(0, str(Path(__file__).parent))
 from test_app_launch_quoting import HYPRCTL_STUB, JS, ROOT, qml_function
 
 QS_STUB = """#!/bin/sh
