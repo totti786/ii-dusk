@@ -123,8 +123,27 @@ Item {
         root.store.backend.request("steam", { appid: root.game.appid, action: action }, {});
     }
 
+    readonly property bool steamNative: root.game ? (root.store.compat[root.game.id]?.native ?? false) : false
+    /// The launch options line for Steam: Proton switches and this game's variables, the
+    /// wrappers, %command%, then the game's arguments
     readonly property string steamLaunchOptions: {
-        const parts = [];
+        const env = [];
+        if (!root.steamNative) {
+            if (root.opt("wined3d"))
+                env.push("PROTON_USE_WINED3D=1");
+            if (root.opt("nvapi"))
+                env.push("PROTON_ENABLE_NVAPI=1");
+            if (root.opt("esync") === false)
+                env.push("PROTON_NO_ESYNC=1", "PROTON_NO_FSYNC=1");
+            if (root.opt("protonWayland"))
+                env.push("PROTON_ENABLE_WAYLAND=1");
+            if (root.opt("protonLog"))
+                env.push("PROTON_LOG=1");
+        }
+        const userEnv = typeof root.opts.env === "string" ? root.opts.env.trim() : "";
+        if (userEnv)
+            env.push(userEnv);
+        const parts = env.slice();
         if (root.opt("gamescope") && root.runners.gamescope)
             parts.push("gamescope " + (root.opt("gamescopeArgs") || "-f") + (root.opt("mangohud") ? " --mangoapp" : "") + " --");
         if (root.opt("gamemode"))
@@ -132,11 +151,41 @@ Item {
         if (root.opt("mangohud") && !(root.opt("gamescope") && root.runners.gamescope))
             parts.push("mangohud");
         parts.push("%command%");
+        const args = typeof root.opts.args === "string" ? root.opts.args.trim() : "";
+        if (args)
+            parts.push(args);
         return parts.join(" ");
+    }
+    /// What Steam has now, and whether it is running (then the file can't be written)
+    property var steamCurrent: ({ value: "", running: false, loaded: false })
+    function loadSteamOptions(): void {
+        if (root.src !== "steam")
+            return;
+        root.store.backend.request("steam_launch_options", { appid: root.game.appid }, {
+            done: m => root.steamCurrent = { value: m.value ?? "", running: !!m.running, loaded: true },
+            error: () => root.steamCurrent = { value: "", running: false, loaded: false }
+        });
+    }
+    function applySteamOptions(closeSteam: bool): void {
+        root.store.backend.request("steam_set_launch_options", { appid: root.game.appid, value: root.steamLaunchOptions, closeSteam: closeSteam }, {
+            done: () => {
+                root.store.toast(Translation.tr("Launch options saved in Steam"), "check_circle", "", null);
+                root.loadSteamOptions();
+            },
+            error: e => {
+                if (String(e).indexOf("Steam is running") === 0)
+                    root.store.toast(Translation.tr("Steam is running and would undo the change when it quits."), "info",
+                        Translation.tr("Close Steam and save"), () => root.applySteamOptions(true));
+                else
+                    root.store.toast(e, "error", "", null);
+                root.loadSteamOptions();
+            }
+        });
     }
 
     Component.onCompleted: {
         root.store.backend.request("runners", {}, { done: m => root.runners = m });
+        root.loadSteamOptions();
         root.refreshPreview();
         root.loadLog();
     }
@@ -147,6 +196,7 @@ Item {
         if (gid === root._shownId)
             return;
         root._shownId = gid;
+        root.loadSteamOptions();
         root.refreshPreview();
         root.loadLog();
     }
@@ -243,7 +293,7 @@ Item {
                         Layout.fillWidth: true
                         visible: root.src === "steam"
                         title: Translation.tr("Launch")
-                        subtitle: Translation.tr("Steam starts this game. Turn on what you want, then paste the line into the game's launch options in Steam.")
+                        subtitle: Translation.tr("Steam starts this game. Choose what it runs with, then save the line in Steam (Steam has to be closed for that).")
                         icon: "rocket_launch"
 
                         GcToggleRow {
@@ -270,6 +320,37 @@ Item {
                             enabled: root.runners.gamescope
                             onFlipped: v => root.setOpt("gamescope", v)
                         }
+                        Flow {
+                            Layout.fillWidth: true
+                            visible: !root.steamNative
+                            spacing: 8
+                            Repeater {
+                                model: [
+                                    { key: "esync", label: "esync / fsync", hint: Translation.tr("Faster Wine synchronisation. Turn off if the game hangs.") },
+                                    { key: "wined3d", label: "WineD3D", hint: Translation.tr("OpenGL instead of DXVK, for games DXVK breaks") },
+                                    { key: "nvapi", label: "NVAPI", hint: Translation.tr("DLSS and Reflex on NVIDIA GPUs") },
+                                    { key: "protonWayland", label: Translation.tr("Native Wayland"), hint: Translation.tr("Wine's Wayland driver instead of XWayland (newer Proton builds)") },
+                                    { key: "protonLog", label: Translation.tr("Debug log"), hint: Translation.tr("Proton writes steam-<appid>.log to your home directory") }
+                                ]
+                                delegate: FlagChip {}
+                            }
+                        }
+                        GcField {
+                            Layout.fillWidth: true
+                            label: Translation.tr("Environment variables")
+                            mono: true
+                            text: typeof root.opts.env === "string" ? root.opts.env : ""
+                            placeholder: "DXVK_ASYNC=1 PROTON_ENABLE_NVAPI=1"
+                            input.onEditingFinished: root.setOpt("env", text.length ? text : "default")
+                        }
+                        GcField {
+                            Layout.fillWidth: true
+                            label: Translation.tr("Game arguments")
+                            mono: true
+                            text: root.opts.args ?? ""
+                            placeholder: "-dx11 -skipintro"
+                            input.onEditingFinished: root.setOpt("args", text.length ? text : "default")
+                        }
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 10
@@ -290,15 +371,33 @@ Item {
                                 }
                             }
                             GcButton {
+                                kind: "filled"
+                                iconName: "save"
+                                label: Translation.tr("Save in Steam")
+                                implicitHeight: 46
+                                enabled: root.steamCurrent.loaded && root.steamCurrent.value !== root.steamLaunchOptions
+                                onClicked: root.applySteamOptions(false)
+                            }
+                            GcButton {
                                 kind: "tonal"
                                 iconName: "content_copy"
-                                label: Translation.tr("Copy")
+                                label: ""
                                 implicitHeight: 46
                                 onClicked: {
                                     Quickshell.clipboardText = root.steamLaunchOptions;
                                     root.store.toast(Translation.tr("Copied. Paste it in Steam → Properties → Launch options"), "content_copy", Translation.tr("Open properties"), () => root.steam("properties"));
                                 }
                             }
+                        }
+                        StyledText {
+                            visible: root.steamCurrent.loaded
+                            Layout.fillWidth: true
+                            wrapMode: Text.WrapAnywhere
+                            color: Appearance.colors.colSubtext
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            text: root.steamCurrent.value === root.steamLaunchOptions ? Translation.tr("Steam has these launch options.")
+                                : root.steamCurrent.value.length ? Translation.tr("In Steam now: %1").arg(root.steamCurrent.value)
+                                : Translation.tr("Steam has no launch options for this game yet.")
                         }
                         Flow {
                             Layout.fillWidth: true
@@ -309,6 +408,13 @@ Item {
                             GcButton { kind: "surface"; iconName: "storefront"; label: Translation.tr("Store page"); onClicked: root.steam("store") }
                             GcButton { kind: "surface"; iconName: "wine_bar"; label: "Protontricks"; enabled: root.game?.installed ?? false; onClicked: root.tool("protontricks", []) }
                         }
+                    }
+
+                    GcProtonDbCard {
+                        Layout.fillWidth: true
+                        visible: root.src === "steam" && !root.steamNative
+                        store: root.store
+                        game: root.game
                     }
 
                     // Everything the Game Center launches itself

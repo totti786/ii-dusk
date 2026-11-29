@@ -15,6 +15,7 @@ import json
 import os
 import shutil
 import signal
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -26,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gc_art as A  # noqa: E402
 import gc_common as C  # noqa: E402
 import gc_compat as CP  # noqa: E402
+import gc_protondb as PDB  # noqa: E402
 import gc_components as CO  # noqa: E402
 import gc_launch as L  # noqa: E402
 import gc_local as LO  # noqa: E402
@@ -206,6 +208,76 @@ def op_compat(rid, p):
             _compat_busy.clear()
 
     threading.Thread(target=run, daemon=True).start()
+
+
+def op_protondb_reports(rid, p):
+    g = game(p["gameId"])
+    if g.get("source") != "steam":
+        reply(rid, dump="", builtAt=0, app=None, steam=False)
+        return
+    reply(rid, steam=True, **PDB.for_app(g["appid"]))
+
+
+def op_protondb_build(rid, p):
+    """Downloads the newest ProtonDB export and indexes it for the owned Steam games. Runs in
+    its own process (parsing holds the CPU for ~10 s) and relays its progress."""
+    games = list(_games.values()) or build_library()[0]
+    appids = sorted({str(g["appid"]) for g in games if g.get("source") == "steam"})
+    proc = subprocess.Popen([sys.executable, os.path.join(HERE, "gc_protondb.py"), "build"] + appids,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, stdin=subprocess.DEVNULL,
+                            start_new_session=True)
+    _jobs[rid] = {"proc": proc, "cancelled": False}
+    result, err = None, ""
+    for line in proc.stdout:
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("event") == "progress":
+            progress(rid, m.get("percent"), m.get("text", ""))
+        elif m.get("event") == "done":
+            result = m
+        elif m.get("event") == "error":
+            err = m.get("message", "")
+    proc.wait()
+    if _jobs.pop(rid, {}).get("cancelled"):
+        raise RuntimeError("Cancelled")
+    if not result:
+        raise RuntimeError(err or "Getting ProtonDB reports failed")
+    reply(rid, dump=result.get("dump"), games=result.get("games"), parsed=result.get("parsed"))
+
+
+def op_protondb_apply(rid, p):
+    """A report's launch options and flags as an options patch for the window to apply;
+    environment variables are added to the game's own, not put in their place."""
+    g = game(p["gameId"])
+    res = PDB.parse_launch_options(p.get("launchOptions") or "", p.get("flags") or [])
+    if not res["ok"]:
+        raise RuntimeError(res["reason"])
+    patch = res["patch"]
+    if "env" in patch:
+        have = L._user_env(g)
+        for part in shlex.split(patch["env"]):
+            k, v = part.split("=", 1)
+            have[k] = v
+        patch["env"] = " ".join(shlex.quote("%s=%s" % kv) for kv in have.items())
+    reply(rid, patch=patch)
+
+
+def op_steam_launch_options(rid, p):
+    reply(rid, value=S.get_launch_options(int(p["appid"])), running=S.steam_running())
+
+
+def op_steam_set_launch_options(rid, p):
+    """Saves a game's launch options in Steam's config. Steam must be closed; with closeSteam
+    (the user said so) it is asked to quit first."""
+    if S.steam_running():
+        if not p.get("closeSteam"):
+            raise RuntimeError("Steam is running; it would overwrite the change when it quits")
+        if not S.shutdown_steam():
+            raise RuntimeError("Steam did not close; try again once it has")
+    backup = S.set_launch_options(int(p["appid"]), str(p.get("value") or ""))
+    reply(rid, ok=True, backup=backup)
 
 
 def op_library(rid, p):

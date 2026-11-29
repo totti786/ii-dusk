@@ -269,3 +269,186 @@ def running_appids():
         if val.isdigit() and val != b"0":
             out.add(int(val))
     return out
+
+
+# ───────────────────────────── launch options ─────────────────────────────
+# Steam keeps a game's launch options in userdata/<account>/config/localconfig.vdf under
+# UserLocalConfigStore/Software/Valve/Steam/apps/<appid>/LaunchOptions. It rewrites the file
+# while it runs and when it quits, so the file is only edited while Steam is fully closed, and
+# only that one value changes: the text is edited in place, not parsed and written back.
+
+def localconfig_path(root=None):
+    root = root or steam_root()
+    uid, _ = current_user(root) if root else ("", "")
+    if not root or not uid:
+        return ""
+    return os.path.join(root, "userdata", uid, "config/localconfig.vdf")
+
+
+def steam_running():
+    """True while any Steam client process is alive (its pid file, then a process scan)."""
+    for pidfile in (os.path.join(C.HOME, ".steam/steam.pid"), os.path.join(C.HOME, ".local/share/Steam/steam.pid")):
+        try:
+            pid = int(open(pidfile).read().strip() or 0)
+        except (OSError, ValueError):
+            continue
+        if pid and os.path.exists("/proc/%d" % pid):
+            try:
+                comm = open("/proc/%d/comm" % pid).read().strip()
+            except OSError:
+                comm = ""
+            if comm.startswith("steam"):
+                return True
+    for d in os.listdir("/proc"):
+        if not d.isdigit():
+            continue
+        try:
+            if open("/proc/%s/comm" % d).read().strip() in ("steam", "steamwebhelper"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _vdf_tokens(text):
+    """(kind, value, start, end): kind is "s" for a string (quoted or bare), "{" or "}"."""
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in " \t\r\n":
+            i += 1
+        elif text.startswith("//", i):
+            nl = text.find("\n", i)
+            i = n if nl < 0 else nl + 1
+        elif c in "{}":
+            yield c, c, i, i + 1
+            i += 1
+        elif c == '"':
+            j, out = i + 1, []
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    out.append({"n": "\n", "t": "\t"}.get(text[j + 1], text[j + 1]))
+                    j += 2
+                    continue
+                out.append(text[j])
+                j += 1
+            yield "s", "".join(out), i, j + 1
+            i = j + 1
+        else:
+            j = i
+            while j < n and text[j] not in " \t\r\n{}\"":
+                j += 1
+            yield "s", text[i:j], i, j
+            i = j
+
+
+def _locate(text, appid):
+    """Where the launch options of `appid` are: (value span, app block close, apps block close)."""
+    want_apps = ["userlocalconfigstore", "software", "valve", "steam", "apps"]
+    path, key = [], None
+    value_span = app_close = apps_close = None
+    opens = []
+    for kind, val, s, e in _vdf_tokens(text):
+        if kind == "s":
+            if key is None:
+                key = val
+                continue
+            if [p.lower() for p in path] == want_apps + [str(appid)] and key.lower() == "launchoptions":
+                value_span = (s, e)
+            key = None
+        elif kind == "{":
+            path.append(key or "")
+            opens.append(s)
+            key = None
+        else:
+            low = [p.lower() for p in path]
+            if low == want_apps + [str(appid)]:
+                app_close = s
+            elif low == want_apps:
+                apps_close = s
+            if path:
+                path.pop()
+    return value_span, app_close, apps_close
+
+
+def _quote(v):
+    return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def get_launch_options(appid, path=None):
+    path = path or localconfig_path()
+    if not path or not os.path.isfile(path):
+        return ""
+    text = open(path, encoding="utf-8", errors="replace").read()
+    span, _a, _b = _locate(text, appid)
+    if not span:
+        return ""
+    raw = text[span[0]:span[1]]
+    return next(_vdf_tokens(raw))[1]
+
+
+def set_launch_options(appid, value, path=None, check_running=True):
+    """Writes one game's launch options. Refuses while Steam runs; keeps a backup; checks that
+    the file still parses and that nothing but this value changed."""
+    path = path or localconfig_path()
+    if not path or not os.path.isfile(path):
+        raise RuntimeError("Steam's local config was not found; start Steam once and sign in")
+    if check_running and steam_running():
+        raise RuntimeError("Steam is running; it would overwrite the change when it quits")
+    text = open(path, encoding="utf-8").read()
+    span, app_close, apps_close = _locate(text, appid)
+    if span:
+        new = text[:span[0]] + _quote(value) + text[span[1]:]
+    elif app_close is not None:
+        line_start = text.rfind("\n", 0, app_close) + 1
+        indent = text[line_start:app_close] + "\t"
+        new = text[:line_start] + indent + '"LaunchOptions"\t\t' + _quote(value) + "\n" + text[line_start:]
+    elif apps_close is not None:
+        line_start = text.rfind("\n", 0, apps_close) + 1
+        ind = text[line_start:apps_close]
+        block = '%s\t"%s"\n%s\t{\n%s\t\t"LaunchOptions"\t\t%s\n%s\t}\n' % (ind, appid, ind, ind, _quote(value), ind)
+        new = text[:line_start] + block + text[line_start:]
+    else:
+        raise RuntimeError("Steam's local config has no apps section yet; start a game from Steam once")
+    # Only this value may differ
+    old_d, new_d = V.parse_text(text), V.parse_text(new)
+    apps_new = V.get_ci(V.get_ci(V.get_ci(V.get_ci(V.get_ci(new_d, "UserLocalConfigStore"), "Software"), "Valve"), "Steam"), "apps")
+    got = V.get_ci(V.get_ci(apps_new, str(appid)) or {}, "LaunchOptions")
+    if got != value:
+        raise RuntimeError("Writing the launch options did not read back correctly; nothing was changed")
+
+    def strip(d):
+        a = V.get_ci(V.get_ci(V.get_ci(V.get_ci(V.get_ci(d, "UserLocalConfigStore"), "Software"), "Valve"), "Steam"), "apps")
+        if isinstance(a, dict):
+            for k in list(a):
+                if k == str(appid) and isinstance(a[k], dict):
+                    for kk in list(a[k]):
+                        if kk.lower() == "launchoptions":
+                            del a[k][kk]
+                    if not a[k]:
+                        del a[k]
+        return d
+    if strip(old_d) != strip(new_d):
+        raise RuntimeError("Writing the launch options would have changed more than them; nothing was changed")
+    backup = path + ".ii-gamecenter.bak"
+    import shutil
+    shutil.copy2(path, backup)
+    tmp = path + ".ii-gamecenter.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(new)
+    os.replace(tmp, path)
+    return backup
+
+
+def shutdown_steam(timeout=40):
+    """Asks Steam to quit and waits until it has."""
+    import subprocess
+    import time
+    subprocess.Popen(["steam", "-shutdown"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    end = time.time() + timeout
+    while time.time() < end:
+        if not steam_running():
+            time.sleep(1)
+            return True
+        time.sleep(1)
+    return False
