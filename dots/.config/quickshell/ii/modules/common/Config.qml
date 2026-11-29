@@ -7882,10 +7882,10 @@ Singleton {
              * it returns all memory to the OS. Preferences live in `${Directories.appsState}/filemanager.json`.
              */
             property JsonObject fileManagerApp: JsonObject {
-                // Fork default: off, the fork ships its own Files app
-                property bool enable: false
-                // Default: open as a centered floating window (1440x860).
-                property bool openFloating: true
+                // Every file manager shortcut opens this app; off goes back to the shell's Files window
+                property bool enable: true
+                // Tiled like other apps; floating opens a centered 1440x860 window.
+                property bool openFloating: false
             }
 
             /**

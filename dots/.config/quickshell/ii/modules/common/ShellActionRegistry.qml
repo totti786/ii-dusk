@@ -105,7 +105,8 @@ Singleton {
         { id: "quran", name: "Quran", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
         { id: "health", name: "System Health", icon: "monitor_heart", category: "shell", searchable: true, enabled: () => true },
         { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
-        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => Config.options.fileManagerApp?.enable ?? false }
+        // "fileManager" above opens the same app, so this twin is not listed
+        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => false }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.

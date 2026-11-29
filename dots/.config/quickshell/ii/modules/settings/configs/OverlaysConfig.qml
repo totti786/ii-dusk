@@ -523,7 +523,7 @@ Item {
                 symbol: "folder_open"
                 shape: MaterialShape.Shape.Sunny
                 title: Translation.tr("File Manager")
-                summary: Translation.tr("Standalone Material 3 Expressive file manager. Runs in its own process and frees all RAM on close.")
+                summary: Translation.tr("Opened by every file manager shortcut and frees its memory on close. Switch off to use the shell's own Files window.")
                 keys: {
                     const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
                         && String(row.action ?? "").includes("quickshell:fileManagerOpen"));
@@ -540,7 +540,7 @@ Item {
                 onOpenRequested: GlobalStates.openStandaloneFileManagerApp("")
 
                 ColorsChip {
-                    readonly property bool isFloating: Config.options.fileManagerApp?.openFloating ?? true
+                    readonly property bool isFloating: Config.options.fileManagerApp?.openFloating ?? false
                     symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
                     label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
                     chosen: isFloating

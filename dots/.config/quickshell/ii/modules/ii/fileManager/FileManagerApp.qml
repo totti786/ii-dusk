@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 
 import qs
+import qs.modules.common
 
 /**
  * The file manager: the keybind, the IPC target and the window, built only while open.
@@ -14,8 +15,14 @@ import qs
 Scope {
     id: root
 
+    // While the standalone File Manager is switched on, this window stays out of the way
+    readonly property bool standaloneApp: Config.options?.fileManagerApp?.enable ?? false
+
     function requestToggle(): void {
-        GlobalStates.fileManagerOpen = !GlobalStates.fileManagerOpen;
+        if (root.standaloneApp)
+            GlobalStates.toggleStandaloneFileManagerApp();
+        else
+            GlobalStates.fileManagerOpen = !GlobalStates.fileManagerOpen;
     }
 
     // Built a few seconds after the shell starts and kept hidden while closed, so the
@@ -24,7 +31,7 @@ Scope {
     Timer {
         interval: 3000
         running: true
-        onTriggered: root.warm = true
+        onTriggered: root.warm = !root.standaloneApp
     }
 
     Loader {
@@ -75,6 +82,8 @@ Scope {
         }
 
         function close(): void {
+            if (root.standaloneApp)
+                GlobalStates.closeStandaloneFileManagerApp();
             GlobalStates.fileManagerOpen = false;
         }
 

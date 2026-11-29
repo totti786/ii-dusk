@@ -445,7 +445,13 @@ Singleton {
     property string fileManagerPath: ""
     property int fileManagerRequest: 0
 
+    /// Every file manager entry point comes through here: the standalone app while it is switched
+    /// on (the default), else the shell's own Files window
     function openFileManagerApp(path = ""): void {
+        if (Config.options?.fileManagerApp?.enable ?? false) {
+            root.openStandaloneFileManagerApp(path);
+            return;
+        }
         root.fileManagerPath = String(path ?? "");
         root.fileManagerRequest += 1;
         root.fileManagerOpen = true;
@@ -612,23 +618,39 @@ Singleton {
         return "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"" + cmd + "\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"" + cmd + "\" 2>/dev/null | grep -qi '^ok' || " + direct;
     }
 
-    /// Upstream's standalone File Manager app, off by default: the fork's own Files app
-    /// (openFileManagerApp) keeps every existing entry point. Runs in its own qs -p process so closing
-    /// it returns 100% of its memory to the OS; reuses the running instance via IPC when open.
+    /// Upstream's standalone File Manager app. Runs in its own qs -p process so closing it returns
+    /// 100% of its memory to the OS; reuses the running instance via IPC when open.
     function openStandaloneFileManagerApp(path = "", newTab = false): void {
         if (!(Config.options?.fileManagerApp?.enable ?? false))
             return;
         const entry = Quickshell.shellPath("apps/filemanager.qml");
         const cleanPath = String(path ?? "").trim();
-        const floating = Config.options?.fileManagerApp?.openFloating ?? true;
+        const floating = Config.options?.fileManagerApp?.openFloating ?? false;
         const env = "II_FILEMANAGER_INITIAL_PATH_URI=" + root._launchArg(cleanPath);
         const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1440 860]");
         const ipcMethod = newTab ? "openTab" : "open";
+        // A window that is already open may be on another workspace: bring it forward
+        const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(File Manager)$\" })' >/dev/null 2>&1";
         Quickshell.execDetached([
             "bash", "-c",
-            "ENTRY=\"$1\"; TARGET=\"$2\"; qs -p \"$ENTRY\" ipc call filemanager " + ipcMethod + " \"$TARGET\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "ENTRY=\"$1\"; TARGET=\"$2\"; if qs -p \"$ENTRY\" ipc call filemanager " + ipcMethod + " \"$TARGET\" >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
             "--", entry, cleanPath
         ]);
+    }
+
+    /// Super+E: closes the standalone app if it is running, else opens it
+    function toggleStandaloneFileManagerApp(): void {
+        const floating = Config.options?.fileManagerApp?.openFloating ?? false;
+        const launchScript = root._appLaunchScript("II_FILEMANAGER_INITIAL_PATH_URI=", floating, "[float; center; size 1440 860]");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call filemanager quit >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", Quickshell.shellPath("apps/filemanager.qml")
+        ]);
+    }
+
+    function closeStandaloneFileManagerApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/filemanager.qml"), "ipc", "call", "filemanager", "quit"]);
     }
 
     property bool mediaControlsOpen: false
@@ -2888,16 +2910,14 @@ Singleton {
         }
 
         function quit(): void {
-            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/filemanager.qml"), "ipc", "call", "filemanager", "quit"]);
+            root.closeStandaloneFileManagerApp();
         }
     }
 
     GlobalShortcut {
         name: "fileManagerOpen"
         description: "Opens the file manager"
-        // The standalone app when it is switched on, else the fork's Files app: a key bound
-        // to this must never do nothing
-        onPressed: (Config.options?.fileManagerApp?.enable ?? false) ? root.openStandaloneFileManagerApp("") : root.openFileManagerApp("")
+        onPressed: root.openFileManagerApp("")
     }
 
     IpcHandler {
