@@ -29,7 +29,7 @@ except ImportError as error:  # pragma: no cover - reported in scanner output
 else:
     _MUTAGEN_IMPORT_ERROR = None
 
-AUDIO_SUFFIXES = frozenset({".aac", ".aiff", ".alac", ".ape", ".flac", ".m4a", ".m4b", ".mp3", ".ogg", ".oga", ".opus", ".wav", ".wma"})
+AUDIO_SUFFIXES = frozenset({".aac", ".ac3", ".aif", ".aifc", ".aiff", ".alac", ".ape", ".flac", ".m4a", ".m4b", ".mp2", ".mp3", ".ogg", ".oga", ".opus", ".spx", ".tta", ".wav", ".wma", ".wv"})
 PLAYLIST_SUFFIXES = frozenset({".m3u", ".m3u8"})
 COVER_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
 LYRICS_SUFFIXES = (".lrc", ".ttml", ".xml", ".txt")

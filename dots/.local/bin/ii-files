@@ -2,7 +2,8 @@
 # Opens a folder (or the folder holding a file) in the ii shell's Files app; falls back to Thunar if the shell is not running.
 arg="$1"
 case "$arg" in
-  file://*) arg="$(printf '%s' "$arg" | sed 's|^file://||; s|%20| |g')";;
+  # The whole URI is percent-encoded, so any name outside plain ASCII needs decoding
+  file://*) arg="$(python3 -I -c 'import os, sys, urllib.parse as u; r = os.fsencode(sys.argv[1])[7:]; sys.stdout.buffer.write(u.unquote_to_bytes(r[r.find(b"/"):]))' "$arg")";;
   *://*) exec thunar "$@";;   # smb://, trash://, mtp:// … stay with a full file manager
 esac
 qs -c ii ipc call fileManager open "$arg" >/dev/null 2>&1 || exec thunar "$@"
