@@ -276,6 +276,8 @@ def op_steam_set_launch_options(rid, p):
             raise RuntimeError("Steam is running; it would overwrite the change when it quits")
         if not S.shutdown_steam():
             raise RuntimeError("Steam did not close; try again once it has")
+    if C.which("mangohud"):
+        L.mangohud_config()
     backup = S.set_launch_options(int(p["appid"]), str(p.get("value") or ""))
     reply(rid, ok=True, backup=backup)
 
@@ -609,7 +611,16 @@ def op_runners(rid, p):
             pass
     reply(rid, protons=S.proton_builds(), umu=bool(C.which("umu-run")), wine=wine_v, wines=CO.installed("wine"),
           dxvk=CO.installed("dxvk"), vkd3d=CO.installed("vkd3d"), nvapi=CO.installed("nvapi"),
-          gamescope=bool(C.which("gamescope")), mangohud=bool(C.which("mangohud")), gamemode=bool(C.which("gamemoderun")))
+          gamescope=bool(C.which("gamescope")), mangohud=bool(C.which("mangohud")), gamemode=bool(C.which("gamemoderun")),
+          mangohudConfig=L.mangohud_config() if C.which("mangohud") else "",
+          mangohudOwnConfig=os.path.isfile(os.path.join(C.XDG_CONFIG, "MangoHud", "MangoHud.conf")))
+
+
+def op_mangohud_config(rid, p):
+    """Rewrites the Game Center's MangoHud config after a settings change (Steam games read it
+    through MANGOHUD_CONFIGFILE in their launch options, so it must be current on disk)."""
+    settings = dict(C.settings(), **(p.get("settings") or {}))
+    reply(rid, path=L.mangohud_config(settings) if C.which("mangohud") else "")
 
 
 def op_tools(rid, p):

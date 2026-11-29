@@ -188,6 +188,28 @@ Item {
                 colBackgroundHover: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerHighest, 0.08)
                 onClicked: root.detailsRequested()
             }
+            // MangoHud for this game in one click (Shift_R+F12 then shows or hides it in game)
+            GcButton {
+                id: hudBtn
+                readonly property bool on: { const _ = root.store.artRev; return root.game ? !!root.store.gameOpt(root.game.id, "mangohud") : false; }
+                big: true
+                kind: "surface"
+                iconName: "monitoring"
+                visible: root.game !== null && root.game.source !== "emulator"
+                colBackground: hudBtn.on ? Appearance.colors.colSecondaryContainer : ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerHighest, 0.25)
+                colBackgroundHover: hudBtn.on ? Appearance.colors.colSecondaryContainerHover : ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerHighest, 0.08)
+                onClicked: root.store.setOption(root.game.id, "mangohud", !hudBtn.on)
+                StyledToolTip {
+                    text: hudBtn.on ? Translation.tr("MangoHud on for this game (Shift_R+F12 hides it while playing)") : Translation.tr("Turn on MangoHud for this game")
+                }
+                contentItem: MaterialSymbol {
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: "monitoring"
+                    iconSize: 24
+                    color: hudBtn.on ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                }
+            }
             GcButton {
                 big: true
                 kind: "surface"

@@ -162,6 +162,36 @@ def prepare(game, settings=None, log=None):
     CO.apply_to_prefix(prefix, dxvk, vkd3d, nvapi, CO.wine_lib_dir(env.get("WINE", "wine")))
 
 
+MANGOHUD_PRESETS = {"fps": 1, "horizontal": 2, "full": 4}
+
+
+def mangohud_config(settings=None):
+    """Path of the Game Center's MangoHud config, written from Settings, or "" when the user has
+    their own ~/.config/MangoHud/MangoHud.conf (theirs is never touched or overridden)."""
+    own = os.path.join(C.XDG_CONFIG, "MangoHud", "MangoHud.conf")
+    if os.path.isfile(own):
+        return ""
+    settings = settings or C.settings()
+    path = os.path.join(C.DATA_DIR, "mangohud", "MangoHud.conf")
+    lines = ["# Written by the Game Center from Settings > MangoHud. Create",
+             "# ~/.config/MangoHud/MangoHud.conf to use your own instead; this file is then ignored.",
+             "preset=%d" % MANGOHUD_PRESETS.get(settings.get("mangohudStyle"), 2),
+             "position=%s" % (settings.get("mangohudPosition") or "top-left"),
+             "toggle_hud=Shift_R+F12"]
+    if settings.get("mangohudHidden"):
+        lines.append("no_display")
+    text = "\n".join(lines) + "\n"
+    try:
+        if open(path).read() == text:
+            return path
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    return path
+
+
 def _wrappers(game, settings):
     """gamescope / gamemoderun / mangohud in front of the command."""
     pre = []
@@ -180,6 +210,13 @@ def _wrappers(game, settings):
     if use_mh and not use_gs:
         pre.append("mangohud")
     return pre
+
+
+def _mangohud_env(game, settings, env):
+    if _opt(game, settings, "mangohud") and C.which("mangohud") and "MANGOHUD_CONFIGFILE" not in env:
+        path = mangohud_config(settings)
+        if path:
+            env["MANGOHUD_CONFIGFILE"] = path
 
 
 def _user_env(game):
@@ -258,6 +295,7 @@ def build(game, settings=None):
     src = game.get("source")
     env = {}
     cwd = None
+    _mangohud_env(game, settings, env)
     if src == "emulator":
         core = game.get("core") or ""
         rom = game.get("rom") or ""

@@ -143,6 +143,8 @@ Item {
         const userEnv = typeof root.opts.env === "string" ? root.opts.env.trim() : "";
         if (userEnv)
             env.push(userEnv);
+        if (root.opt("mangohud") && (root.runners.mangohudConfig ?? "") !== "")
+            env.push("MANGOHUD_CONFIGFILE=" + root.runners.mangohudConfig);
         const parts = env.slice();
         if (root.opt("gamescope") && root.runners.gamescope)
             parts.push("gamescope " + (root.opt("gamescopeArgs") || "-f") + (root.opt("mangohud") ? " --mangoapp" : "") + " --");

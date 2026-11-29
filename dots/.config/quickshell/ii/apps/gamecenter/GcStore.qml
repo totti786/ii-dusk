@@ -537,6 +537,12 @@ Item {
         return (v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)) + " " + u[i];
     }
 
+    /// A game's own option, or the default from Settings
+    function gameOpt(gid: string, key: string): var {
+        const v = (store.byId[gid]?.options ?? {})[key];
+        return v === undefined || v === "default" ? store.setting(key) : v;
+    }
+
     // ───────────────────────── Linux compatibility ─────────────────────────
     readonly property var tierOrder: ["borked", "bronze", "silver", "gold", "platinum"]
 

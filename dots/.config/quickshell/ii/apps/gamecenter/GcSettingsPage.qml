@@ -11,6 +11,15 @@ Item {
     id: root
 
     property var store
+
+    /// Saves a MangoHud setting and rewrites the overlay's config file right away (Steam games
+    /// read the file itself, through their launch options)
+    function setMangoHud(key: string, value: var): void {
+        root.store.setSetting(key, value);
+        const patch = {};
+        patch[key] = value;
+        root.store.backend.request("mangohud_config", { settings: patch }, {});
+    }
     property bool hasKey: false
     property bool keyBusy: false
     property string keyError: ""
@@ -220,6 +229,67 @@ Item {
                     text: root.store.setting("gamescopeArgs")
                     placeholder: "-W 2560 -H 1440 -r 144 -F fsr -f"
                     input.onEditingFinished: root.store.setSetting("gamescopeArgs", text)
+                }
+            }
+
+            // How the MangoHud overlay looks: written to the Game Center's own MangoHud.conf,
+            // which is used only while the user has none of their own
+            GcCard {
+                Layout.fillWidth: true
+                visible: root.runners.mangohud ?? false
+                title: "MangoHud"
+                subtitle: (root.runners.mangohudOwnConfig ?? false)
+                    ? Translation.tr("Your own ~/.config/MangoHud/MangoHud.conf is in use, so these are off. Shift_R+F12 shows or hides the overlay in a game.")
+                    : Translation.tr("How the overlay looks in games that use it. Shift_R+F12 shows or hides it while you play.")
+                icon: "monitoring"
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    enabled: !(root.runners.mangohudOwnConfig ?? false)
+                    opacity: enabled ? 1 : 0.5
+                    spacing: 10
+                    StyledText {
+                        text: Translation.tr("Layout")
+                        color: Appearance.colors.colOnLayer2
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.variableAxes: ({ "wght": 600 })
+                    }
+                    GcChoice {
+                        Layout.fillWidth: true
+                        small: true
+                        value: root.store.setting("mangohudStyle") || "horizontal"
+                        options: [
+                            { value: "fps", label: Translation.tr("FPS only") },
+                            { value: "horizontal", label: Translation.tr("One line") },
+                            { value: "full", label: Translation.tr("Detailed") }
+                        ]
+                        onPicked: v => root.setMangoHud("mangohudStyle", v)
+                    }
+                    StyledText {
+                        text: Translation.tr("Corner")
+                        color: Appearance.colors.colOnLayer2
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        font.variableAxes: ({ "wght": 600 })
+                    }
+                    GcChoice {
+                        Layout.fillWidth: true
+                        small: true
+                        value: root.store.setting("mangohudPosition") || "top-left"
+                        options: [
+                            { value: "top-left", label: Translation.tr("Top left") },
+                            { value: "top-right", label: Translation.tr("Top right") },
+                            { value: "bottom-left", label: Translation.tr("Bottom left") },
+                            { value: "bottom-right", label: Translation.tr("Bottom right") }
+                        ]
+                        onPicked: v => root.setMangoHud("mangohudPosition", v)
+                    }
+                    GcToggleRow {
+                        iconName: "visibility_off"
+                        label: Translation.tr("Start hidden")
+                        description: Translation.tr("Loaded but out of sight until Shift_R+F12, so it is there when you want it")
+                        isOn: !!root.store.setting("mangohudHidden")
+                        onFlipped: v => root.setMangoHud("mangohudHidden", v)
+                    }
                 }
             }
 
