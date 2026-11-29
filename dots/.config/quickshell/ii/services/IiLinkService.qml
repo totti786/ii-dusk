@@ -3905,7 +3905,10 @@ Singleton {
         filesMount.dev = dev;
         filesMount.dir = dir;
         filesMount.open = open;
-        filesMount.environment = { IILINK_PW: String(m.password ?? "") };
+        // The password goes in on stdin. With an askpass set (the island's password prompts
+        // export SSH_ASKPASS_REQUIRE=prefer) ssh would ask the user for it instead, and
+        // sshfs would time out waiting for its own prompt.
+        filesMount.environment = { IILINK_PW: String(m.password ?? ""), SSH_ASKPASS_REQUIRE: "never" };
         filesMount.command = ["bash", "-c",
             'set -e; mkdir -p -m 700 -- "$1"; '
             + 'printf "[%s]:%s %s\n" "$2" "$3" "$4" > "$5"; '

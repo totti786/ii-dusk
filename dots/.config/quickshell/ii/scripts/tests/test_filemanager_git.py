@@ -253,6 +253,16 @@ class GitHelperCase(unittest.TestCase):
         self.call("stage", repo=str(self.repo), all=True)
         self.assertIn("refused by hook", self.call("commit", ok=False, repo=str(self.repo), message="m")["error"])
 
+    def test_a_users_askpass_can_still_ask(self):
+        fake = self.bin / "git"
+        seen = self.tmp / "seen"
+        fake.write_text(f'#!/bin/sh\necho "${{SSH_ASKPASS_REQUIRE:-unset}}" >> {seen}\nexit 1\n')
+        fake.chmod(0o755)
+        self.call("fetch", ok=False, repo=str(self.repo))
+        self.env["SSH_ASKPASS"] = "/usr/bin/true"
+        self.call("fetch", ok=False, repo=str(self.repo))
+        self.assertEqual(seen.read_text().split(), ["never", "unset"])
+
     def test_a_stuck_command_gives_up(self):
         fake = self.bin / "git"
         fake.write_text("#!/bin/sh\nsleep 30\n")

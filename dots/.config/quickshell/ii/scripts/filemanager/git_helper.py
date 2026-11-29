@@ -45,8 +45,10 @@ def environment():
         env.pop(name, None)
     env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat", "LC_ALL": "C.UTF-8",
                 "GIT_EDITOR": "true", "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"})
-    # Nobody can answer a passphrase prompt from here; fail with a message instead of hanging
-    env["SSH_ASKPASS_REQUIRE"] = "never"
+    # There is no terminal to answer a passphrase prompt on. An askpass the user has set up
+    # can still ask; without one, fail with a message instead of hanging
+    if not env.get("SSH_ASKPASS"):
+        env["SSH_ASKPASS_REQUIRE"] = "never"
     return env
 
 
