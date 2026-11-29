@@ -37,6 +37,30 @@ Item {
 
     Component.onCompleted: root.load()
 
+    /// Installs tools (by id) and extra packages. Repository packages go through pacman behind
+    /// the shell's password prompt; AUR ones open a terminal.
+    function installTools(tools: var, packages: var): void {
+        if (root.installing)
+            return;
+        root.installing = true;
+        root.installText = Translation.tr("Waiting for your password…");
+        root.store.toast(Translation.tr("Installing. Enter your password if you are asked."), "download", "", null);
+        root.store.backend.request("install_tools", { tools: tools, packages: packages }, {
+            progress: m => root.installText = m.text ?? "",
+            done: m => {
+                root.installing = false;
+                root.store.toast(m.terminal ? Translation.tr("Finish in the terminal, then press refresh here.") : Translation.tr("Installed"),
+                    m.terminal ? "terminal" : "check_circle", "", null);
+                root.load();
+            },
+            error: e => {
+                root.installing = false;
+                root.store.toast(e, "error", "", null);
+                root.load();
+            }
+        });
+    }
+
     readonly property var missing: (root.status?.tools ?? []).filter(t => !t.installed)
 
     Flickable {
