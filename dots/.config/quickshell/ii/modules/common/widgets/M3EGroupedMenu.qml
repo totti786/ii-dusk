@@ -77,6 +77,16 @@ Item {
         root.closed();
     }
 
+    /// Closes and runs the entry once the click is over: closing destroys the row, and its
+    /// button is still handling the release
+    function choose(fn): void {
+        Qt.callLater(() => {
+            root.close();
+            if (fn)
+                fn();
+        });
+    }
+
     component MenuColumn: Flickable {
         id: column
 
@@ -289,13 +299,6 @@ Item {
                 root.subGroups = has ? row.submenu : [];
             }
 
-            function choose(row): void {
-                const fn = row.onClick;
-                root.close();
-                if (fn)
-                    fn();
-            }
-
             // A short wait, so the pointer can cross other rows on its way to the submenu
             Timer {
                 id: hoverDelay
@@ -325,7 +328,7 @@ Item {
                     if ((row.submenu?.length ?? 0) > 0)
                         overlay.openSubmenu(row, item);
                     else
-                        overlay.choose(row);
+                        root.choose(row.onClick);
                 }
 
                 Component.onCompleted: {
@@ -373,7 +376,7 @@ Item {
                 groups: root.subGroups
                 mirrored: root.mirrored
                 onRowEntered: hoverDelay.stop()
-                onRowChosen: row => overlay.choose(row)
+                onRowChosen: row => root.choose(row.onClick)
             }
         }
     }
