@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
+import "launchers.js" as Launchers
 import qs.services
 
 /// Quick look (Space): a big picture or the start of a text file, over the folder.
@@ -69,7 +70,7 @@ FocusScope {
                     spacing: 0
                     StyledText {
                         Layout.fillWidth: true
-                        text: root.entry.name ?? ""
+                        text: Launchers.displayName(root.entry)
                         font.pixelSize: Appearance.font.pixelSize.large
                         font.weight: Font.DemiBold
                         color: ClockStyle.colOnSurface

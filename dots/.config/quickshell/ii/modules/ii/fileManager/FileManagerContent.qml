@@ -10,6 +10,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
+import "launchers.js" as Launchers
 
 /**
  * The file manager. This item owns the state (tabs, the folder shown, selection, clipboard,
@@ -795,12 +796,49 @@ FocusScope {
             root.go(e.path);
         } else if (root.isTrash) {
             root.toast(Translation.tr("Restore it first to open it"));
+        } else if (e.mime === "application/x-desktop") {
+            root.launchDesktopFile(e);
         } else if (e.kind === "image") {
             GlobalStates.openImageViewerApp(e.path);
         } else if (e.kind === "audio") {
             GlobalStates.openAudioPlayerApp(e.path);
         } else {
             backend.request("open", { paths: [e.path] }, { error: m => root.toast(m) });
+        }
+    }
+
+    /// A launcher runs only if it is marked executable or installed in an applications folder:
+    /// its Exec= can be any command, so one that was merely downloaded opens as text instead.
+    function launchDesktopFile(e: var): void {
+        const dataDirs = [Quickshell.env("XDG_DATA_HOME") || backend.home + "/.local/share"]
+            .concat((Quickshell.env("XDG_DATA_DIRS") || "/usr/local/share:/usr/share").split(":"));
+        const installed = dataDirs.some(d => d && e.path.startsWith(d.replace(/\/+$/, "") + "/applications/"));
+        if (installed || Launchers.isExecutable(e)) {
+            // gio only launches Type=Application; links and malformed files still open
+            Quickshell.execDetached(["sh", "-c", 'gio launch "$1" || exec xdg-open "$1"', "sh", e.path]);
+        } else {
+            root.toast(Translation.tr("Make it executable to launch it"));
+            backend.request("open", { paths: [e.path] }, { error: m => root.toast(m) });
+        }
+    }
+
+    /// Like chmod +x / -x on each selected file: whoever may read it may run it
+    function toggleExecutable(on: bool): void {
+        for (const e of root.selection) {
+            let bits = 0;
+            const mode = String(e.mode);
+            for (let i = 0; i < 9; i++)
+                if (!"-ST".includes(mode[i + 1]))
+                    bits |= 1 << (8 - i);
+            bits = on ? bits | 0o100 | ((bits & 0o444) >> 2) : bits & ~0o111;
+            backend.request("chmod", { paths: [e.path], mode: bits.toString(8), recursive: false }, {
+                done: m => {
+                    if (m.errors?.length > 0)
+                        root.toast(m.errors[0]);
+                    root.reload(true);
+                },
+                error: m => root.toast(m)
+            });
         }
     }
 
@@ -1605,6 +1643,12 @@ FocusScope {
                 sub.push({ id: "openWith", text: Translation.tr("Other application…"), icon: "" });
                 m.push({ text: Translation.tr("Open with"), icon: "apps", submenu: sub });
             }
+            // chmod leaves links alone, so they get no entry
+            if (root.selection.length > 0 && root.selection.every(e => e.mime === "application/x-desktop" && !e.isLink)) {
+                const off = root.selection.every(e => Launchers.isExecutable(e));
+                m.push({ id: off ? "execOff" : "execOn", text: off ? Translation.tr("Remove executable permission") : Translation.tr("Make executable"),
+                    icon: off ? "block" : "rocket_launch" });
+            }
             if (root.phones.length > 0 && root.selectionPaths.length > 0 && !root.isTrash) {
                 m.push({ text: Translation.tr("Send to phone"), icon: "send_to_mobile",
                     submenu: root.phones.map(d => ({ id: "kdcSend:" + d.id, text: d.name, icon: "smartphone" })) });
@@ -1840,6 +1884,8 @@ FocusScope {
         case "rename": root.beginRename(); break;
         case "bulkRename": root.bulkRename(); break;
         case "duplicate": root.duplicateSelection(); break;
+        case "execOn": root.toggleExecutable(true); break;
+        case "execOff": root.toggleExecutable(false); break;
         case "link": root.linkSelection(); break;
         case "trash": root.trashSelection(); break;
         case "delete": root.confirmDelete(root.selectionPaths); break;

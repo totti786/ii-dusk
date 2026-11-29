@@ -6,6 +6,7 @@ import QtQuick.Controls
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
+import "launchers.js" as Launchers
 
 /**
  * Icon view. All pointer input goes through one MouseArea on top, so selection, rubber-band,
@@ -131,7 +132,7 @@ Item {
                 y: root.iconSize + 18
                 width: parent.width - 14
                 height: cell.isSelected ? Math.max(38, implicitHeight) : 38
-                text: cell.modelData.name
+                text: Launchers.displayName(cell.modelData)
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignTop
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere

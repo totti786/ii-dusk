@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 
 import qs.modules.common
@@ -9,7 +10,8 @@ import qs.modules.ii.clock.components
 
 /**
  * The picture for a file: a thumbnail when there is one (images load straight from disk, video
- * and PDF thumbnails come from the helper's cache), else a Material symbol tinted by kind.
+ * and PDF thumbnails come from the helper's cache), a launcher's own icon for a .desktop file,
+ * else a Material symbol tinted by kind.
  */
 Item {
     id: root
@@ -28,8 +30,18 @@ Item {
     // The icon pack is recoloured with the wallpaper; the revision flips after each rebuild so the
     // path is looked up again and the (same-named) file is read from disk instead of the image cache
     readonly property int themeRev: TaskbarApps.iconThemeRevision
+    // The Icon= of a .desktop file: a theme name or an absolute path
+    readonly property string launcherIcon: launcherLoader.item?.icon ?? ""
     readonly property string themed: {
         const _ = root.themeRev;
+        const own = root.launcherIcon;
+        if (own.startsWith("/"))
+            return "file://" + own.split("/").map(encodeURIComponent).join("/");
+        if (own.length > 0) {
+            const p = Quickshell.iconPath(own.replace(/\.(png|svg|xpm)$/i, ""), true);
+            if (p.length > 0)
+                return p;
+        }
         for (const n of root.iconNames) {
             const p = Quickshell.iconPath(n, true);
             if (p.length > 0)
@@ -59,6 +71,29 @@ Item {
 
     implicitWidth: 64
     implicitHeight: 64
+
+    Loader {
+        id: launcherLoader
+        active: root.entry.mime === "application/x-desktop" && !root.entry.broken
+        sourceComponent: Item {
+            id: launcher
+            property string icon: ""
+            readonly property real mtime: Number(root.entry.mtime ?? 0)
+            onMtimeChanged: file.reload()
+            FileView {
+                id: file
+                path: String(root.entry.path ?? "")
+                printErrors: false
+                onPathChanged: launcher.icon = ""
+                onLoaded: {
+                    // only the main group: actions further down carry icons of their own
+                    const main = file.text().split(/^\[Desktop Entry\][ \t]*$/m)[1]?.split(/^\[/m)[0] ?? "";
+                    launcher.icon = main.match(/^Icon[ \t]*=[ \t]*(.*?)[ \t\r]*$/m)?.[1] ?? "";
+                }
+                onLoadFailed: launcher.icon = ""
+            }
+        }
+    }
 
     MaterialSymbol {
         anchors.centerIn: parent

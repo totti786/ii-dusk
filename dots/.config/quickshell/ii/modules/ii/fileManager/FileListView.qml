@@ -6,6 +6,7 @@ import QtQuick.Controls
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
+import "launchers.js" as Launchers
 import qs.services
 
 /// Details view: a sortable table of the folder, one row per file. Input works as in FileGridView.
@@ -252,7 +253,7 @@ Item {
                 x: root.nameX
                 anchors.verticalCenter: parent.verticalCenter
                 width: row.nameOpen ? row.width - root.nameX - 24 : root.nameW
-                text: row.modelData.name + (row.modelData.isLink && row.modelData.target ? "  → " + row.modelData.target : "")
+                text: Launchers.displayName(row.modelData) + (row.modelData.isLink && row.modelData.target ? "  → " + row.modelData.target : "")
                 elide: row.nameOpen ? Text.ElideNone : Text.ElideMiddle
                 font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: row.modelData.isDir ? Font.Medium : Font.Normal
