@@ -288,7 +288,7 @@ def fit_gamescope(tokens, screen):
 
 
 def parse_launch_options(text, flags=(), screen=None):
-    """A report's launch options and flags as Game Center settings, or a reason they can't be.
+    """A report's launch options and flags as Games settings, or a reason they can't be.
 
     Steam's form is `[VAR=val ...] [wrappers ...] %command% [game args]`. Only environment
     variables (with or without `env`), gamemoderun, mangohud, prime-run, gamescope (with its
@@ -343,7 +343,7 @@ def parse_launch_options(text, flags=(), screen=None):
             elif t == "--":
                 pass
             else:
-                return {"ok": False, "reason": "These launch options run %s, which the Game Center won't run for you." % t}
+                return {"ok": False, "reason": "These launch options run %s, which Games won't run for you." % t}
             j += 1
         if after:
             patch["args"] = shlex.join(after)

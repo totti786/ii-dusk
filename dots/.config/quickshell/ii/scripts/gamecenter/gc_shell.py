@@ -53,7 +53,7 @@ class ShellJob:
         self.last = now
         msg = "%s: %s" % (self.title, text) if text else self.title
         self.pending = _spawn(["gdbus", "call"] + _DEST + ["--method", "org.kde.JobViewServer.UpdateProgress",
-                                                           self.id, "Game Center", "input-gaming", str(self.pct), msg[:160]])
+                                                           self.id, "Games", "input-gaming", str(self.pct), msg[:160]])
         _open.add(self)
 
     def close(self):
@@ -79,7 +79,7 @@ class ShellJob:
 
 def notify(summary, body="", icon="input-gaming"):
     if shutil.which("notify-send"):
-        _spawn(["notify-send", "-a", "Game Center", "-i", icon, summary, body])
+        _spawn(["notify-send", "-a", "Games", "-i", icon, summary, body])
 
 
 def ping_running():

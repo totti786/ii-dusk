@@ -1,4 +1,4 @@
-"""Games the Game Center owns: Windows .exe, native programs, ROMs, imported .desktop games."""
+"""The entries Games keeps itself: Windows .exe, native programs, ROMs, imported .desktop games."""
 
 import configparser
 import glob
@@ -184,7 +184,7 @@ def _size(p):
 
 APP_DIRS = [os.path.join(C.XDG_DATA, "applications"), "/usr/share/applications", "/usr/local/share/applications",
             "/var/lib/flatpak/exports/share/applications", os.path.join(C.XDG_DATA, "flatpak/exports/share/applications")]
-LAUNCHER_IDS = re.compile(r"(^|[./-])(steam|lutris|heroic|retroarch|bottles|itch|minigalaxy|gamehub|ii-game-center|protonup|discord)", re.I)
+LAUNCHER_IDS = re.compile(r"(^|[./-])(steam|lutris|heroic|retroarch|bottles|itch|minigalaxy|gamehub|ii-games|protonup|discord)", re.I)
 
 
 def desktop_games():
@@ -222,12 +222,29 @@ def desktop_games():
 
 # ───────────────────────────── Windows programs ─────────────────────────────
 
-SKIP_EXE = re.compile(r"(unins|uninst|setup|install|redist|vcredist|dxsetup|dxwebsetup|crash|report|helper|updater|"
-                      r"launcherhelper|ue4prereq|prereq|dotnet|vc_redist|directx|physx|easyanticheat|eac|battleye|"
-                      r"cefprocess|webhelper|notification|winecfg|wineconsole|regedit|explorer|iexplore|notepad|"
-                      r"rundll|msiexec|wmplayer|winhlp|winver|control|hh\.exe|cmd\.exe|start\.exe|services|wordpad|"
-                      r"plugplay|svchost|conhost|dllhost|mshta|wscript|cscript|xcopy|taskmgr|winemine|wusa|"
-                      r"steamerrorreporter|unitycrashhandler)", re.I)
+# Programs that are never the game, matched against the whole name without ".exe": a game
+# whose name only contains one of these words (Control, Peace, Crash Bandicoot) must be listed
+SKIP_EXE = re.compile(r"""
+    # Windows' and Wine's own programs
+    winecfg | wineconsole | regedit | explorer | iexplore | notepad | rundll(32)? | msiexec | wmplayer
+  | winhlp32 | winver | hh | cmd | start | services | wordpad | plugplay | svchost | conhost | dllhost
+  | mshta | wscript | cscript | xcopy | taskmgr | winemine | wusa
+    # Installers, uninstallers and updaters
+  | unins\d* | .*uninst(all(er)?)? (?:[\ ._-].*)?
+  | .*(setup|installer) (?:[\ ._-]? (x86|x64|win32|win64|\d+))?
+  | (setup|install)[\ ._-].* | install | update | .*updater
+    # Runtimes that games ship with
+  | .*prereq.* | (vc_?redist|dotnetfx|ndp\d|oalinst|directx|dxsetup|physx).* | .*redist (?:[\ ._-].*)?
+    # Crash reporters, anti-cheat services and embedded browsers
+  | .*crash[\ _-]?(handler|report|pad|sender).* | .*errorreporter.*
+  | (easyanticheat|battleye|beservice) (?:[\ ._-].*)? | eac[\ ._-]?(launcher|setup)
+  | .*(web|notification|launcher)[\ _-]?helper.* | .*cefprocess.* | qtwebengineprocess
+""", re.I | re.X)
+
+
+def is_helper_exe(name):
+    """True for an .exe that sets up or assists a game rather than being it."""
+    return bool(SKIP_EXE.fullmatch(os.path.splitext(name)[0]))
 
 
 def find_exes(root_dir, limit=200):
@@ -235,20 +252,16 @@ def find_exes(root_dir, limit=200):
     out = []
     root_dir = os.path.expanduser(root_dir)
     for dirpath, dirnames, files in os.walk(root_dir):
-        low = dirpath.lower()
-        if "/windows/" in low + "/" or low.endswith("/windows") or "/drive_c/users" in low or "/_commonredist" in low or "/redist" in low:
-            dirnames[:] = []
-            continue
-        dirnames[:] = [d for d in dirnames if d.lower() not in ("windows", "programdata", "$recycle.bin", "users")]
+        # Only folders below the one asked for: the games may well sit in "~/Games/Windows"
+        dirnames[:] = [d for d in dirnames
+                       if d.lower() not in ("windows", "programdata", "$recycle.bin", "temp", "_commonredist", "redist")]
         for f in files:
-            if not f.lower().endswith(".exe") or SKIP_EXE.search(f):
+            if not f.lower().endswith(".exe") or is_helper_exe(f):
                 continue
             p = os.path.join(dirpath, f)
             out.append({"path": p, "name": f, "size": _size(p), "dir": dirpath})
-            if len(out) >= limit:
-                break
     out.sort(key=lambda x: -x["size"])
-    return out
+    return out[:limit]
 
 
 def exe_icon(exe, dest_png):

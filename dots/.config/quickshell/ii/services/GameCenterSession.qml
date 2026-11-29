@@ -7,7 +7,7 @@ import Quickshell.Io
 import qs.modules.common
 
 /**
- * The game the Game Center started and that is still running, for the island's "Now
+ * The game Games started and that is still running, for the island's "Now
  * playing". Two kinds of record in ~/.local/share/ii-gamecenter/run/:
  *
  *   <id>.json   written by gc_run for games it launches itself; alive while its pid is.
@@ -22,7 +22,7 @@ import qs.modules.common
  * a Steam game the user watched closes after a minute or more, this sends the playtime
  * notification (gc_run sends it for its own games); Steam keeps the playtime itself.
  *
- * No polling: the directory is read once at start and again whenever the Game Center pings
+ * No polling: the directory is read once at start and again whenever Games pings
  * (`qs -c ii ipc call gamecenter runningChanged`). This never deletes the app's files.
  */
 Singleton {
@@ -96,7 +96,7 @@ Singleton {
                 changed = true;
                 const played = Math.round(Date.now() / 1000 - r.start);
                 if (seen[key] && r.notify !== false && played >= 60)
-                    Quickshell.execDetached(["notify-send", "-a", "Game Center", "-i", "input-gaming",
+                    Quickshell.execDetached(["notify-send", "-a", "Games", "-i", "input-gaming",
                         r.title || Translation.tr("Game"), Translation.tr("Played for %1").arg(root.durationText(played))]);
             }
         }
@@ -127,7 +127,7 @@ Singleton {
         scan.running = true;
     }
 
-    /// Ends a game the Game Center launched itself (its launcher stops the whole session).
+    /// Ends a game Games launched itself (its launcher stops the whole session).
     /// Steam games are Steam's to stop.
     function stop(): void {
         const pid = root.current?.pid ?? 0;
@@ -138,7 +138,7 @@ Singleton {
     function openInGameCenter(): void {
         if (!root.current)
             return;
-        Quickshell.execDetached(["sh", "-c", 'qs -p "$1" ipc call gamecenter openGame "$2" >/dev/null 2>&1 || exec ii-game-center', "sh",
+        Quickshell.execDetached(["sh", "-c", 'qs -p "$1" ipc call gamecenter openGame "$2" >/dev/null 2>&1 || exec ii-games', "sh",
             Quickshell.shellPath("apps/gamecenter.qml"), root.current.id]);
     }
 

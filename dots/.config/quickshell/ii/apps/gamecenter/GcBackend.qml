@@ -88,7 +88,7 @@ Item {
             root.pending = ({});
             for (const k in stale)
                 if (stale[k].error)
-                    stale[k].error("The Game Center helper stopped");
+                    stale[k].error("The Games helper stopped");
             restart.start();
         }
     }

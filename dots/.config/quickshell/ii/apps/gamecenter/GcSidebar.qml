@@ -66,7 +66,7 @@ Item {
                 colSymbol: Appearance.colors.colOnPrimary
             }
             StyledText {
-                text: Translation.tr("Game Center")
+                text: Translation.tr("Games")
                 color: Appearance.colors.colOnLayer0
                 font.family: Appearance.font.family.title
                 font.pixelSize: 22
@@ -137,7 +137,15 @@ Item {
                     Layout.fillWidth: true
                     spacing: 0
                     StyledText {
-                        text: Translation.tr("Playing")
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: {
+                            // The tile and the banner say what is being waited for; here there is room for less
+                            const s = root.store.stages[nowPlaying.game?.id ?? ""];
+                            if (!s)
+                                return Translation.tr("Playing");
+                            return s.percent === null ? Translation.tr("Starting") : Translation.tr("Starting (%1%)").arg(s.percent);
+                        }
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: Appearance.colors.colOnTertiaryContainer
                         opacity: 0.8

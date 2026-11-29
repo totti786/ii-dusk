@@ -10,8 +10,8 @@ import qs.modules.common.widgets
 
 /**
  * Now playing, expanded inside the auxiliary bubble's card: the game's cover, its name
- * and how long this session has run, a button to open it in the Game Center and, for games
- * the Game Center runs itself, one to stop it (Steam games are Steam's to stop).
+ * and how long this session has run, a button to open it in Games and, for games
+ * Games runs itself, one to stop it (Steam games are Steam's to stop).
  *
  * Self-contained on purpose: the bubble loads faces by URL, and such a file gets none of
  * its directory's types.
@@ -102,7 +102,7 @@ Item {
 
         CornerButton {
             glyph: "open_in_new"
-            tip: Translation.tr("Open in the Game Center")
+            tip: Translation.tr("Open in Games")
             onClicked: GameCenterSession.openInGameCenter()
         }
     }

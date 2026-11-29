@@ -38,11 +38,15 @@ CORE_PACKAGES = [
 
 def _version(binname):
     try:
-        if binname == "steam":
-            return ""
+        if binname in ("steam", "gamemoderun"):
+            return ""  # neither answers --version (gamemoderun would try to run it)
         r = subprocess.run([binname, "--version"], capture_output=True, text=True, timeout=6)
-        txt = (r.stdout or r.stderr).strip().splitlines()
-        return txt[0][:60] if txt else ""
+        txt = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout or r.stderr).strip().splitlines()
+        if not txt:
+            return ""
+        # "[gamescope] [Info]  console: gamescope version 3.17.0 (...)" -> "3.17.0"
+        logged = re.search(r"\bgamescope version (\S+)", txt[0])
+        return logged.group(1) if logged else txt[0][:60]
     except (OSError, subprocess.TimeoutExpired):
         return ""
 
@@ -107,6 +111,33 @@ def system_info():
     st = os.statvfs(C.settings().get("gamesDir") if os.path.isdir(C.settings().get("gamesDir")) else C.HOME)
     return {"gpu": gpu, "driver": driver, "gamemode": gm, "vulkan32": lib32_vk,
             "freeBytes": st.f_bavail * st.f_frsize}
+
+
+# Vendor -> the 32-bit Vulkan driver package
+LIB32_VULKAN = {"intel": "lib32-vulkan-intel", "amd": "lib32-vulkan-radeon", "nvidia": "lib32-nvidia-utils"}
+
+
+def multilib_enabled():
+    try:
+        with open("/etc/pacman.conf", encoding="utf-8") as f:
+            return any(line.strip() == "[multilib]" for line in f)
+    except OSError:
+        return True  # not an Arch layout: let the package manager speak
+
+
+def windows_setup():
+    """What a computer still needs before Windows games can run: {missing: [{package, why}],
+    multilib}. Empty when everything essential is there."""
+    import gc_components as CO
+    import gc_gpu as G
+    missing = []
+    if not C.which("umu-run"):
+        missing.append({"package": "umu-launcher", "why": "umu"})
+    if not CO.vulkan32():
+        vendors = sorted({g["vendor"] for g in G.cards()})
+        for pkg in [LIB32_VULKAN[v] for v in vendors if v in LIB32_VULKAN] + ["lib32-vulkan-icd-loader"]:
+            missing.append({"package": pkg, "why": "vulkan32"})
+    return {"missing": missing, "multilib": multilib_enabled()}
 
 
 def install_command(packages):

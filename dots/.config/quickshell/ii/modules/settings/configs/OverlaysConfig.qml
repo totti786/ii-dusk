@@ -522,7 +522,7 @@ Item {
                 accent: "secondary"
                 symbol: "sports_esports"
                 shape: MaterialShape.Shape.Cookie7Sided
-                title: Translation.tr("Game Center")
+                title: Translation.tr("Games")
                 summary: Translation.tr("All your games in one library, with Wine, Proton and DXVK versions and a couch mode.")
                 keys: {
                     const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
@@ -552,7 +552,7 @@ Item {
                             Config.options.gameCenterApp.openFloating = !isFloating;
                     }
                     StyledToolTip {
-                        text: Translation.tr("Toggle whether Game Center opens as a centered floating window (1480×900) or tiled.")
+                        text: Translation.tr("Toggle whether Games opens as a centered floating window (1480×900) or tiled.")
                     }
                 }
 
@@ -564,7 +564,7 @@ Item {
                     colOnChosen: gameCenterCard.colOnStrong
                     onClicked: GlobalStates.openGameCenterApp("couch")
                     StyledToolTip {
-                        text: Translation.tr("Open Game Center fullscreen, for a controller.")
+                        text: Translation.tr("Open Games fullscreen, for a controller.")
                     }
                 }
 
@@ -581,7 +581,7 @@ Item {
                         GlobalStates.openSettingsPage("hyprland");
                     }
                     StyledToolTip {
-                        text: Translation.tr("Open Hyprland Shortcuts to set a Game Center keybind.")
+                        text: Translation.tr("Open Hyprland Shortcuts to set a Games keybind.")
                     }
                 }
             }

@@ -77,7 +77,7 @@ const activities = [
       label: "EasyEffects", tip: "EasyEffects' preset as a bubble beside the island while it runs: scroll it to switch presets, rest on it for the device's presets, bypass and the app",
       needs: "easyEffects" },
     { id: "gameCenter", key: "disableGameCenter", widget: "gameCenter", group: "live", icon: "sports_esports", shape: "Cookie9Sided",
-      label: "Now playing", tip: "A game the Game Center started, as a bubble beside the island while it runs: how long you have played, and a card with the cover, the Game Center and stop" },
+      label: "Now playing", tip: "A game started from Games, as a bubble beside the island while it runs: how long you have played, and a card with the cover, a button to open Games, and stop" },
     { id: "soundscapes", key: "disableSoundscapes", widget: "soundscapes", group: "live", icon: "waves", shape: "Cookie9Sided",
       label: "Soundscapes", tip: "An ambient mix as a bubble beside the island while it plays or is paused: its lead sound rippling, the sleep timer's time left. Scroll it for the volume, rest on it for the mixer. It only watches - it never starts the mixer" },
 

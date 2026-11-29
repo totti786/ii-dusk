@@ -6,7 +6,9 @@ Steam's compatibilitytools.d (Steam can use them too); everything else lives und
 `gh auth token` is used when present (anonymous calls are limited to 60 an hour).
 """
 
+import fcntl
 import glob
+import http.client
 import json
 import os
 import re
@@ -14,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 import gc_common as C
@@ -160,31 +163,82 @@ def _strip_ext(n):
     return re.sub(r"\.tar\.(gz|xz|zst|bz2)$", "", n)
 
 
+STALL_SECONDS = 30
+STALL_BYTES = 256 * 1024  # less than this in STALL_SECONDS counts as stopped
+RETRIES = 5  # in a row without getting anywhere
+
+
+def download(url, path, name, progress, cancelled):
+    """Fetches url into path, continuing a partial file. A connection that drops, or all but
+    stops, is closed and picked up where it was."""
+    failures = 0
+    reported = 0
+    while True:
+        have = os.path.getsize(path) if os.path.exists(path) else 0
+        headers = {"User-Agent": "ii-gamecenter/1.0"}
+        if have:
+            headers["Range"] = "bytes=%d-" % have
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=STALL_SECONDS) as r:
+                resumed = have and r.status == 206
+                done = have if resumed else 0
+                length = int(r.headers.get("Content-Length") or 0)
+                total = done + length if length else 0
+                mark, marked = time.monotonic(), done
+                with open(path, "ab" if resumed else "wb") as f:
+                    while True:
+                        if cancelled():
+                            raise RuntimeError("Cancelled")
+                        chunk = r.read1(1 << 18)  # what has arrived, so a trickle is noticed
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        done += len(chunk)
+                        now = time.monotonic()
+                        if now - reported > 0.3:
+                            reported = now
+                            progress(100.0 * done / total if total else None, "Downloading %s" % name)
+                        if now - mark >= STALL_SECONDS:
+                            if done - marked < STALL_BYTES:
+                                raise OSError("the download stalled")
+                            mark, marked = now, done
+            if done < total:
+                raise OSError("the connection closed early")
+            return
+        except urllib.error.HTTPError as e:
+            e.close()
+            if e.code != 416 or not have:
+                raise
+            os.unlink(path)  # the partial file is longer than the real one
+        except (OSError, http.client.HTTPException) as e:
+            gained = (os.path.getsize(path) if os.path.exists(path) else 0) - have
+            failures = 0 if gained >= STALL_BYTES else failures + 1
+            if failures > RETRIES:
+                raise RuntimeError("Download failed: %s" % e)
+            progress(None, "Connection lost, trying again…")
+            time.sleep(min(2 * failures, 10))
+
+
 def install(kind, url, name, progress, cancelled):
     """Downloads and unpacks one release into its kind's directory. Returns the installed path."""
+    os.makedirs(C.CACHE_DIR, exist_ok=True)
+    tmp = os.path.join(C.CACHE_DIR, url.rsplit("/", 1)[-1] + ".part")
+    # The Runners page and a game's first launch may want the same file at once
+    with open(tmp + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            download(url, tmp, name, progress, cancelled)
+        except BaseException:
+            if cancelled() and os.path.exists(tmp):
+                os.unlink(tmp)
+            raise  # a failed download keeps its partial file for next time
+        return _unpack(kind, tmp, name, progress)
+
+
+def _unpack(kind, tmp, name, progress):
+    """Unpacks a downloaded archive into its kind's directory and removes the archive."""
     dest = dest_dir(kind)
     os.makedirs(dest, exist_ok=True)
-    os.makedirs(C.CACHE_DIR, exist_ok=True)
-    fname = url.rsplit("/", 1)[-1]
-    tmp = os.path.join(C.CACHE_DIR, fname + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "ii-gamecenter/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
-        total = int(r.headers.get("Content-Length") or 0)
-        done = 0
-        last = 0
-        while True:
-            if cancelled():
-                f.close()
-                os.unlink(tmp)
-                raise RuntimeError("Cancelled")
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
-            done += len(chunk)
-            if time.time() - last > 0.3:
-                last = time.time()
-                progress(100.0 * done / total if total else None, "Downloading %s" % name)
     progress(None, "Unpacking %s…" % name)
     work = tempfile.mkdtemp(prefix=".gc-unpack-", dir=dest)
     try:

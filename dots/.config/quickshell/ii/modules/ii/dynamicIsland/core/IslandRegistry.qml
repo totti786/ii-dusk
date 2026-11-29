@@ -929,9 +929,9 @@ Singleton {
             }
         },
         {
-            // A game the Game Center started, for as long as it runs: a controller glyph
+            // A game started from Games, for as long as it runs: a controller glyph
             // with the session's time beside it, and a card with the cover, the name, the
-            // Game Center and (for games it runs itself) stop. A bubble, or a glance beside
+            // Games and (for games it runs itself) stop. A bubble, or a glance beside
             // the clock while bubbles are off. See GameCenterSession and GameCenterExpanded.
             id: "gameCenter",
             tier: "live",

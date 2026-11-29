@@ -1,4 +1,4 @@
-"""Paths, the library file and small shared helpers for the Game Center helper and launcher."""
+"""Paths, the library file and small shared helpers for the Games helper and launcher."""
 
 import fcntl
 import json
@@ -31,7 +31,7 @@ DEFAULT_SETTINGS = {
     "gamesDir": os.path.join(HOME, "Games"),
     "romDirs": [],
     "defaultRunner": "auto",  # auto | umu | proton | wine
-    "defaultProton": "",  # path of a Proton build; "" = newest found
+    "defaultProton": "",  # path of a Proton build; "" = automatic (one with game fixes)
     "defaultWine": "",  # path of a Wine build; "" = the system Wine
     "dxvk": "",  # for Wine runs: "" = newest installed, "none", or a version path
     "vkd3d": "",
@@ -100,7 +100,7 @@ def locked(path):
 
 def load_library():
     lib = read_json(LIBRARY_PATH, {}) or {}
-    lib.setdefault("games", {})  # games added in the Game Center: id -> record
+    lib.setdefault("games", {})  # games added in Games: id -> record
     lib.setdefault("meta", {})  # per-game state for every source: id -> {favourite, hidden, options, art}
     return lib
 

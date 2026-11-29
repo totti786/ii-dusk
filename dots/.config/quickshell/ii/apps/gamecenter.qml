@@ -3,7 +3,7 @@
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
 
-// Game Center: Steam, Windows (.exe through umu/Proton/Wine), Epic/GOG/Amazon, emulators and
+// Games: Steam, Windows (.exe through umu/Proton/Wine), Epic/GOG/Amazon, emulators and
 // native games in one library, plus the tools to run them. Its own qs -p process, so closing it
 // returns all of its memory; games keep running (they are started detached).
 //   qs -p ~/.config/quickshell/ii/apps/gamecenter.qml [ipc call gamecenter open|couch|quit]
@@ -29,7 +29,7 @@ ApplicationWindow {
     height: Math.min(900, Math.round((Screen.height || 1080) * 0.84))
     minimumWidth: 900
     minimumHeight: 600
-    title: "Game Center"
+    title: "Games"
     contentItem.LayoutMirroring.enabled: Translation.isRtl
     contentItem.LayoutMirroring.childrenInherit: true
     color: Config.options?.appearance?.transparency?.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3background
@@ -40,6 +40,7 @@ ApplicationWindow {
         id: store
         onToast: (text, icon, actionText, action) => toast.show(text, icon, actionText, action)
         onPageChanged: gcTimer.restart()
+        onAddFileRequested: path => addSheet.openFile(path)
         onCouchChanged: {
             if (store.couch) {
                 root.showFullScreen();
@@ -65,7 +66,7 @@ try:
 except (OSError, ValueError, subprocess.TimeoutExpired):
     wins = []
 for w in wins:
-    if w.get("title") == "Game Center" and w.get("fullscreen") == 1:
+    if w.get("title") == "Games" and w.get("fullscreen") == 1:
         subprocess.run(["hyprctl", "dispatch", 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", window = "address:%s" })' % w["address"]],
                        capture_output=True, timeout=3)
 `])
@@ -74,14 +75,24 @@ for w in wins:
     Connections {
         target: store
         function onSettingsLoadedChanged(): void {
-            if (store.settingsLoaded && store.setting("couchOnStart") && String(Quickshell.env("II_GAMECENTER_INITIAL") ?? "") === "")
+            if (store.settingsLoaded && store.setting("couchOnStart") && String(Quickshell.env("II_GAMECENTER_INITIAL") ?? "") === ""
+                    && root.initialFile === "")
                 store.couch = true;
         }
     }
 
+    // The .exe or .msi the app was started for: percent-encoded from the shell, as it is
+    // from ii-games
+    readonly property string initialFile: {
+        const encoded = String(Quickshell.env("II_GAMECENTER_FILE_URI") ?? "");
+        return encoded ? decodeURIComponent(encoded) : String(Quickshell.env("II_GAMECENTER_FILE") ?? "");
+    }
+
     Component.onCompleted: {
         const init = String(Quickshell.env("II_GAMECENTER_INITIAL") ?? "").trim();
-        if (init === "couch" || (init === "" && store.settingsLoaded && store.setting("couchOnStart")))
+        if (root.initialFile)
+            store.openFile(root.initialFile);
+        else if (init === "couch" || (init === "" && store.settingsLoaded && store.setting("couchOnStart")))
             store.couch = true;
         else if (["stores", "tools", "runners", "settings"].indexOf(init) >= 0)
             store.page = init;
@@ -224,6 +235,13 @@ for w in wins:
         /// Couch mode on, or back to the window view when it already is (Ctrl+Super+G)
         function toggleCouch(): void {
             store.couch = !store.couch;
+            root.raise();
+            root.requestActivate();
+        }
+
+        function openFile(path: string): void {
+            store.couch = false;
+            store.openFile(path);
             root.raise();
             root.requestActivate();
         }

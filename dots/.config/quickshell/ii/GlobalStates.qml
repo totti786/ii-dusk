@@ -594,7 +594,7 @@ Singleton {
         ]);
     }
 
-    /// Opens the Game Center, or brings it forward; `page` is library|couch|stores|runners|tools|settings
+    /// Opens Games, or brings it forward; `page` is library|couch|stores|runners|tools|settings
     function openGameCenterApp(page = ""): void {
         if (!(Config.options?.gameCenterApp?.enable ?? true))
             return;
@@ -605,13 +605,32 @@ Singleton {
         // the app in couch mode when it isn't running
         const env = "II_GAMECENTER_INITIAL=" + root._launchArg(cleanPage === "couchToggle" ? "couch" : cleanPage);
         const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1480 900]");
-        const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Game Center)$\" })' >/dev/null 2>&1";
+        const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Games)$\" })' >/dev/null 2>&1";
         const call = cleanPage === "couch" ? "couch" : cleanPage === "couchToggle" ? "toggleCouch"
             : cleanPage.length > 0 ? "openPage \"$2\"" : "open";
         Quickshell.execDetached([
             "bash", "-c",
             "ENTRY=\"$1\"; if qs -p \"$ENTRY\" ipc call gamecenter " + call + " >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
             "--", entry, cleanPage
+        ]);
+    }
+
+    /// Hands a Windows program to Games. Like Gallery with images, opening a file
+    /// works even with the app switched off: it was asked for by name
+    function openGameCenterFile(path: string): void {
+        const cleanPath = String(path ?? "").trim();
+        if (cleanPath.length === 0)
+            return;
+        const entry = Quickshell.shellPath("apps/gamecenter.qml");
+        const floating = Config.options?.gameCenterApp?.openFloating ?? true;
+        // Only encoded values go into a command string
+        const env = "II_GAMECENTER_FILE_URI=" + root._launchArg(cleanPath);
+        const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1480 900]");
+        const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Games)$\" })' >/dev/null 2>&1";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; FILE=\"$2\"; if qs -p \"$ENTRY\" ipc call gamecenter openFile \"$FILE\" >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
+            "--", entry, cleanPath
         ]);
     }
 
@@ -2914,7 +2933,12 @@ Singleton {
             root.openGameCenterApp("couch");
         }
 
-        /// The Game Center's launcher calls this when a game starts or stops (Now playing)
+        /// A .exe or .msi: plays it if it is in the library, else offers to add it
+        function openFile(path: string): void {
+            root.openGameCenterFile(path);
+        }
+
+        /// Games' launcher calls this when a game starts or stops (Now playing)
         function runningChanged(): void {
             GameCenterSession.rescan();
         }
@@ -2926,19 +2950,19 @@ Singleton {
 
     GlobalShortcut {
         name: "gameCenterOpen"
-        description: "Opens the standalone Game Center"
+        description: "Opens the standalone Games app"
         onPressed: root.openGameCenterApp("")
     }
 
     GlobalShortcut {
         name: "gameCenterCouch"
-        description: "Opens the Game Center in couch mode"
+        description: "Opens Games in couch mode"
         onPressed: root.openGameCenterApp("couch")
     }
 
     GlobalShortcut {
         name: "gameCenterCouchToggle"
-        description: "Switches the Game Center between couch mode and the window view"
+        description: "Switches Games between couch mode and the window view"
         onPressed: root.openGameCenterApp("couchToggle")
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Game Center helper: one long-lived process, JSON lines both ways.
+"""Games helper: one long-lived process, JSON lines both ways.
 
 Request:  {"id": 7, "op": "library", ...payload}
 Replies:  {"id": 7, "event": "result", ...} | {"id": 7, "event": "error", "message": "..."}
@@ -37,6 +37,7 @@ import gc_shell as SH  # noqa: E402
 import gc_steam as S  # noqa: E402
 import gc_stores as ST  # noqa: E402
 import gc_tools as T  # noqa: E402
+import gc_umudb as UDB  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _out_lock = threading.Lock()
@@ -132,7 +133,8 @@ def running_games():
             continue
         try:
             os.kill(int(rec.get("pid", 0)), 0)
-            out.append({"id": rec["id"], "start": rec.get("start", 0)})
+            out.append({"id": rec["id"], "start": rec.get("start", 0), "stage": rec.get("stage", ""),
+                        "percent": rec.get("percent")})
         except (OSError, ValueError):
             try:
                 os.unlink(f)
@@ -351,12 +353,23 @@ def op_stop(rid, p):
     if not rec:
         raise RuntimeError("The game is not running")
     sid = int(rec.get("sid", 0))
+    # So the launcher does not report a stop it was asked for as a crash
+    open(os.path.join(C.RUN_DIR, C.safe_name(gid) + ".stopping"), "w").close()
+    if sid <= 0:
+        # Not started yet (downloading Proton): the launcher itself is what to stop
+        try:
+            os.kill(int(rec.get("pid", 0)), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+        reply(rid, ok=True)
+        return
     try:
         os.killpg(sid, signal.SIGTERM)
     except OSError:
         pass
     g = _games.get(gid)
-    if g and g["source"] in L.WINDOWS_SOURCES:
+    # Not while it is still being set up: a Wine command would start that setup over
+    if g and g["source"] in L.WINDOWS_SOURCES and not rec.get("stage"):
         try:
             argv, env = L.tool_command(g, "kill")
             e = dict(os.environ)
@@ -491,6 +504,36 @@ def op_scan_exes(rid, p):
     reply(rid, exes=LO.find_exes(p.get("dir") or ""))
 
 
+def _ready_runner(rid, g):
+    """Before an installer or a prefix tool: the game fix list, and Proton if there is none to
+    run with yet, reported on this request and in the island. Cancel stops the download."""
+    job = _jobs.setdefault(rid, {"proc": None, "cancelled": False})
+    UDB.refresh()
+    ring = SH.ShellJob("proton", "Proton")
+
+    def report(pct, text):
+        emit({"id": rid, "event": "progress", "percent": pct, "download": True,
+              "text": text if pct is None else "%s (%d%%)" % (text, pct)})
+        ring.update(pct, text)
+
+    shown = []
+    try:
+        return L.ensure_proton(g, C.settings(), lambda pct, text: (shown.append(1), report(pct, text)),
+                               lambda: job["cancelled"])
+    except BaseException:
+        _jobs.pop(rid, None)
+        raise
+    finally:
+        if shown:
+            ring.close()
+
+
+def op_game_fix(rid, p):
+    g = game(p["gameId"])
+    UDB.refresh()
+    reply(rid, fix=UDB.lookup(g), off=(g.get("options") or {}).get("umuFixes") == "off")
+
+
 def op_run_installer(rid, p):
     """Runs a Windows installer in a new prefix and offers the .exe files it created."""
     installer = os.path.expanduser(p["installer"])
@@ -506,6 +549,7 @@ def op_run_installer(rid, p):
 
     C.update_library(fn)
     g = dict(rec, id=gid)
+    note = _ready_runner(rid, g)
     before = {e["path"] for e in LO.find_exes(os.path.join(prefix, "drive_c"))} if os.path.isdir(prefix) else set()
     pre, env, runner = L.wine_env(g, C.settings())
     e = dict(os.environ)
@@ -516,9 +560,12 @@ def op_run_installer(rid, p):
     if installer.lower().endswith(".msi"):
         argv = pre + ["msiexec", "/i", installer]
     with open(log, "w") as lf:
+        if note:
+            lf.write(note + "\n")
+            lf.flush()
         proc = subprocess.Popen(argv, env=e, cwd=os.path.dirname(installer), stdout=lf, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True)
-        _jobs[rid] = {"proc": proc, "cancelled": False}
+        _jobs[rid]["proc"] = proc
         proc.wait()
         # Installers often hand off to a child and exit: wait for the prefix to go quiet
         deadline = time.time() + 6 * 3600
@@ -566,6 +613,9 @@ def op_prefix_tool(rid, p):
         detach(["xdg-open", path])
         reply(rid, ok=True)
         return
+    if g["source"] in L.WINDOWS_SOURCES and tool != "kill":
+        _ready_runner(rid, g)
+        _jobs.pop(rid, None)
     argv, env = L.tool_command(g, [tool] + list(verbs))
     log = os.path.join(C.LOG_DIR, C.safe_name(g["id"]) + "-tools.log")
     if verbs and tool == "winetricks":
@@ -615,6 +665,8 @@ def op_command_preview(rid, p):
     if g["source"] == "steam":
         reply(rid, argv=["steam", "steam://rungameid/%d" % g["appid"]], env={}, cwd="")
         return
+    if g["source"] in L.WINDOWS_SOURCES:
+        UDB.refresh()  # so the preview names the same game fix the launch will use
     try:
         argv, env, cwd = L.build(g) if g["source"] != "epic" else (["legendary", "launch", g["appName"], "…"], {}, "")
     except Exception as e:  # noqa: BLE001
@@ -637,6 +689,7 @@ def op_runners(rid, p):
     reply(rid, protons=S.proton_builds(), umu=bool(C.which("umu-run")), wine=wine_v, wines=CO.installed("wine"),
           dxvk=CO.installed("dxvk"), vkd3d=CO.installed("vkd3d"), nvapi=CO.installed("nvapi"),
           gamescope=bool(C.which("gamescope")), mangohud=bool(C.which("mangohud")), gamemode=bool(C.which("gamemoderun")),
+          winetricks=bool(C.which("winetricks")), protontricks=bool(C.which("protontricks")),
           display=screen, gamescopeDefault=L.gamescope_default(screen), gpus=gpus,
           gpuEnv={c: G.env_for(c, gpus) for c in ["auto", "integrated"] + [g["id"] for g in gpus]},
           mangohudConfig=L.mangohud_config(write=False) if C.which("mangohud") else "",
@@ -644,7 +697,7 @@ def op_runners(rid, p):
 
 
 def op_mangohud_config(rid, p):
-    """Rewrites the Game Center's MangoHud config after a settings change (Steam games read it
+    """Rewrites Games' MangoHud config after a settings change (Steam games read it
     through MANGOHUD_CONFIGFILE in their launch options, so it must be current on disk)."""
     settings = dict(C.settings(), **(p.get("settings") or {}))
     reply(rid, path=L.mangohud_config(settings) if C.which("mangohud") else "")
@@ -680,6 +733,10 @@ def op_install_tools(rid, p):
     if rc != 0:
         raise RuntimeError("Install failed (exit %d): %s" % (rc, " / ".join(tail[-3:])))
     reply(rid, ok=True, terminal=False)
+
+
+def op_setup(rid, p):
+    reply(rid, **T.windows_setup())
 
 
 def op_components(rid, p):

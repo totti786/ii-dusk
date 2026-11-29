@@ -196,7 +196,7 @@ Item {
                     visible: root.runners.protons.length > 0
                     small: true
                     value: root.store.setting("defaultProton")
-                    options: [{ value: "", label: Translation.tr("Newest") }].concat(root.runners.protons.map(p => ({ value: p.path, label: p.name })))
+                    options: [{ value: "", label: Translation.tr("Automatic"), hint: Translation.tr("A build with game fixes, downloaded on first use if there is none") }].concat(root.runners.protons.map(p => ({ value: p.path, label: p.name })))
                     onPicked: v => root.store.setSetting("defaultProton", v)
                 }
                 GcGpuOptions {
@@ -240,7 +240,7 @@ Item {
                 }
             }
 
-            // How the MangoHud overlay looks: written to the Game Center's own MangoHud.conf,
+            // How the MangoHud overlay looks: written to Games' own MangoHud.conf,
             // which is used only while the user has none of their own
             GcCard {
                 Layout.fillWidth: true
@@ -334,7 +334,7 @@ Item {
                 GcToggleRow {
                     iconName: "timer"
                     label: Translation.tr("Tell me how long I played")
-                    description: Translation.tr("A notification when a game the Game Center started closes after a minute or more")
+                    description: Translation.tr("A notification when a game started from Games closes after a minute or more")
                     isOn: root.store.setting("playtimeNotify") !== false
                     onFlipped: v => root.store.setSetting("playtimeNotify", v)
                 }

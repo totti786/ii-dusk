@@ -264,7 +264,7 @@ ColumnLayout {
                     if (Config.options.dynamicIsland?.widgets?.gameCenter)
                         Config.options.dynamicIsland.widgets.gameCenter.enable = checked;
                 }
-                StyledToolTip { text: Translation.tr("A game the Game Center started, as a bubble beside the island while it runs: how long you have played, and a card with the cover, the Game Center and stop") }
+                StyledToolTip { text: Translation.tr("A game started from Games, as a bubble beside the island while it runs: how long you have played, and a card with the cover, a button to open Games, and stop") }
             }
 
             ConfigSwitch {

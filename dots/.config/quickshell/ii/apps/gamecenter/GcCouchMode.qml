@@ -377,7 +377,7 @@ FocusScope {
                 const _ = root.store.artRev;
                 const parts = [];
                 if (root.running)
-                    parts.push(Translation.tr("Playing now"));
+                    parts.push(root.store.runningText(g.id, Translation.tr("Playing now")));
                 parts.push(g.playtime ? Translation.tr("%1 played").arg(root.store.playtimeText(g.playtime)) : root.store.playtimeText(0));
                 if (g.lastPlayed)
                     parts.push(Translation.tr("Last played: %1").arg(root.store.lastPlayedText(g.lastPlayed)));

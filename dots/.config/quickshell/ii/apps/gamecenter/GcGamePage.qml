@@ -23,11 +23,15 @@ Item {
     readonly property bool isOwn: (root.game?.id ?? "").startsWith("local:")
     readonly property var opts: { const _ = root.store?.artRev; return root.game?.options ?? {}; }
 
-    property var runners: ({ protons: [], wines: [], dxvk: [], vkd3d: [], nvapi: [], umu: false, wine: "", gamescope: false, mangohud: false, gamemode: false })
+    property var runners: ({ protons: [], wines: [], dxvk: [], vkd3d: [], nvapi: [], umu: false, wine: "", gamescope: false, mangohud: false, gamemode: false, winetricks: false, protontricks: false })
     /// The runner this game resolves to right now (from the helper): umu | proton | wine
     readonly property string effectiveRunner: root.preview?.runner ?? ""
     readonly property bool usesProton: root.effectiveRunner === "umu" || root.effectiveRunner === "proton"
     readonly property bool usesWine: root.effectiveRunner === "wine"
+    /// umu runs the winetricks inside its Proton build; the other runners need the system one
+    readonly property bool hasWinetricks: root.effectiveRunner === "umu" || !!root.runners.winetricks
+    /// The game's entry in the umu fix database: {id, title}, or null
+    property var fix: null
 
     component Label: StyledText {
         Layout.topMargin: 6
@@ -117,6 +121,20 @@ Item {
             done: m => root.preview = m,
             error: e => root.preview = { error: e }
         });
+        root.refreshFix();
+    }
+    function refreshFix(): void {
+        const gid = root.game?.id ?? "";
+        if (!root.isWindows) {
+            root.fix = null;
+            return;
+        }
+        root.store.backend.request("game_fix", { gameId: gid }, {
+            done: m => {
+                if (root.game?.id === gid)
+                    root.fix = m.fix ?? null;
+            }
+        });
     }
     function loadLog(): void {
         if (!root.game)
@@ -132,7 +150,14 @@ Item {
         const busyKey = verbs && verbs.length ? verbs.join(" ") : "";
         if (busyKey)
             root.verbJob = busyKey;
+        let told = false;
         root.store.backend.request("prefix_tool", { gameId: root.game.id, tool: name, verbs: verbs ?? [] }, {
+            progress: m => {
+                // The first run may have to fetch Proton before the tool can open
+                if (m.download && !told)
+                    root.store.toast(Translation.tr("Getting Proton first. The tool opens when it is ready."), "download", "", null);
+                told = told || !!m.download;
+            },
             done: () => {
                 if (busyKey) {
                     root.verbJob = null;
@@ -440,7 +465,15 @@ Item {
                             GcButton { kind: "surface"; iconName: "verified"; label: Translation.tr("Verify files"); enabled: root.game?.installed ?? false; onClicked: root.steam("validate") }
                             GcButton { kind: "surface"; iconName: "photo_library"; label: Translation.tr("Screenshots"); onClicked: root.steam("screenshots") }
                             GcButton { kind: "surface"; iconName: "storefront"; label: Translation.tr("Store page"); onClicked: root.steam("store") }
-                            GcButton { kind: "surface"; iconName: "wine_bar"; label: "Protontricks"; enabled: root.game?.installed ?? false; onClicked: root.tool("protontricks", []) }
+                            GcButton { kind: "surface"; iconName: "wine_bar"; label: "Protontricks"; enabled: (root.game?.installed ?? false) && !!root.runners.protontricks; onClicked: root.tool("protontricks", []) }
+                        }
+                        StyledText {
+                            visible: !root.runners.protontricks
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: Appearance.colors.colSubtext
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            text: Translation.tr("Protontricks isn't installed. Get it on the Tools page.")
                         }
                     }
 
@@ -451,7 +484,7 @@ Item {
                         game: root.game
                     }
 
-                    // Everything the Game Center launches itself
+                    // Everything Games launches itself
                     GcCard {
                         Layout.fillWidth: true
                         visible: root.src !== "steam"
@@ -464,7 +497,7 @@ Item {
                             iconName: "restart_alt"
                             label: Translation.tr("Reset")
                             onClicked: {
-                                for (const k of ["runner", "proton", "wine", "dxvk", "vkd3d", "nvapiDll", "esync", "wined3d", "nvapi", "protonWayland", "protonLog", "gamemode", "mangohud", "gamescope", "gamescopeArgs", "gpu", "args", "env"])
+                                for (const k of ["runner", "proton", "wine", "dxvk", "vkd3d", "nvapiDll", "esync", "wined3d", "nvapi", "protonWayland", "protonLog", "gamemode", "mangohud", "gamescope", "gamescopeArgs", "gpu", "umuFixes", "args", "env"])
                                     root.store.setOption(root.game.id, k, "default");
                                 previewTimer.restart();
                             }
@@ -492,6 +525,14 @@ Item {
                                     { value: "wine", label: root.runners.wine ? root.runners.wine : "Wine", enabled: root.runners.wine.length > 0 }
                                 ]
                                 onPicked: v => root.setOpt("runner", v)
+                            }
+                            GcToggleRow {
+                                visible: root.effectiveRunner === "umu" && root.fix !== null
+                                iconName: "healing"
+                                label: Translation.tr("Fixes for this game")
+                                description: Translation.tr("Found in the umu database as %1 (%2). GE-Proton and UMU-Proton apply them.").arg(root.fix?.title ?? "").arg(root.fix?.id ?? "")
+                                isOn: root.opts.umuFixes !== "off"
+                                onFlipped: v => root.setOpt("umuFixes", v ? "default" : "off")
                             }
                             // Proton (umu or direct)
                             Label { text: Translation.tr("Proton build"); visible: root.usesProton && root.runners.protons.length > 0 }
@@ -702,7 +743,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             GcButton { kind: "surface"; iconName: "settings"; label: Translation.tr("Wine settings"); onClicked: root.tool("winecfg", []) }
-                            GcButton { kind: "surface"; iconName: "extension"; label: "Winetricks"; onClicked: root.tool("winetricks", []) }
+                            GcButton { kind: "surface"; iconName: "extension"; label: "Winetricks"; enabled: root.hasWinetricks; onClicked: root.tool("winetricks", []) }
                             GcButton { kind: "surface"; iconName: "folder_open"; label: Translation.tr("Open directory"); onClicked: root.tool("folder", []) }
                             GcButton { kind: "surface"; iconName: "explore"; label: Translation.tr("File explorer"); onClicked: root.tool("explorer", []) }
                             GcButton { kind: "surface"; iconName: "list_alt"; label: Translation.tr("Registry"); onClicked: root.tool("regedit", []) }
@@ -712,7 +753,7 @@ Item {
 
                         StyledText {
                             Layout.topMargin: 4
-                            text: Translation.tr("Install into the prefix")
+                            text: root.hasWinetricks ? Translation.tr("Install into the prefix") : Translation.tr("Install into the prefix (needs Winetricks, on the Tools page)")
                             color: Appearance.colors.colOnLayer2
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.variableAxes: ({ "wght": 600 })
@@ -734,7 +775,7 @@ Item {
                                     kind: "tonal"
                                     label: modelData.label
                                     busy: root.verbJob === modelData.verbs.join(" ")
-                                    enabled: root.verbJob === null
+                                    enabled: root.verbJob === null && root.hasWinetricks
                                     onClicked: root.tool("winetricks", modelData.verbs)
                                 }
                             }

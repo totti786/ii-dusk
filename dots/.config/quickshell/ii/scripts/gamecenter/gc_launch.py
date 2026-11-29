@@ -6,6 +6,7 @@ prefix folder per game: umu and Wine use it as WINEPREFIX, and for Proton it is
 STEAM_COMPAT_DATA_PATH with a `pfx -> .` link, so switching runners keeps the saves.
 """
 
+import fcntl
 import json
 import os
 import shlex
@@ -15,6 +16,7 @@ import gc_common as C
 import gc_components as CO
 import gc_gpu as G
 import gc_steam as S
+import gc_umudb as UDB
 
 WINDOWS_SOURCES = ("windows", "epic", "gog", "amazon")
 
@@ -56,6 +58,59 @@ def pick_runner(game, settings):
     return runner, proton
 
 
+# Builds that carry protonfixes (per-game fixes and winetricks); Valve's own Proton does not
+FIXED_PROTONS = ("GE-Proton", "UMU-Proton")
+
+
+def fixed_proton():
+    """The newest installed Proton that has game fixes, or ""."""
+    return next((b["path"] for b in S.proton_builds() if b["name"].startswith(FIXED_PROTONS)), "")
+
+
+def chosen_proton(game, settings):
+    return _opt(game, settings, "proton") or settings.get("defaultProton") or ""
+
+
+def umu_proton(game, settings):
+    """The PROTONPATH for an umu run: the chosen build, else one with game fixes, else whatever
+    is installed. "" leaves umu to download its own."""
+    chosen = chosen_proton(game, settings)
+    if chosen:
+        return resolve_proton(chosen)
+    return fixed_proton() or resolve_proton("")
+
+
+def ensure_proton(game, settings=None, progress=None, cancelled=None):
+    """Downloads GE-Proton before an automatic umu run when no build with game fixes is
+    installed. umu would fetch one itself, but asks GitHub anonymously, which fails once the
+    network's request limit is used up (the downloader here signs in through gh when it can).
+    Returns a note for the log when it settled for another build."""
+    settings = settings or C.settings()
+    if game.get("platform") == "linux" or pick_runner(game, settings)[0] != "umu" \
+            or chosen_proton(game, settings) or fixed_proton():
+        return ""
+    progress = progress or (lambda _percent, _text: None)
+    cancelled = cancelled or (lambda: False)
+    os.makedirs(C.CACHE_DIR, exist_ok=True)
+    # One download at a time: a second launch waits for the first and then finds the build
+    with open(os.path.join(C.CACHE_DIR, "proton.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if fixed_proton():
+            return ""
+        try:
+            progress(None, "Looking for the latest Proton…")
+            release = CO.releases("proton")[0]
+            CO.install("proton", release["url"], release["name"], progress, cancelled)
+            return ""
+        except Exception as e:  # noqa: BLE001
+            if cancelled():
+                raise
+            fallback = resolve_proton("")
+            if fallback:
+                return "Could not download GE-Proton (%s); using %s, which has no game fixes." % (e, os.path.basename(fallback))
+            raise RuntimeError("Could not download Proton: %s. Check the connection, or get one on the Runners page." % e)
+
+
 def prefix_for(game):
     p = game.get("prefix") or os.path.join(C.PREFIX_DIR, C.slug(game.get("title")) + "-" + game["id"].split(":")[-1][:6])
     return os.path.expanduser(p)
@@ -63,6 +118,10 @@ def prefix_for(game):
 
 def _store_env(game):
     return {"epic": "egs", "gog": "gog", "amazon": "amazon"}.get(game.get("source"), "none")
+
+
+# Wine would otherwise add menu entries for what is in the prefix, which take over file types
+NO_MENUS = "winemenubuilder.exe=d"
 
 
 def wine_env(game, settings, runner=None, proton=None):
@@ -73,10 +132,11 @@ def wine_env(game, settings, runner=None, proton=None):
     os.makedirs(prefix, exist_ok=True)
     env = {"WINEPREFIX": prefix}
     if runner == "umu":
-        env["GAMEID"] = str(game.get("umuId") or "umu-0")
+        env["GAMEID"] = UDB.game_id(game)
         env["STORE"] = _store_env(game)
-        if proton:
-            env["PROTONPATH"] = proton
+        build = umu_proton(game, settings)
+        if build:
+            env["PROTONPATH"] = build
         return ["umu-run"], env, runner
     if runner == "proton":
         link = os.path.join(prefix, "pfx")
@@ -102,6 +162,7 @@ def wine_env(game, settings, runner=None, proton=None):
     if _opt(game, settings, "esync"):
         env["WINEESYNC"] = "1"
         env["WINEFSYNC"] = "1"
+    env["WINEDLLOVERRIDES"] = NO_MENUS
     return [env.get("WINE", "wine")], env, "wine"
 
 
@@ -154,7 +215,7 @@ def prepare(game, settings=None, log=None):
     if not os.path.isdir(os.path.join(prefix, "drive_c/windows/system32")):
         e = dict(os.environ)
         e.update(env)
-        e["WINEDLLOVERRIDES"] = "mscoree,mshtml="  # no Mono/Gecko prompts on first boot
+        e["WINEDLLOVERRIDES"] = "mscoree,mshtml=;" + NO_MENUS  # no Mono/Gecko prompts on first boot
         subprocess.run(pre[:-1] + [os.path.join(os.path.dirname(pre[-1]), "wineboot") if os.path.isabs(pre[-1]) else "wineboot", "-u"],
                        env=e, stdout=log or subprocess.DEVNULL, stderr=subprocess.STDOUT, timeout=600)
         subprocess.run([env.get("WINESERVER", "wineserver"), "-w"], env=e, timeout=120,
@@ -167,7 +228,7 @@ MANGOHUD_PRESETS = {"fps": 1, "horizontal": 2, "full": 4}
 
 
 def mangohud_config(settings=None, write=True):
-    """Path of the Game Center's MangoHud config, written from Settings, or "" when the user has
+    """Path of Games' MangoHud config, written from Settings, or "" when the user has
     their own ~/.config/MangoHud/MangoHud.conf (theirs is never touched or overridden)."""
     own = os.path.join(C.XDG_CONFIG, "MangoHud", "MangoHud.conf")
     if os.path.isfile(own):
@@ -176,7 +237,7 @@ def mangohud_config(settings=None, write=True):
     if not write and os.path.isfile(path):
         return path
     settings = settings or C.settings()
-    lines = ["# Written by the Game Center from Settings > MangoHud. Create",
+    lines = ["# Written by Games from Settings > MangoHud. Create",
              "# ~/.config/MangoHud/MangoHud.conf to use your own instead; this file is then ignored.",
              "preset=%d" % MANGOHUD_PRESETS.get(settings.get("mangohudStyle"), 2),
              "position=%s" % (settings.get("mangohudPosition") or "top-left"),
@@ -322,7 +383,7 @@ def _amazon_params(game):
 # ───────────────────────────── the command ─────────────────────────────
 
 def build(game, settings=None):
-    """(argv, env, cwd) for a game that the Game Center launches itself."""
+    """(argv, env, cwd) for a game that Games launches itself."""
     settings = settings or C.settings()
     src = game.get("source")
     env = G.env_for(_opt(game, settings, "gpu") or "auto", G.cards())  # the game's own env wins
@@ -384,7 +445,7 @@ def build(game, settings=None):
         if nvapi:
             dlls += CO.NVAPI_DLLS
         if dlls:
-            env["WINEDLLOVERRIDES"] = ",".join(dlls) + "=n,b"
+            env["WINEDLLOVERRIDES"] = ",".join(dlls) + "=n,b;" + NO_MENUS
     return _wrappers(game, settings) + pre + [exe] + args + _user_args(game), _merge(env, _user_env(game)), cwd
 
 

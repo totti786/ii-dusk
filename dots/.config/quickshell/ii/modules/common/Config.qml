@@ -6542,8 +6542,8 @@ Singleton {
                     // sound, the sleep timer's time left, and a card to mix from. Only watches the
                     // mixer's daemon; it never starts it.
                     property bool disableSoundscapes: false
-                    // A game the Game Center started, as a bubble while it runs: the session's
-                    // time, and a card with the cover, the Game Center and stop.
+                    // A game started from Games, as a bubble while it runs: the session's
+                    // time, and a card with the cover, a button to open Games, and stop.
                     property bool disableGameCenter: false
                     // Quick Share as a bubble: visible to nearby phones, a request, a transfer, or
                     // files waiting for a device.
@@ -7885,7 +7885,7 @@ Singleton {
             }
 
             /**
-             * Standalone Game Center (apps/gamecenter.qml): Steam, Windows, store and emulated
+             * Standalone Games (apps/gamecenter.qml): Steam, Windows, store and emulated
              * games, runners and tools. Own qs -p process; preferences live in
              * `${Directories.appsState}/gamecenter.json`.
              */

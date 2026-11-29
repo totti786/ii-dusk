@@ -7,7 +7,7 @@ import qs.services
 import qs.modules.common
 
 /**
- * Game Center state: the library from the helper, filters, the page on screen, running games,
+ * Games state: the library from the helper, filters, the page on screen, running games,
  * install jobs and the app's settings (`${Directories.appsState}/gamecenter.json`, also read by
  * the helper and the launcher, so keys match gc_common.DEFAULT_SETTINGS).
  */
@@ -54,6 +54,8 @@ Item {
     // ───────────────────────── live state ─────────────────────────
     /// gameId -> start time (s)
     property var running: ({})
+    /// gameId -> {stage, percent}: what a launched game is still waiting for
+    property var stages: ({})
     /// gameId -> {rid, percent, text, kind}
     property var jobs: ({})
     property var pads: []
@@ -61,6 +63,8 @@ Item {
     signal toast(string text, string icon, string actionText, var action)
     signal padButton(string button)
     signal artPickRequested(string gameId, string kind)
+    /// A Windows program that is not in the library was opened with Games
+    signal addFileRequested(string path)
 
     // ───────────────────────── settings ─────────────────────────
     readonly property var defaultSettings: ({
@@ -138,6 +142,11 @@ Item {
                     store._pendingOpen = "";
                     store.openGame(gid, "");
                 }
+                if (store._pendingFile) {
+                    const path = store._pendingFile;
+                    store._pendingFile = "";
+                    store.openFile(path);
+                }
                 store.pollRunning();
                 store.fetchMissingArt();
                 backend.request("compat", {}, { done: c => store.compat = Object.assign({}, store.compat, c.compat ?? {}) });
@@ -189,10 +198,14 @@ Item {
     function pollRunning(): void {
         backend.request("running", {}, {
             done: m => {
-                const r = {};
-                for (const x of m.games ?? [])
+                const r = {}, stages = {};
+                for (const x of m.games ?? []) {
                     r[x.id] = x.start || Math.floor(Date.now() / 1000);
+                    if (x.stage)
+                        stages[x.id] = { stage: x.stage, percent: x.percent ?? null };
+                }
                 const was = store.running;
+                store.stages = stages;
                 store.running = r;
                 // A game that stopped: refresh its playtime
                 for (const k in was)
@@ -200,7 +213,9 @@ Item {
                         store.reloadSoon();
                 for (const e of m.errors ?? []) {
                     const title = store.byId[e.id]?.title ?? "";
-                    store.toast(Translation.tr("%1 didn't start: %2").arg(title).arg(e.error), "error",
+                    const text = e.quick !== undefined ? Translation.tr("%1 closed after %2 s").arg(title).arg(e.quick)
+                        : Translation.tr("%1 didn't start: %2").arg(title).arg(e.error);
+                    store.toast(text, "error",
                         Translation.tr("View log"), () => store.openGame(e.id, "log"));
                 }
             }
@@ -298,9 +313,40 @@ Item {
     }
     property string gameSection: ""
     property string _pendingOpen: ""
+    property string _pendingFile: ""
+
+    /// A .exe or .msi opened from outside: plays it if it is in the library, else offers to add it
+    function openFile(path: string): void {
+        if (!store.loadedOnce) {
+            store._pendingFile = path;
+            return;
+        }
+        const known = store.games.find(g => g.exe === path);
+        if (known) {
+            store.openGame(known.id, "");
+            if (!store.isRunning(known.id))
+                store.play(known.id);
+        } else {
+            store.addFileRequested(path);
+        }
+    }
 
     function isRunning(gid: string): bool {
         return store.running[gid] !== undefined;
+    }
+
+    /// What to say about a running game: what it is still waiting for, else `playing`
+    function runningText(gid: string, playing: string): string {
+        const s = store.stages[gid];
+        if (!s)
+            return playing;
+        const text = ({
+                proton: Translation.tr("Downloading Proton"),
+                unpack: Translation.tr("Unpacking Proton"),
+                runtime: Translation.tr("Downloading the Linux runtime"),
+                setup: Translation.tr("Setting up the game")
+            })[s.stage] ?? Translation.tr("Getting ready");
+        return s.percent === null ? text : Translation.tr("%1 (%2%)").arg(text).arg(s.percent);
     }
 
     function play(gid: string): void {

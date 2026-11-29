@@ -534,7 +534,7 @@ Item {
     }
 
     // Now playing: the controller glyph and the session's time. A click opens the game in
-    // the Game Center.
+    // Games.
     SideSlot {
         id: gameCenterSlot
         sideId: "gameCenter"

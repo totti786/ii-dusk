@@ -1206,7 +1206,7 @@ Item {
         }
     }
 
-    // ── Now playing (Game Center) ────────────────────────────────────────────
+    // ── Now playing (Games) ────────────────────────────────────────────
     // A controller on a filled disc, and how long the game has run beside it.
     Component {
         id: gameCenterGlance

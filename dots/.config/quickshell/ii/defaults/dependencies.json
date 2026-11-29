@@ -670,6 +670,16 @@
             "packages": [{ "name": "mangohud", "bin": "mangohud" }]
         },
         {
+            "id": "windows-games",
+            "tier": "optional",
+            "label": "Windows games",
+            "description": "Windows games in Games, run with Proton. Needs the multilib repository.",
+            "packages": [
+                { "name": "umu-launcher", "bin": "umu-run" },
+                { "name": "winetricks", "bin": "winetricks" }
+            ]
+        },
+        {
             "id": "speech-phonemes",
             "tier": "optional",
             "label": "Local voice",

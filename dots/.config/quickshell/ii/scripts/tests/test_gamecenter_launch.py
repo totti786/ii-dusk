@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Game Center launches: gamescope's default arguments, which graphics card a game gets and
-what a ProtonDB report becomes."""
+"""Games launches: gamescope's default arguments, which graphics card a game gets,
+what a ProtonDB report becomes, which .exe files are offered as the game and which Proton
+runs it."""
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -10,6 +12,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "gamecenter"))
 import gc_gpu as G  # noqa: E402
 import gc_launch as L  # noqa: E402
+import gc_local as LO  # noqa: E402
 import gc_protondb as PDB  # noqa: E402
 
 SCREEN = {"width": 2560, "height": 1440, "refresh": 165.0}
@@ -137,6 +140,106 @@ class ProtonDbReport(unittest.TestCase):
         self.assertEqual(self.parse("gamescope -- %command%")["patch"]["gamescopeArgs"], "")
         res = PDB.parse_launch_options("gamescope -W 3440 -H 1440 -- %command%", (), {})
         self.assertEqual(res["patch"]["gamescopeArgs"], "-W 3440 -H 1440")
+
+
+class ExeFinder(unittest.TestCase):
+    GAMES = ["Control.exe", "Control_DX12.exe", "CrashBandicootNSaneTrilogy.exe", "PeaceDeath.exe",
+             "BeachBuggyRacing.exe", "ReachGame.exe", "TheExplorer.exe", "ServiceSim.exe", "SpaceEngineers.exe",
+             "Celeste.exe", "Hades.exe", "witcher3.exe", "DeadSpace.exe", "BlackMesa.exe", "SetupWizardQuest.exe",
+             "The Install.exe", "Updated.exe", "Directive.exe", "start_protected_game.exe", "PureRef.exe",
+             "terminal64.exe", "Cmder.exe", "Reporter.exe", "HelperQuest-Win64-Shipping.exe"]
+    HELPERS = ["setup.exe", "Setup_x64.exe", "setup_hollow_knight_1.5.exe", "GameSetup.exe", "MyGameInstaller.exe",
+               "unins000.exe", "uninstall.exe", "Uninstaller.exe", "vc_redist.x64.exe", "vcredist_x86.exe",
+               "DXSETUP.exe", "dxwebsetup.exe", "directx_Jun2010_redist.exe", "dotNetFx40_Full_setup.exe",
+               "ndp48-x86-x64-allos-enu.exe", "oalinst.exe", "PhysX_9.19_SystemSoftware.exe",
+               "UE4PrereqSetup_x64.exe", "EasyAntiCheat_Setup.exe", "EasyAntiCheat_EOS_Setup.exe",
+               "BEService_x64.exe", "UnityCrashHandler64.exe", "CrashReportClient.exe", "crashpad_handler.exe",
+               "steamerrorreporter.exe", "steamwebhelper.exe", "notification_helper.exe", "QtWebEngineProcess.exe",
+               "GameUpdater.exe", "iexplore.exe", "wmplayer.exe", "wordpad.exe"]
+
+    def found(self, root):
+        return {e["name"] for e in LO.find_exes(root)}
+
+    def touch(self, *parts):
+        path = os.path.join(*parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write("x")
+
+    def test_games_are_offered_and_helpers_are_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in self.GAMES + self.HELPERS:
+                self.touch(d, name)
+            found = self.found(d)
+        self.assertEqual(sorted(set(self.GAMES) - found), [])
+        self.assertEqual(sorted(set(self.HELPERS) & found), [])
+
+    def test_system_folders_below_the_root_are_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.touch(d, "windows", "system32", "Tool.exe")
+            self.touch(d, "users", "steamuser", "Temp", "Unpacked.exe")
+            self.touch(d, "users", "steamuser", "AppData", "Local", "Programs", "Indie", "Indie.exe")
+            self.touch(d, "Game", "_CommonRedist", "Thing.exe")
+            self.assertEqual(self.found(d), {"Indie.exe"})
+
+    def test_a_directory_named_windows_can_hold_the_games(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.touch(d, "Windows", "Hades", "Hades.exe")
+            self.assertEqual(self.found(os.path.join(d, "Windows")), {"Hades.exe"})
+
+
+class UmuProton(unittest.TestCase):
+    VALVE = {"name": "Proton - Experimental", "path": "/s/Experimental", "source": "steam"}
+    GE = {"name": "GE-Proton10-1", "path": "/s/GE-Proton10-1", "source": "custom"}
+
+    def pick(self, builds, game=None, glob=""):
+        with mock.patch.object(L.S, "proton_builds", return_value=builds):
+            return L.umu_proton({"options": {"proton": game}} if game else {}, {"defaultProton": glob})
+
+    def test_a_build_with_game_fixes_wins(self):
+        self.assertEqual(self.pick([self.VALVE, self.GE]), "/s/GE-Proton10-1")
+
+    def test_a_chosen_build_is_kept(self):
+        self.assertEqual(self.pick([self.VALVE, self.GE], game="/s/Experimental"), "/s/Experimental")
+        self.assertEqual(self.pick([self.VALVE, self.GE], glob="Proton - Experimental"), "/s/Experimental")
+
+    def test_without_one_the_installed_build_is_used(self):
+        self.assertEqual(self.pick([self.VALVE]), "/s/Experimental")
+        self.assertEqual(self.pick([]), "")
+
+    def ensure(self, builds, releases):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(L.S, "proton_builds", return_value=builds), \
+                mock.patch.object(L.C, "which", return_value="/usr/bin/umu-run"), mock.patch.object(L.C, "CACHE_DIR", d), \
+                mock.patch.object(L.CO, "releases", side_effect=releases), mock.patch.object(L.CO, "install") as install:
+            return L.ensure_proton({}, {"defaultRunner": "auto"}), install.call_count
+
+    def test_download_only_when_no_build_has_fixes(self):
+        self.assertEqual(self.ensure([self.GE], AssertionError("not needed")), ("", 0))
+        self.assertEqual(self.ensure([self.VALVE], lambda kind: [{"url": "u", "name": "GE-Proton10-1"}]), ("", 1))
+
+    def test_a_failed_download_falls_back_to_an_installed_build(self):
+        note, count = self.ensure([self.VALVE], OSError("rate limit"))
+        self.assertIn("rate limit", note)
+        self.assertEqual(count, 0)
+        with self.assertRaisesRegex(RuntimeError, "Could not download Proton"):
+            self.ensure([], OSError("offline"))
+
+
+class WineMenus(unittest.TestCase):
+    """Wine's menu builder stays off, also next to the DLL overrides of DXVK."""
+
+    def overrides(self, dxvk):
+        game = {"id": "local:x", "source": "windows", "exe": "/g/x.exe", "options": {"runner": "wine"}}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(L, "prefix_for", return_value=d), \
+                mock.patch.object(L, "pick_runner", return_value=("wine", "")), \
+                mock.patch.object(L, "components", return_value=(dxvk, "", "")), \
+                mock.patch.object(L.C, "settings", return_value={}):
+            return L.build(game)[1]["WINEDLLOVERRIDES"]
+
+    def test_plain_and_with_dxvk(self):
+        self.assertEqual(self.overrides(""), "winemenubuilder.exe=d")
+        self.assertIn("=n,b;winemenubuilder.exe=d", self.overrides("/dxvk"))
 
 
 if __name__ == "__main__":

@@ -99,8 +99,12 @@ Item {
             return (v || "") === (item.path || "");
         if (root.kind === "nvapi")
             return v === item.path;
-        // "" means the newest installed one (the first in the list)
-        return v === item.path || (v === "" && root.cur.installed.length > 0 && root.cur.installed[0].path === item.path);
+        // "" means the newest installed one (the first in the list); for Proton, the first
+        // build with game fixes, as the launch picks it
+        let auto = root.cur.installed[0];
+        if (root.kind === "proton")
+            auto = root.cur.installed.find(i => /^(GE|UMU)-Proton/.test(i.name)) ?? auto;
+        return v === item.path || (v === "" && auto?.path === item.path);
     }
 
     Component.onCompleted: {

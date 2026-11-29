@@ -33,7 +33,7 @@ def set_key(key):
     if not key:
         subprocess.run(["secret-tool", "clear", "application", "ii-gamecenter", "service", "steamgriddb"], timeout=10)
         return True
-    r = subprocess.run(["secret-tool", "store", "--label=Game Center: SteamGridDB API key",
+    r = subprocess.run(["secret-tool", "store", "--label=Games: SteamGridDB API key",
                         "application", "ii-gamecenter", "service", "steamgriddb"],
                        input=key, text=True, capture_output=True, timeout=15)
     return r.returncode == 0

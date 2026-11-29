@@ -133,7 +133,7 @@ Item {
                         return [];
                     const out = [];
                     if (root.running)
-                        out.push({ icon: "play_circle", text: Translation.tr("Playing now") });
+                        out.push({ icon: "play_circle", text: root.store.runningText(g.id, Translation.tr("Playing now")) });
                     out.push({ icon: "schedule", text: root.store.playtimeText(g.playtime) });
                     if (g.lastPlayed)
                         out.push({ icon: "history", text: root.store.lastPlayedText(g.lastPlayed) });

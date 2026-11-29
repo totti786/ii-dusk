@@ -75,7 +75,7 @@ Item {
                 }
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: Translation.tr("Playing")
+                    text: root.store.stages[root.game.id] ? Translation.tr("Starting") : Translation.tr("Playing")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     font.variableAxes: ({ "wght": 650 })
                     color: Appearance.colors.colOnTertiary
@@ -216,7 +216,7 @@ Item {
                 if (root.job)
                     return (root.job.percent !== null && root.job.percent !== undefined ? Math.round(root.job.percent) + " % · " : "") + (root.job.text ?? "");
                 if (root.running)
-                    return Translation.tr("Playing now");
+                    return root.store.runningText(root.game.id, Translation.tr("Playing now"));
                 if (!root.game.installed)
                     return root.store.sourceLabel(root.game.source) + " · " + Translation.tr("Not installed");
                 const parts = [root.game.source === "emulator" ? (root.game.system || root.store.sourceLabel("emulator")) : root.store.sourceLabel(root.game.source)];

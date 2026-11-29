@@ -103,7 +103,7 @@ Singleton {
         { id: "diwan", name: "Diwan", icon: "auto_stories", category: "shell", searchable: true, enabled: () => true },
         { id: "quran", name: "Quran", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
         { id: "health", name: "System Health", icon: "monitor_heart", category: "shell", searchable: true, enabled: () => true },
-        { id: "gamecenter", name: "Game Center", icon: "sports_esports", category: "shell", searchable: true, enabled: () => Config.options.gameCenterApp?.enable ?? true },
+        { id: "gamecenter", name: "Games", icon: "sports_esports", category: "shell", searchable: true, enabled: () => Config.options.gameCenterApp?.enable ?? true },
         { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
         // "fileManager" above opens the same app, so this twin is not listed
         { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => false }

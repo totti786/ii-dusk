@@ -124,7 +124,7 @@ GcCard {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             color: Appearance.colors.colOnLayer2
-            text: Translation.tr("ProtonDB publishes every report once a month. Download this month's export (about 70 MB) and the Game Center keeps the reports for the games you own.")
+            text: Translation.tr("ProtonDB publishes every report once a month. Download this month's export (about 70 MB) and Games keeps the reports for the games you own.")
         }
         RowLayout {
             spacing: 12

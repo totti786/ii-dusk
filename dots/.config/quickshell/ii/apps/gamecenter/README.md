@@ -1,4 +1,4 @@
-# Game Center
+# Games
 
 A game library and launcher that runs in its own `qs -p apps/gamecenter.qml` process, so closing it returns its memory to the OS.
 
@@ -6,7 +6,7 @@ It shows Steam games, Windows `.exe` games and installers, Epic, GOG and Amazon 
 
 ## Opening it
 
-- **Launcher, search or the desktop entry:** `ii-game-center` (pass `couch` for couch mode).
+- **Launcher, search or the desktop entry:** `ii-games` (pass `couch` for couch mode).
 - **Shell:**
   - `GlobalStates.openGameCenterApp(page)`.
   - IPC: `qs -c ii ipc call gamecenter open|openPage <page>|couch`.
@@ -39,6 +39,7 @@ The desktop entry uses `Categories=Utility`, not `Game`. Every `qs -p` window ha
 | `gc_local` | Windows/Linux games added by hand, ROM scans with libretro cores, `.desktop` games |
 | `gc_stores` | legendary / gogdl / nile sign-in, sync, install |
 | `gc_launch` / `gc_run` | builds the command line, and the detached launcher that records sessions and logs |
+| `gc_umudb` | which game fixes umu applies, from the umu database (downloaded whole, weekly) |
 | `gc_components` | Proton-GE, Wine builds, DXVK, VKD3D-Proton and DXVK-NVAPI from GitHub; puts the DLLs into prefixes |
 | `gc_tools` | what is installed; pkexec for repo packages, a terminal for AUR packages |
 | `gc_art` | SteamGridDB (key in the keyring) with the Steam CDN as a fallback |
@@ -59,9 +60,23 @@ The desktop entry uses `Categories=Utility`, not `Game`. Every `qs -p` window ha
 
 The runner is chosen in this order:
 
-1. `umu-run` with the chosen Proton build.
+1. `umu-run` with the chosen Proton build. With none chosen: the newest installed GE-Proton or UMU-Proton, since Valve's own Proton has no per-game fixes. If neither is installed, `gc_run` downloads GE-Proton first and falls back to whatever is installed when that fails.
 2. `proton run` directly.
 3. Wine.
+
+A first launch downloads Proton (about 600 MB) and umu's Linux runtime, and makes the prefix. While it does, `run/<id>.json` carries a `stage` that the app shows, and Stop cancels it. The game counts as playing once a Windows process with its file name appears. A run that never got there, or ended within 20 seconds of it, is reported with a link to its log. gamescope hides the game's exit code, so the report doesn't depend on it.
+
+umu's game fixes are matched by the store's game id (Epic, GOG, Amazon), or for a game added by hand by its exact title. The game page shows the match and can turn it off.
+
+Downloads from the Runners page and for first launches resume after a dropped or stalled connection (`gc_components.download`).
+
+### Opening a Windows file
+
+The desktop entry takes `.exe` and `.msi` files: a game already in the library is played, anything else opens "Add a game" filled in. To make it the default for them:
+
+```sh
+xdg-mime default ii-games.desktop application/vnd.microsoft.portable-executable application/x-msdownload application/x-ms-dos-executable application/x-msi application/vnd.ms-msi
+```
 
 With Wine, before launch `gc_run` creates the prefix (`wineboot -u`) if needed and copies in the chosen DXVK/VKD3D/NVAPI DLLs. It only copies them when the choice changed; `.gc-components.json` in the prefix records the last choice. It also sets `WINEDLLOVERRIDES=…=n,b`.
 
@@ -87,10 +102,10 @@ On a computer with two cards, games run on the dedicated one unless Settings or 
 
 ## MangoHud
 
-Settings > MangoHud writes the Game Center's own `~/.local/share/ii-gamecenter/mangohud/MangoHud.conf` (layout, corner, start hidden). Every launch, and the Steam launch line, points MangoHud at it with `MANGOHUD_CONFIGFILE`. If `~/.config/MangoHud/MangoHud.conf` exists, yours is used instead and these settings are off. The hero's MangoHud button turns it on for one game; Shift_R+F12 shows or hides it while you play. There is no live toggle from the shell: `mangohudctl` only reaches gamescope's mangoapp.
+Settings > MangoHud writes Games' own `~/.local/share/ii-gamecenter/mangohud/MangoHud.conf` (layout, corner, start hidden). Every launch, and the Steam launch line, points MangoHud at it with `MANGOHUD_CONFIGFILE`. If `~/.config/MangoHud/MangoHud.conf` exists, yours is used instead and these settings are off. The hero's MangoHud button turns it on for one game; Shift_R+F12 shows or hides it while you play. There is no live toggle from the shell: `mangohudctl` only reaches gamescope's mangoapp.
 
 ## Shell tie-ins (`gc_shell`)
 
 - Store installs, Runner downloads and the ProtonDB build show in the island's progress activity (`org.kde.JobViewServer` at `/ProgressServer`).
-- A game the Game Center ran tells you how long you played when it closes (a minute or more; Settings > Library).
+- A game run from Games tells you how long you played when it closes (a minute or more; Settings > Library).
 - Now playing: `services/GameCenterSession.qml` and the island activity `gameCenter`. gc_run writes `run/<id>.json`, which counts while its pid lives. A Steam launch writes `run/<id>.steam`, which counts while a `steam_app_<appid>` window is open, with two minutes' grace to appear. Native Linux Steam games keep their own window class, so they only show for that grace period. Both paths ping the shell with `qs -c ii ipc call gamecenter runningChanged`; there is no polling.

@@ -22,6 +22,12 @@ GcSheet {
     property string installedGameId: ""
     property var candidates: []
     property string installPrefix: ""
+    /// A file handed to Games, filled in once the sheet is open
+    property string pendingFile: ""
+    /// From the helper: what this computer still needs for Windows games
+    property var setup: ({ missing: [], multilib: true })
+    property bool settingUp: false
+    readonly property var missingPackages: (root.setup.missing ?? []).map(m => m.package)
 
     title: Translation.tr("Add a game")
     subtitle: Translation.tr("Windows games get their own Wine prefix and run with Proton.")
@@ -35,6 +41,56 @@ GcSheet {
         root.installing = false;
         root.installedGameId = "";
         root.candidates = [];
+        root.checkSetup();
+        if (root.pendingFile) {
+            root.fill(root.pendingFile);
+            root.pendingFile = "";
+        }
+    }
+
+    /// Opens the sheet for an .exe or .msi
+    function openFile(path: string): void {
+        if (root.installing) {
+            root.store.toast(Translation.tr("An installer is still running. Open this file when it has finished."), "info", "", null);
+            return;
+        }
+        if (root.opened) {
+            root.installedGameId = "";
+            root.candidates = [];
+            root.fill(path);
+        } else {
+            root.pendingFile = path;
+            root.open();
+        }
+    }
+
+    /// An installer by its name (.msi, setup.exe, Game_Setup_x64.exe), else the game itself
+    function fill(path: string): void {
+        const name = path.substring(path.lastIndexOf("/") + 1);
+        const installer = /\.msi$/i.test(name)
+            || /((setup|installer)([ ._-]?(x86|x64|win32|win64|\d+))?|^(setup|install)([ ._-].*)?)\.exe$/i.test(name);
+        root.kind = installer ? "installer" : "exe";
+        (installer ? installPath : exePath).text = path;
+        titleField.text = root.guessTitle(path);
+    }
+
+    function checkSetup(): void {
+        root.store.backend.request("setup", {}, { done: m => root.setup = m });
+    }
+
+    function installMissing(): void {
+        root.settingUp = true;
+        root.store.backend.request("install_tools", { packages: root.missingPackages }, {
+            done: () => {
+                root.settingUp = false;
+                root.checkSetup();
+            },
+            error: e => {
+                root.settingUp = false;
+                root.store.toast(e, "error", "", null);
+                root.checkSetup();
+            }
+        });
     }
 
     function guessTitle(path: string): string {
@@ -126,6 +182,40 @@ GcSheet {
             { value: "roms", icon: "videogame_asset", label: Translation.tr("ROM directory") }
         ]
         onPicked: v => root.kind = v
+    }
+
+    // ── One-time setup ──
+    Rectangle {
+        Layout.fillWidth: true
+        visible: (root.kind === "exe" || root.kind === "installer") && root.missingPackages.length > 0
+            && !root.installing && root.installedGameId.length === 0
+        implicitHeight: setupColumn.implicitHeight + 28
+        radius: Appearance.rounding.normal
+        color: Appearance.colors.colTertiaryContainer
+        ColumnLayout {
+            id: setupColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: 16
+            spacing: 10
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: Appearance.colors.colOnTertiaryContainer
+                text: Translation.tr("Windows games need these packages first: %1").arg(root.missingPackages.join(", "))
+                    + (root.setup.multilib ? "" : "\n" + Translation.tr("Turn on the multilib repository in /etc/pacman.conf, then open this again."))
+            }
+            GcButton {
+                visible: root.setup.multilib
+                kind: "filled"
+                iconName: "download"
+                label: Translation.tr("Install them")
+                busy: root.settingUp
+                enabled: !root.settingUp
+                onClicked: root.installMissing()
+            }
+        }
     }
 
     // ── Windows .exe ──
