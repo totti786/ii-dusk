@@ -718,7 +718,7 @@ QtObject {
     property string _externalPath: ""
     readonly property var _externalVideo: /\.(mp4|mkv|webm|mov|avi|m4v|3gp|ogv|ts|flv|wmv)$/i
     // What Qt's own plugins and kimageformats read
-    readonly property var _externalImage: /\.(jpe?g|jfif|a?png|webp|gif|bmp|svgz?|tiff?|avif|heic|heif|jxl|jp2|qoi|tga|ico|icns|psd|exr|hdr|xbm|xpm|p[bgpn]m|dng|cr2|cr3|nef|arw|orf|rw2|raf)$/i
+    readonly property var _externalImage: /\.(jpe?g|jfif|a?png|webp|gif|bmp|svgz?|tiff?|avif|heic|heif|jxl|jp2|j2k|j2c|jpc|jpf|jpx|qoi|tga|ico|icns|psd|exr|hdr|xbm|xpm|p[bgpnf]m|phm|dds|pcx|eps[fi]?|ff|iff|ilbm|lbm|ora|pic|pxr|rgb|sct|sun|tim|xcf|avci|hej2|dng|cr2|cr3|nef|arw|orf|rw2|raf)$/i
 
     function _listExternalFolder(): void {
         if (folderProc.running)
@@ -732,9 +732,6 @@ QtObject {
     }
 
     function _externalItem(path): var {
-        const hit = (store.items ?? []).find(it => it.path === path);
-        if (hit)
-            return hit;
         const fname = path.split("/").pop() || path;
         const dot = fname.lastIndexOf(".");
         const stem = dot > 0 ? fname.slice(0, dot) : fname;
@@ -771,7 +768,9 @@ QtObject {
                     .filter(p => p === folderProc.target || store._externalImage.test(p) || store._externalVideo.test(p));
                 if (paths.indexOf(folderProc.target) < 0)
                     paths.push(folderProc.target);
-                store.openLocalViewer(folderProc.target, paths.map(p => store._externalItem(p)), null);
+                // Library entries keep what is known about them; looked up by path, once
+                const known = new Map((store.items ?? []).map(it => [it.path, it]));
+                store.openLocalViewer(folderProc.target, paths.map(p => known.get(p) ?? store._externalItem(p)), null);
             }
         }
         onRunningChanged: {

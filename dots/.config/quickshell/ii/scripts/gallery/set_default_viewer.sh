@@ -59,6 +59,25 @@ IMAGE_MIMES=(
     "image/x-panasonic-rw"
     "image/x-panasonic-rw2"
     "image/x-fuji-raf"
+    "image/avci"
+    "image/hej2k"
+    "image/jpx"
+    "image/x-jp2-codestream"
+    "image/openraster"
+    "image/vnd.ms-dds"
+    "image/vnd.zbrush.pcx"
+    "image/x-eps"
+    "image/x-farbfeld"
+    "image/x-ilbm"
+    "image/x-pfm"
+    "image/x-phm"
+    "image/x-pic"
+    "image/x-pxr"
+    "image/x-rgb"
+    "image/x-sct"
+    "image/x-sun-raster"
+    "image/x-tim"
+    "image/x-xcf"
 )
 
 is_default() {
@@ -108,6 +127,10 @@ cmd_enable() {
     mkdir -p "$APPS_DIR" "$STATE_DIR"
     forget_handler "$RETIRED_ID"
     rm -f "$APPS_DIR/$RETIRED_ID" "$HOME/.local/bin/ii-image-viewer"
+    # The cache still lists it, and the previous defaults are read from there next
+    if command -v update-desktop-database >/dev/null 2>&1; then
+        update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+    fi
 
     # Save previous default handlers once (so 1-click remove restores them cleanly)
     if [ ! -f "$BACKUP_FILE" ]; then
