@@ -145,7 +145,7 @@ ACTION_HELP = (
     ("window fullscreen", "also float, pin, move 3, focus firefox"),
     ("kitten play", "also pet, come, hop, trick, sleep, yawn, hide, laser, stop"),
     ("session focus claude", "bring a coding session's terminal forward: claude, codex or opencode; sending text to one or stopping it needs the user's spoken yes, so use the rules for that"),
-    ("app music", "the shell's own apps: music, files, camera, calendar, mediator, books, notes, anki, youtube, wikipedia, settings, torrents, downloads, health, usage, clock, weather, monitor, mixer; an optional tab, path or query follows"),
+    ("app music", "the shell's own apps: music, files, camera, calendar, mediator, books, notes, anki, youtube, wikipedia, settings, torrents, downloads, health, usage, clock, weather, monitor, mixer, games; an optional tab, path or query follows"),
     ("files ~/Downloads", "the file manager at a folder"),
     ("music play lofi beats", "also search, open, next, previous, toggle"),
     ("reading continue", "the last book where it was left; or reading a title"),
@@ -316,6 +316,7 @@ def extended(t):
         ("health", r"health(?: app)?"), ("usage", r"usage|screen ?time"),
         ("clock", r"clock"), ("weather", r"weather(?: app)?"),
         ("monitor", r"system monitor"), ("soundscapes", r"sound ?scapes"),
+        ("games", r"games(?: library)?|game ?center"),
     )
     for app_id, words in APP_NOUNS:
         found = re.fullmatch(r"(?:open|show|launch|bring up|pull up|start|toggle) (?:me )?(?:the |my )?(?:" + words + r")(?: app| window)?", t)

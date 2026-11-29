@@ -439,3 +439,16 @@ shell's table in `AiCompanionActions.qml`, so a verb cannot be added in one plac
 works after an instant command that no model saw. Natural phrasings ("it's too loud", "the third workspace",
 "wake me up at seven thirty", "don't let anything disturb me") are matched whole-sentence only; `NaturalPhrasing` in
 the rules tests keeps a list of casual sentences that must stay unmatched.
+
+## Games
+
+"Open games" is an instant command. A game that will not start, runs badly or needs a setting changed goes to the full
+assistant, which uses `game_inspect`, `game_change`, `game_run`, `game_winetricks` and `game_share`. All five run
+`scripts/gamecenter/gc_profile.py`, which checks and records every change (rules, permissions and the file format:
+`apps/gamecenter/PROFILES.md`). With an API chat model they are in `AiToolRegistry.qml` and
+`integrations/AiGamesIntegration.qml`; the CLI agents get them from `shell_tools_mcp.py`, gated in `opencode_bridge.py`.
+Both show `blocks/AiGameApprovalCard.qml`, and the orb reads the same preview. Installing winetricks verbs and importing
+a file can only be allowed by a tap.
+
+With an API model each tool round is a run of its own. The orb follows them (`toolRun` in
+`AiCompanionVoiceService.qml`) until a reply arrives without tool calls.

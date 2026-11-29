@@ -1360,7 +1360,10 @@ Item {
                     case "systemControlPreview":
                         return systemControlPreviewCard;
                     case "opencodeShellApproval":
-                        return opencodeShellApprovalCard;
+                        return String(cardHost.card?.data?.tool ?? "").startsWith("game_")
+                            ? gameApprovalCard : opencodeShellApprovalCard;
+                    case "gameApproval":
+                        return gameApprovalCard;
                     case "opencodeToolActivity":
                         return opencodeToolActivityCard;
                     case "windowMovePreview":
@@ -1606,6 +1609,15 @@ Item {
                     id: opencodeShellApprovalCard
 
                     AiShellApprovalCard {
+                        messageData: root.messageData
+                        card: cardHost.card
+                    }
+                }
+
+                Component {
+                    id: gameApprovalCard
+
+                    AiGameApprovalCard {
                         messageData: root.messageData
                         card: cardHost.card
                     }

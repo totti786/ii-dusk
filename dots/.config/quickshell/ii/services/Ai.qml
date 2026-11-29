@@ -1768,6 +1768,8 @@ Singleton {
     readonly property AiModesIntegration modesIntegration: AiModesIntegration {}
     /** System Health: read-only findings, logs and stack traces, and proposed fixes. */
     readonly property AiHealthIntegration healthIntegration: AiHealthIntegration {}
+    /** Troubleshooting games: reads, and reviewed changes that are recorded and undoable. */
+    readonly property AiGamesIntegration gamesIntegration: AiGamesIntegration {}
     /** Local retrieval over folders the user indexed for search. */
     readonly property AiRagIntegration ragIntegration: AiRagIntegration {}
     /** Typed previews and reversible writes to existing local system services. */
@@ -1793,6 +1795,21 @@ Singleton {
                 return;
             if (root.broker.isPending(String(key)))
                 root.broker.settle(String(key), outcome);
+        }
+    }
+
+    Connections {
+        target: root.gamesIntegration
+        function onResultReady(key, outcome) {
+            if (!root.broker.isPending(String(key)))
+                return;
+            const message = root.messageForToolKey(String(key));
+            if (message && root.toolCardFor(message, String(key))?.kind === "gameApproval")
+                root.updateToolCard(message, String(key), {
+                    state: outcome.status === "success" ? "done" : "failed",
+                    summary: String(outcome.summary ?? "")
+                });
+            root.broker.settle(String(key), outcome);
         }
     }
 
@@ -1962,6 +1979,11 @@ Singleton {
             "modes_start": call => root.toolModesStart(call),
             "modes_stop": call => root.toolModesStop(call),
             "modes_delete": call => root.toolModesDelete(call),
+            "game_inspect": call => root.gamesIntegration.run(call.key, "game_inspect", call.args),
+            "game_change": call => root.toolGameApproval(call),
+            "game_run": call => root.toolGameApproval(call),
+            "game_winetricks": call => root.toolGameApproval(call),
+            "game_share": call => root.toolGameApproval(call),
             "health_overview": call => root.healthIntegration.overview(),
             "health_finding": call => root.healthIntegration.finding(call.args),
             "health_unit_log": call => root.healthIntegration.unitLog(call.key, call.args),
@@ -2132,7 +2154,7 @@ Singleton {
     // Approval bodies are actionable only while pending. Keeping their final
     // state in the model lets the transcript turn the card into one outcome
     // row instead of removing it from under the reader.
-    readonly property var approvalCardKinds: ["settingsDiff", "reminderPreview", "memoryFact", "fileAttachPreview", "notesPreview", "systemControlPreview", "opencodeShellApproval","windowMovePreview", "wallpaperPreview", "mediaControlPreview", "songIdentifyPreview", "taskPreview", "taskMutationPreview", "calendarMutationPreview", "modesDeletePreview"]
+    readonly property var approvalCardKinds: ["settingsDiff", "reminderPreview", "memoryFact", "fileAttachPreview", "notesPreview", "systemControlPreview", "opencodeShellApproval", "gameApproval","windowMovePreview", "wallpaperPreview", "mediaControlPreview", "songIdentifyPreview", "taskPreview", "taskMutationPreview", "calendarMutationPreview", "modesDeletePreview"]
     readonly property var resolvedApprovalStates: ["done", "denied", "failed", "needsInspection"]
 
     function visibleToolCards(message): var {
@@ -4898,6 +4920,10 @@ Singleton {
             "dnd_set": pending => root.applySystemControl(pending.message, pending.args),
             "nightlight_set": pending => root.applySystemControl(pending.message, pending.args),
             "theme_set_mode": pending => root.applySystemControl(pending.message, pending.args),
+            "game_change": pending => root.startGameTool(pending),
+            "game_run": pending => root.startGameTool(pending),
+            "game_winetricks": pending => root.startGameTool(pending),
+            "game_share": pending => root.startGameTool(pending),
             "window_move_to_workspace": pending => root.applyWindowMove(pending.message, pending.args),
             "wallpaper_set": pending => root.applyWallpaperSet(pending.message, pending.args),
             "media_control": pending => root.applyMediaControl(pending.message, pending.args),
@@ -6617,6 +6643,51 @@ Singleton {
             seasonEpisodes: found.info?.seasons ?? [],
             episodeList: episodeList
         });
+    }
+
+    function toolGameApproval(call: var): var {
+        const message = call.message;
+        message.toolCallSerial = call.serial;
+        root.gamesIntegration.forget(call.key);
+        root.addToolCard(message, {
+            callId: call.key,
+            tool: call.tool,
+            kind: "gameApproval",
+            state: "pending",
+            summary: Translation.tr("A game tool needs approval"),
+            data: { tool: call.tool, input: call.args }
+        });
+        root.gamesIntegration.ensurePreview(call.key, call.tool, call.args);
+        message.functionPending = true;
+        return { status: "approval" };
+    }
+
+    function answerGameTool(message: AiMessageData, callId: string, allow: bool): void {
+        const card = root.toolCardFor(message, callId);
+        if (!message?.functionPending || !card || card.kind !== "gameApproval" || card.state !== "pending"
+                || root.pendingToolExecution?.message === message)
+            return;
+        if (allow) {
+            root.beginToolExecution(message, String(card.data?.tool ?? ""), { args: card.data?.input ?? ({}) });
+            return;
+        }
+        message.functionPending = false;
+        root.updateToolCard(message, callId, { state: "denied", summary: Translation.tr("Not allowed") });
+        // A call the command had already refused says why, so the model can correct it
+        const refused = String(root.gamesIntegration.previews[callId]?.error ?? "");
+        root.broker.settle(callId, {
+            status: "denied",
+            summary: Translation.tr("Not allowed"),
+            data: refused.length > 0 ? refused : Translation.tr("The user did not allow it. Nothing was changed.")
+        });
+    }
+
+    function startGameTool(pending: var): void {
+        const key = root.toolKeyFor(pending.message);
+        root.updateToolCard(pending.message, key, { state: "done", summary: Translation.tr("Allowed") });
+        const outcome = root.gamesIntegration.run(key, pending.toolId, pending.args);
+        if (outcome.status !== "pending")
+            root.broker.settle(key, outcome);
     }
 
     function toolWindowMove(call: var): var {

@@ -236,7 +236,76 @@ TOOLS = [
     },
 ]
 TOOLS.extend(companion.TOOLS)
+
+
+# ── Games ────────────────────────────────────────────────────────────────────
+# Troubleshooting a game: the same `ii-games profile` command the shell chat runs, which
+# checks every change, records why it was made and can undo it.
+
+GAME_TOOLS = [
+    {"name": "game_inspect",
+     "description": ("Read the user's games and how each one starts. action: list (find a game id; optional query), "
+                     "show (a game's settings, launch command, installed Proton/Wine builds, graphics cards, "
+                     "last result, history), log (the end of its last run; tools=true for winetricks), history, "
+                     "diff (what differs from before your changes), preview (what a shared profile file would "
+                     "change; needs file). Nothing is changed. Troubleshoot: show, log, change one thing with "
+                     "game_change, game_run try, then keep or revert."),
+     "inputSchema": _schema({"action": {"type": "string", "enum": ["list", "show", "log", "history", "diff", "preview"]},
+                             "game": {"type": "string", "description": "A game id or title"},
+                             "query": {"type": "string"}, "file": {"type": "string"},
+                             "lines": {"type": "integer"}, "tools": {"type": "boolean"}}, ["action"])},
+    {"name": "game_change",
+     "description": ("Change or undo one game's compatibility settings. action apply: changes is a list of "
+                     "{key, value}, e.g. key runner value umu, key proton value GE-Proton, key env.DXVK_HUD value "
+                     "fps; value \"default\" removes one. Keys and allowed values are in game_inspect show. why is "
+                     "required: what was wrong and what this should fix. thenTry also starts the game, like "
+                     "game_run try. action revert: undoes the last change, or entry, or all=true. Custom launch "
+                     "commands and variables that load files are refused."),
+     "inputSchema": _schema({"action": {"type": "string", "enum": ["apply", "revert"]}, "game": {"type": "string"},
+                             "changes": {"type": "array", "items": _schema(
+                                 {"key": {"type": "string"}, "value": {"type": "string"}}, ["key", "value"])},
+                             "why": {"type": "string"}, "thenTry": {"type": "boolean"},
+                             "note": {"type": "string", "description": "What was broken and what fixed it, saved for sharing"},
+                             "entry": {"type": "integer"}, "all": {"type": "boolean"}}, ["action", "game"])},
+    {"name": "game_run",
+     "description": ("action try: start a game and report whether it failed or stayed open, with the end of its "
+                     "log. Staying open does not show it works: ask the user what they see. stopAfter closes it "
+                     "again. action stop: close a running game."),
+     "inputSchema": _schema({"action": {"type": "string", "enum": ["try", "stop"]}, "game": {"type": "string"},
+                             "seconds": {"type": "integer", "description": "How long it must stay open, default 30"},
+                             "stopAfter": {"type": "boolean"}}, ["action", "game"])},
+    {"name": "game_winetricks",
+     "description": ("Install winetricks verbs (e.g. vcrun2022) into a Windows game's Wine prefix. This cannot "
+                     "be undone, so use it only when the log or a known fix calls for it. A long install carries "
+                     "on by itself; game_inspect show reports winetricksJob."),
+     "inputSchema": _schema({"game": {"type": "string"}, "verbs": {"type": "array", "items": {"type": "string"}},
+                             "why": {"type": "string"}}, ["game", "verbs", "why"])},
+    {"name": "game_share",
+     "description": ("action export: write a game's settings to a profile file in Documents/game-profiles to "
+                     "share. action import: apply a profile file (preview it first with game_inspect); "
+                     "withWinetricks also installs its verbs, which cannot be undone."),
+     "inputSchema": _schema({"action": {"type": "string", "enum": ["export", "import"]},
+                             "game": {"type": "string"}, "file": {"type": "string"}, "note": {"type": "string"},
+                             "withWinetricks": {"type": "boolean"}}, ["action"])},
+]
+TOOLS.extend(GAME_TOOLS)
 TOOL_NAMES = {tool["name"] for tool in TOOLS}
+GAME_PROFILE = str(Path(__file__).resolve().parents[1] / "gamecenter" / "gc_profile.py")
+GAME_OUTPUT_CHARS = 14000
+# The longest call applies a change and waits for the game to start
+GAME_SECONDS = 320
+
+
+def tool_game(name: str, arguments: dict) -> dict:
+    try:
+        done = subprocess.run([sys.executable, GAME_PROFILE, "tool", name, json.dumps(arguments)],
+                              capture_output=True, text=True, errors="replace", timeout=GAME_SECONDS,
+                              stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return fail(f"The games command did not finish: {type(error).__name__}")
+    output = done.stdout.strip() or done.stderr.strip() or "No answer."
+    # Titles, logs and shared notes are other people's text
+    return {"text": untrusted(clip(output, GAME_OUTPUT_CHARS), "games"), "isError": done.returncode != 0}
 
 
 # ── Output hygiene ───────────────────────────────────────────────────────────
@@ -936,6 +1005,8 @@ def call_tool(name: str, arguments: dict) -> dict:
             return fail(str(error))
     if name in {tool["name"] for tool in companion.TOOLS}:
         return companion.call_tool(name, arguments)
+    if name.startswith("game_"):
+        return tool_game(name, arguments)
     if name == "desktop_context":
         return shell_ipc("desktopContext")
     if name == "wallpaper_search":

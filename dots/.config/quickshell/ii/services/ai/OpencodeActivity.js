@@ -13,7 +13,9 @@ var ICONS = {
     windows_list: "window", keybinds_search: "keyboard", settings_search: "manage_search", settings_get: "settings",
     settings_set: "tune", read_file: "description", list_directory: "folder_open", read_logs: "receipt_long",
     list_changes: "history", write_file: "edit_document", undo_change: "undo", brightness_set: "brightness_6",
-    run_shell_command: "terminal", run_privileged_command: "admin_panel_settings"
+    run_shell_command: "terminal", run_privileged_command: "admin_panel_settings",
+    game_inspect: "sports_esports", game_change: "tune", game_run: "play_arrow", game_winetricks: "deployed_code",
+    game_share: "ios_share"
 };
 
 function clip(text, limit) {
@@ -61,6 +63,13 @@ function running(tool, input) {
     case "settings_search": return "Searching settings: " + clip(input.query, 60);
     case "settings_get": return "Reading settings: " + clip((input.keys || []).join(", "), 80);
     case "settings_set": return "Changing settings";
+    case "game_inspect": return input.action === "list" ? "Listing games"
+        : (input.action === "log" ? "Reading the log of " : input.action === "preview" ? "Reading a game profile " : "Looking at ")
+            + clip(input.action === "preview" ? input.file : input.game, 60);
+    case "game_change": return (input.action === "revert" ? "Undoing a change to " : "Changing settings of ") + clip(input.game, 60);
+    case "game_run": return (input.action === "stop" ? "Closing " : "Trying ") + clip(input.game, 60);
+    case "game_winetricks": return "Installing " + clip((input.verbs || []).join(", "), 60) + " into " + clip(input.game, 40);
+    case "game_share": return input.action === "import" ? "Importing " + clip(input.file, 70) : "Exporting the profile of " + clip(input.game, 60);
     case "read_file": return "Reading " + clip(input.path, 80);
     case "list_directory": return "Listing " + clip(input.path, 80);
     case "read_logs": return "Reading the " + clip(input.source, 20) + " log";

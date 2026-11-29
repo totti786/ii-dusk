@@ -81,9 +81,14 @@ Singleton {
         for (let i = ids.length - 1; i >= 0; i--) {
             const message = Ai.messageByID[ids[i]];
             for (const card of Array.from(message?.toolCards ?? [])) {
-                if (card.kind === "opencodeShellApproval" && card.state === "pending")
-                    return {message: message, callId: String(card.callId), tool: String(card.data?.tool ?? ""),
-                            input: card.data?.input ?? ({})};
+                if ((card.kind === "opencodeShellApproval" || card.kind === "gameApproval") && card.state === "pending") {
+                    const found = {message: message, callId: String(card.callId), kind: String(card.kind),
+                            tool: String(card.data?.tool ?? ""), input: card.data?.input ?? ({})};
+                    // What the card would change, for the words the orb shows
+                    if (found.tool.startsWith("game_"))
+                        Ai.gamesIntegration.ensurePreview(found.callId, found.tool, found.input);
+                    return found;
+                }
             }
         }
         return null;
@@ -95,6 +100,16 @@ Singleton {
     /** What to show and say for an approval: a title, the detail to check, and a spoken phrase. */
     function describe(approval): var {
         const input = approval?.input ?? ({});
+        const tool = String(approval?.tool ?? "");
+        if (tool.startsWith("game_")) {
+            const about = Ai.gamesIntegration.describe(tool, input, Ai.gamesIntegration.previews[approval.callId] ?? null);
+            const spoken = tool === "game_run" ? (input.action === "stop" ? Translation.tr("close a game") : Translation.tr("start a game"))
+                : tool === "game_winetricks" ? Translation.tr("install components into a game")
+                : tool === "game_share" ? (input.action === "import" ? Translation.tr("import settings into a game") : Translation.tr("export a game's settings"))
+                : input.action === "revert" ? Translation.tr("undo a game change") : Translation.tr("change a game's settings");
+            return {title: about.title, detail: root.short(about.lines.join(" · "), 400), spoken: spoken,
+                    mono: false, strict: about.strict};
+        }
         switch (approval?.tool) {
         case "run_shell_command":
             return {title: Translation.tr("Run a command"), detail: root.short(input.command, 200),
@@ -133,7 +148,10 @@ Singleton {
         const pending = root.approval;
         if (!pending) return false;
         root.approval = null;
-        Ai.answerShellApproval(pending.message, pending.callId, allow ? "once" : "reject");
+        if (pending.kind === "gameApproval")
+            Ai.answerGameTool(pending.message, pending.callId, allow);
+        else
+            Ai.answerShellApproval(pending.message, pending.callId, allow ? "once" : "reject");
         root.voice.approvalAnswered(allow);
         return true;
     }

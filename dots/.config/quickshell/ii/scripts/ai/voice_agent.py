@@ -93,6 +93,7 @@ def system_prompt(language, screen=False):
         "For instant desktop actions, begin the reply with action markers using only these verbs:\n"
         + ACTIONS
         + "\nFor work requiring the full desktop assistant, reply with " + MARKER + " alone. "
+        + "A game that will not start or runs badly, and any change to a game's settings, is such work. "
         + (SCREEN_ALLOWED if screen else SCREEN_DENIED)
     )
 

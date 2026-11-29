@@ -20,6 +20,10 @@ It shows Steam games, Windows `.exe` games and installers, Epic, GOG and Amazon 
 
 The desktop entry uses `Categories=Utility`, not `Game`. Every `qs -p` window has class `org.quickshell`, so with `Game` the GameDetector would think a game is running whenever this window is open.
 
+## Profiles and troubleshooting
+
+`ii-games profile …` reads, changes, tries, undoes and shares a game's compatibility settings, with or without Games open. The orb and the chat assistant use it. See [PROFILES.md](PROFILES.md).
+
 ## Couch mode
 
 `GcCouchMode`: four shelves (Recent, Installed, Favourites, All) as a row of titled covers. Stopping a running game takes two presses. Controllers are read from the device, so couch mode ignores them while another window, such as the game, has focus. Sizes scale with the screen, from 0.8 to the full size at 1920 × 1080 and up.
@@ -44,6 +48,7 @@ The desktop entry uses `Categories=Utility`, not `Game`. Every `qs -p` window ha
 | `gc_tools` | what is installed; pkexec for repo packages, a terminal for AUR packages |
 | `gc_art` | SteamGridDB (key in the keyring) with the Steam CDN as a fallback |
 | `gc_pad` | evdev gamepad reader for couch mode |
+| `gc_profile` | game profiles: its own command, not part of the helper |
 
 ## Data
 

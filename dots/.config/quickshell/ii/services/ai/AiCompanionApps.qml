@@ -96,7 +96,9 @@ Singleton {
         { id: "quickshare", names: ["quickshare", "share files"], target: "quickshare", openFn: "open",
           argKind: "none", note: "QuickShare" },
         { id: "easyeffects", names: ["easyeffects", "audio effects"], target: "easyeffects", openFn: "open",
-          argFn: "openTab", argKind: "tab", note: "EasyEffects" }
+          argFn: "openTab", argKind: "tab", note: "EasyEffects" },
+        { id: "games", names: ["games", "game center"], target: "gamecenter", openFn: "open",
+          argKind: "none", note: "Games" }
     ]
 
     readonly property var ids: root.catalogue.map(item => item.id)
