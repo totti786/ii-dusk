@@ -62,3 +62,19 @@ The runner is chosen in this order:
 With Wine, before launch `gc_run` creates the prefix (`wineboot -u`) if needed and copies in the chosen DXVK/VKD3D/NVAPI DLLs. It only copies them when the choice changed; `.gc-components.json` in the prefix records the last choice. It also sets `WINEDLLOVERRIDES=…=n,b`.
 
 Each game can choose its own runner, Proton or Wine build, graphics layers and Proton flags. Options left on Default follow the defaults in Settings and on the Runners page.
+
+## Linux compatibility
+
+- `gc_compat`: ProtonDB summaries (Steam games, cached a week), AreWeAntiCheatYet's `games.json` (cached a day), and Steam's own native-Linux and Steam Deck flags from `appinfo.vdf`. Only Steam app ids are sent.
+- `gc_protondb`: community reports from ProtonDB's monthly ODbL export, downloaded only when you ask ("Get reports" on a game page). It is parsed in its own process and indexed for your games in `~/.cache/ii-gamecenter/protondb-reports.json`. A report's launch options become game settings only when they are plain variables, known wrappers (gamemoderun, mangohud, gamescope) and game arguments; anything else is shown and never run.
+- Steam launch options can be saved straight into `userdata/<id>/config/localconfig.vdf`. This only happens while Steam is closed (or after it quits on request): only that value is changed, the file is re-parsed to check nothing else moved, and a backup is kept as `localconfig.vdf.ii-gamecenter.bak`.
+
+## MangoHud
+
+Settings > MangoHud writes the Game Center's own `~/.local/share/ii-gamecenter/mangohud/MangoHud.conf` (layout, corner, start hidden). Every launch, and the Steam launch line, points MangoHud at it with `MANGOHUD_CONFIGFILE`. If `~/.config/MangoHud/MangoHud.conf` exists, yours is used instead and these settings are off. The hero's MangoHud button turns it on for one game; Shift_R+F12 shows or hides it while you play. There is no live toggle from the shell: `mangohudctl` only reaches gamescope's mangoapp.
+
+## Shell tie-ins (`gc_shell`)
+
+- Store installs, Runner downloads and the ProtonDB build show in the island's progress activity (`org.kde.JobViewServer` at `/ProgressServer`).
+- A game the Game Center ran tells you how long you played when it closes (a minute or more; Settings > Library).
+- Now playing: `services/GameCenterSession.qml` and the island activity `gameCenter`. gc_run writes `run/<id>.json`, which counts while its pid lives. A Steam launch writes `run/<id>.steam`, which counts while a `steam_app_<appid>` window is open, with two minutes' grace to appear. Native Linux Steam games keep their own window class, so they only show for that grace period. Both paths ping the shell with `qs -c ii ipc call gamecenter runningChanged`; there is no polling.
