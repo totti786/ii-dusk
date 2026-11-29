@@ -6538,6 +6538,9 @@ Singleton {
                     // sound, the sleep timer's time left, and a card to mix from. Only watches the
                     // mixer's daemon; it never starts it.
                     property bool disableSoundscapes: false
+                    // A game the Game Center started, as a bubble while it runs: the session's
+                    // time, and a card with the cover, the Game Center and stop.
+                    property bool disableGameCenter: false
                     // Quick Share as a bubble: visible to nearby phones, a request, a transfer, or
                     // files waiting for a device.
                     property bool disableQuickShare: false

@@ -255,6 +255,19 @@ ColumnLayout {
             }
 
             ConfigSwitch {
+                buttonIcon: "sports_esports"
+                text: Translation.tr("Now playing")
+                visible: Config.options.bar.floatingNotch.enable || Config.options.bar.floatingNotch.centerInBar
+                checked: !(Config.options.bar.floatingNotch.disableGameCenter ?? false)
+                onCheckedChanged: {
+                    Config.options.bar.floatingNotch.disableGameCenter = !checked;
+                    if (Config.options.dynamicIsland?.widgets?.gameCenter)
+                        Config.options.dynamicIsland.widgets.gameCenter.enable = checked;
+                }
+                StyledToolTip { text: Translation.tr("A game the Game Center started, as a bubble beside the island while it runs: how long you have played, and a card with the cover, the Game Center and stop") }
+            }
+
+            ConfigSwitch {
                 buttonIcon: "waves"
                 text: Translation.tr("Soundscapes")
                 visible: (Config.options.bar.floatingNotch.enable || Config.options.bar.floatingNotch.centerInBar) && (Config.options.soundscapes?.enable ?? true)

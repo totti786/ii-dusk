@@ -81,7 +81,8 @@ def main():
         return 1
 
     C.write_json_atomic(run_path, {"id": gid, "title": game.get("title", ""), "pid": os.getpid(),
-                                   "child": proc.pid, "sid": proc.pid, "start": int(start)})
+                                   "child": proc.pid, "sid": proc.pid, "start": int(start),
+                                   "cover": (game.get("art") or {}).get("cover", "")})
     SH.ping_running()
 
     def stop(_sig, _frm):

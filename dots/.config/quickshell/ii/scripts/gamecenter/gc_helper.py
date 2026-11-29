@@ -302,7 +302,8 @@ def _steam_marker(g):
         except OSError:
             pass
     C.write_json_atomic(os.path.join(C.RUN_DIR, C.safe_name(g["id"]) + ".steam"),
-                        {"id": g["id"], "title": g.get("title", ""), "steamAppId": int(g["appid"]), "start": int(now)})
+                        {"id": g["id"], "title": g.get("title", ""), "steamAppId": int(g["appid"]), "start": int(now),
+                         "cover": (g.get("art") or {}).get("cover", "")})
     SH.ping_running()
 
 

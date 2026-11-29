@@ -72,7 +72,7 @@ Item {
     // ── Balance ──────────────────────────────────────────────────────────────
     /** Who is seated first when several arrive together. */
     readonly property var sideOrder: ["media", "phoneCall", "privacy", "discordVoice", "phoneMirror", "phoneLink", "sports", "phoneLive", "ai", "recording", "timer", "mode", "update", "earbuds", "weather",
-        "batteryGlance", "date", "reminderSoon", "easyEffects", "soundscapes", "quickShare", "monitorAlert"]  // media brings "mediaViz"
+        "batteryGlance", "date", "reminderSoon", "easyEffects", "gameCenter", "soundscapes", "quickShare", "monitorAlert"]  // media brings "mediaViz"
     /** Each end's widgets, from the island's edge inwards. */
     property var leftIds: []
     property var rightIds: []
@@ -126,6 +126,7 @@ Item {
         case "mode": return face.glanceSize;
         case "update": return face.glanceSize;
         case "easyEffects": return face.glanceSize;
+        case "gameCenter": return gameCenterGlance.preferredWidth;
         case "soundscapes": return soundscapesGlance.preferredWidth;
         case "quickShare": return face.glanceSize;
         case "monitorAlert": return face.glanceSize;
@@ -160,7 +161,7 @@ Item {
         for (let i = 0; i < ids.length; i++) {
             if (face.isPresent(ids[i]))
                 return (ids[i] === "media" || ids[i] === "mediaViz" || ids[i] === "ai" || ids[i] === "mode" || ids[i] === "update"
-                    || ids[i] === "phoneMirror" || ids[i] === "easyEffects" || ids[i] === "soundscapes" || ids[i] === "quickShare" || ids[i] === "monitorAlert")
+                    || ids[i] === "phoneMirror" || ids[i] === "easyEffects" || ids[i] === "gameCenter" || ids[i] === "soundscapes" || ids[i] === "quickShare" || ids[i] === "monitorAlert")
                     ? face.endPadding : face.textEndPadding;
         }
         // Nothing at this end: the clock is outermost here, and it is text.
@@ -198,6 +199,7 @@ Item {
         case "mode": return modeSlot;
         case "update": return updateSlot;
         case "easyEffects": return easyEffectsSlot;
+        case "gameCenter": return gameCenterSlot;
         case "soundscapes": return soundscapesSlot;
         case "quickShare": return quickShareSlot;
         case "monitorAlert": return monitorAlertSlot;
@@ -528,6 +530,30 @@ Item {
                 EasyEffects.cyclePreset(wheelDelta > 0 ? -1 : 1);
                 wheelDelta = 0;
             }
+        }
+    }
+
+    // Now playing: the controller glyph and the session's time. A click opens the game in
+    // the Game Center.
+    SideSlot {
+        id: gameCenterSlot
+        sideId: "gameCenter"
+        contentWidth: gameCenterGlance.preferredWidth
+
+        AuxiliaryBubbleContent {
+            id: gameCenterGlance
+            anchors.verticalCenter: parent.verticalCenter
+            width: gameCenterGlance.preferredWidth
+            activityId: face.isPresent("gameCenter") ? "gameCenter" : ""
+            diameter: face.glanceSize
+            glanceOnly: true
+            interactive: false
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: GameCenterSession.openInGameCenter()
         }
     }
 

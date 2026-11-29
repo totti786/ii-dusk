@@ -929,6 +929,25 @@ Singleton {
             }
         },
         {
+            // A game the Game Center started, for as long as it runs: a controller glyph
+            // with the session's time beside it, and a card with the cover, the name, the
+            // Game Center and (for games it runs itself) stop. A bubble, or a glance beside
+            // the clock while bubbles are off. See GameCenterSession and GameCenterExpanded.
+            id: "gameCenter",
+            tier: "live",
+            icon: "sports_esports",
+            label: "Now playing",
+            preferredSide: "right",
+            canDetach: true,
+            settleMs: 0,
+            compact: { width: -1, height: -1 },
+            orb: { size: -1 },
+            expanded: { width: 320, height: 92 },
+            content: {
+                expanded: "activities/gameCenter/GameCenterExpanded.qml"
+            }
+        },
+        {
             // An ambient mix that is playing (or paused): a bubble beside the island, or a
             // glance beside the clock while bubbles are off. The glance shows the lead
             // sound and breathes while it plays; the card is the mixer in small.

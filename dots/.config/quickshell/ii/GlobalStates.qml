@@ -2911,6 +2911,11 @@ Singleton {
             root.openGameCenterApp("couch");
         }
 
+        /// The Game Center's launcher calls this when a game starts or stops (Now playing)
+        function runningChanged(): void {
+            GameCenterSession.rescan();
+        }
+
         function quit(): void {
             Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/gamecenter.qml"), "ipc", "call", "gamecenter", "quit"]);
         }

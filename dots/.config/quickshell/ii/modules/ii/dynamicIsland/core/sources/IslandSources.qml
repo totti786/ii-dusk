@@ -86,6 +86,7 @@ Item {
     OptionalSourceLoader { id: updateLoader; policyId: "update"; fileName: "UpdateSource.qml"; deferred: true }
     OptionalSourceLoader { id: systemTrayLoader; policyId: "systemTray"; fileName: "SystemTraySource.qml" }
     OptionalSourceLoader { id: easyEffectsLoader; policyId: "easyEffects"; fileName: "EasyEffectsSource.qml"; deferred: true }
+    OptionalSourceLoader { id: gameCenterLoader; policyId: "gameCenter"; fileName: "GameCenterSource.qml"; deferred: true }
     OptionalSourceLoader { id: soundscapesLoader; policyId: "soundscapes"; fileName: "SoundscapesSource.qml"; deferred: true }
     OptionalSourceLoader { id: quickShareLoader; policyId: "quickShare"; fileName: "QuickShareSource.qml"; deferred: true }
     OptionalSourceLoader { id: healthLoader; policyId: "health"; fileName: "HealthSource.qml"; deferred: true }
@@ -132,6 +133,7 @@ Item {
     readonly property var update: updateLoader.item
     readonly property var systemTray: systemTrayLoader.item
     readonly property var easyEffects: easyEffectsLoader.item
+    readonly property var gameCenter: gameCenterLoader.item
     readonly property var soundscapes: soundscapesLoader.item
     readonly property var quickShare: quickShareLoader.item
     readonly property var health: healthLoader.item
@@ -147,7 +149,7 @@ Item {
         earbuds, btPhone, weather, batteryGlance, dateGlance, reminderSoon, prayer, privacy, discordVoice, phoneMirror, phoneLink, sports, phoneLive,
         // Announcements.
         health, phoneMirrorError, phoneKeyboard, workspaces, clipboard, battery, wifi, bluetooth, keyboard, mode, update, vpn, systemTray,
-        easyEffects, soundscapes, quickShare, monitorAlert
+        easyEffects, gameCenter, soundscapes, quickShare, monitorAlert
     ].filter(s => s !== null)
 
     function sourceFor(activityId) {

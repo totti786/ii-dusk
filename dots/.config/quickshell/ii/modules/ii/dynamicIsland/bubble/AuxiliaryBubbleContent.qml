@@ -44,6 +44,7 @@ import qs.modules.ii.soundscapes.components
  *   phoneLink   the phone's camera and/or microphone glyph while they stream here
  *   systemTray  the tray's own chevron, the count of programs in a badge
  *   easyEffects the loaded preset's glyph, dimmed while bypassed; a scroll switches preset
+ *   gameCenter  a controller on a disc, and the session's time beside it in a pill
  *   soundscapes the lead sound of the ambient mix in its group's tone, rippling while it plays,
  *               a pause badge when it does not; a sleep timer widens it into a pill with the
  *               time left. A scroll sets the volume
@@ -174,6 +175,7 @@ Item {
             case "shelf": return shelfGlance;
             case "systemTray": return systemTrayGlance;
             case "easyEffects": return easyEffectsGlance;
+            case "gameCenter": return gameCenterGlance;
             case "soundscapes": return soundscapesGlance;
             case "quickShare": return quickShareGlance;
             case "progress": return progressGlance;
@@ -1199,6 +1201,54 @@ Item {
                         return;
                     EasyEffects.cyclePreset(effects.wheelDelta > 0 ? -1 : 1);
                     effects.wheelDelta = 0;
+                }
+            }
+        }
+    }
+
+    // ── Now playing (Game Center) ────────────────────────────────────────────
+    // A controller on a filled disc, and how long the game has run beside it.
+    Component {
+        id: gameCenterGlance
+
+        Item {
+            id: playing
+            readonly property real discSize: root.diameter - 8
+            readonly property real preferredWidth: (root.diameter - playing.discSize) / 2 + playRow.implicitWidth + root.endPadding
+            readonly property real balanceWidth: root.diameter
+            readonly property var heroItems: [playDisc]
+
+            Row {
+                id: playRow
+                x: (root.diameter - playing.discSize) / 2
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+
+                Rectangle {
+                    id: playDisc
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: playing.discSize
+                    height: width
+                    radius: width / 2
+                    color: Appearance.colors.colPrimaryContainer
+
+                    MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: "sports_esports"
+                        fill: 1
+                        iconSize: Math.round(playing.discSize * 0.56)
+                        color: Appearance.colors.colOnPrimaryContainer
+                    }
+                }
+
+                StyledText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: GameCenterSession.elapsedText(GameCenterSession.elapsedSec)
+                    font.family: Appearance.font.family.title
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    font.weight: Font.DemiBold
+                    font.features: ({ "tnum": 1 })
+                    color: root.colText
                 }
             }
         }

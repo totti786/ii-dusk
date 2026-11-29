@@ -184,7 +184,7 @@ Singleton {
      */
     readonly property var bubbleActivities: {
         const list = ["shelf", "media", "mediator", "workspaces", "ai", "companion", "recording", "audioRecording", "privacy", "discordVoice", "phoneMirror", "phoneLink",
-            "timer", "dictation", "mode", "update", "earbuds", "btPhone", "systemTray", "easyEffects", "soundscapes", "quickShare", "progress", "monitorAlert", "focus", "prayer"];
+            "timer", "dictation", "mode", "update", "earbuds", "btPhone", "systemTray", "easyEffects", "gameCenter", "soundscapes", "quickShare", "progress", "monitorAlert", "focus", "prayer"];
         if (Config.ready && root.legacy && root.legacy.disableWorkspacesBubble === true)
             list.splice(list.indexOf("workspaces"), 1);
         return list;
