@@ -47,8 +47,28 @@ ApplicationWindow {
             } else {
                 root.showNormal();
                 store.setPadWatch(false);
+                unmaximize.restart();
             }
         }
+    }
+
+    // Leaving fullscreen, Hyprland gives the window back maximized every other time (Qt
+    // reports it maximized either way, so the window can't tell). Ask Hyprland directly and
+    // un-maximize it when that happened, so couch mode always returns to the window view.
+    Timer {
+        id: unmaximize
+        interval: 400
+        onTriggered: Quickshell.execDetached(["python3", "-I", "-c", `
+import json, subprocess
+try:
+    wins = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=3).stdout or "[]")
+except (OSError, ValueError, subprocess.TimeoutExpired):
+    wins = []
+for w in wins:
+    if w.get("title") == "Game Center" and w.get("fullscreen") == 1:
+        subprocess.run(["hyprctl", "dispatch", 'hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle", window = "address:%s" })' % w["address"]],
+                       capture_output=True, timeout=3)
+`])
     }
 
     Connections {
