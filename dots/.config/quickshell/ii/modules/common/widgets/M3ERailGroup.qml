@@ -64,7 +64,9 @@ ColumnLayout {
             required property var modelData
             required property int index
 
-            Layout.fillWidth: true
+            Layout.fillWidth: !root.collapsed
+            Layout.preferredWidth: root.collapsed ? 56 : -1
+            Layout.alignment: Qt.AlignHCenter
             collapsed: root.collapsed
             symbol: String(modelData.icon ?? "folder")
             label: String(modelData.label ?? "")

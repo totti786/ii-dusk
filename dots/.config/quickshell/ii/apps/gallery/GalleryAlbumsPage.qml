@@ -86,7 +86,7 @@ Item {
 
         StyledToolTip {
             requireOverlay: false
-            text: Translation.tr("Hide folder")
+            text: Translation.tr("Hide directory")
         }
     }
 
@@ -261,7 +261,7 @@ Item {
                     Layout.fillWidth: true
                     spacing: 4
                     StyledText {
-                        text: Translation.tr("ORGANIZED BY YOUR FOLDERS")
+                        text: Translation.tr("ORGANIZED BY YOUR DIRECTORIES")
                         font.family: Appearance.font.family.main
                         font.pixelSize: 12
                         font.letterSpacing: 0.9
@@ -283,8 +283,8 @@ Item {
                             Layout.alignment: Qt.AlignBottom
                             Layout.bottomMargin: 6
                             text: root.allAlbums.length === 1
-                                ? Translation.tr("1 folder")
-                                : Translation.tr("%1 folders").arg(root.allAlbums.length)
+                                ? Translation.tr("1 directory")
+                                : Translation.tr("%1 directories").arg(root.allAlbums.length)
                             font.family: Appearance.font.family.main
                             font.pixelSize: 28
                             font.italic: true
@@ -331,7 +331,7 @@ Item {
                             }
                             StyledToolTip {
                                 requireOverlay: false
-                                text: Translation.tr("View and restore hidden folders")
+                                text: Translation.tr("View and restore hidden directories")
                             }
                         }
 
@@ -400,7 +400,7 @@ Item {
                         }
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("Hidden folders — click to show again")
+                            text: Translation.tr("Hidden directories — click to show again")
                             font.family: Appearance.font.family.main
                             font.pixelSize: 13
                             font.variableAxes: ({ "wght": 600, "wdth": 100, "ROND": 100 })
@@ -544,7 +544,7 @@ Item {
                                 readonly property int subsCount: heroAlbumCard.album ? root.subfolderCount(heroAlbumCard.album.path) : 0
                                 text: heroAlbumCard.album
                                     ? (subsCount > 0
-                                        ? `${heroAlbumCard.album.displayPath} · ${subsCount} ${Translation.tr("subfolders")}`
+                                        ? `${heroAlbumCard.album.displayPath} · ${subsCount} ${Translation.tr("subdirectories")}`
                                         : heroAlbumCard.album.displayPath)
                                     : ""
                                 font.family: Appearance.font.family.main
@@ -971,7 +971,7 @@ Item {
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: Translation.tr("Add folder")
+                        text: Translation.tr("Add directory")
                         font.family: Appearance.font.family.main
                         font.pixelSize: 16
                         font.variableAxes: ({ "wght": 620, "wdth": 108, "ROND": 100 })

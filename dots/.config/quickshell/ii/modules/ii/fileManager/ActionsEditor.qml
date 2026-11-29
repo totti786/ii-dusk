@@ -27,7 +27,7 @@ FmDialog {
     cardWidth: 900
 
     readonly property var flagList: [
-        { k: "directories", t: Translation.tr("Folders") }, { k: "image-files", t: Translation.tr("Images") },
+        { k: "directories", t: Translation.tr("Directories") }, { k: "image-files", t: Translation.tr("Images") },
         { k: "audio-files", t: Translation.tr("Audio") }, { k: "video-files", t: Translation.tr("Video") },
         { k: "text-files", t: Translation.tr("Text") }, { k: "other-files", t: Translation.tr("Other") }
     ]
@@ -185,7 +185,7 @@ FmDialog {
                 }
                 StyledText {
                     Layout.fillWidth: true
-                    text: Translation.tr("%f first file · %F all files · %n name · %N names · %d folder · %D folders · %u / %U as URIs. Runs in the file’s folder, through sh.")
+                    text: Translation.tr("%f first file · %F all files · %n name · %N names · %d directory · %D directories · %u / %U as URIs. Runs in the file’s directory, through sh.")
                     font.pixelSize: Appearance.font.pixelSize.smaller
                     color: ClockStyle.colSubtext
                     wrapMode: Text.WordWrap

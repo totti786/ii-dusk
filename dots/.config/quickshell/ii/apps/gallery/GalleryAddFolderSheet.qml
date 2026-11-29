@@ -54,7 +54,7 @@ Rectangle {
                 return;
             }
             if (store.folders.some(f => f.path === trimmed)) {
-                root.validationError = Translation.tr("This folder is already in your library.");
+                root.validationError = Translation.tr("This directory is already in your library.");
                 return;
             }
             store.addFolder("", trimmed);
@@ -74,7 +74,7 @@ Rectangle {
 
     Process {
         id: folderPickerProc
-        command: ["python3", store.scanScriptPath, "pick-folder", "--title", Translation.tr("Choose a folder")]
+        command: ["python3", store.scanScriptPath, "pick-folder", "--title", Translation.tr("Choose a directory")]
         stdout: StdioCollector {
             onStreamFinished: {
                 const picked = String(this.text ?? "").trim();
@@ -104,7 +104,7 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 4
                 StyledText {
-                    text: Translation.tr("Add folder")
+                    text: Translation.tr("Add directory")
                     font.pixelSize: 24
                     font.variableAxes: ({ "wght": 600, "wdth": 110, "ROND": 100 })
                     color: Appearance.colors.colOnSurface
@@ -252,7 +252,7 @@ Rectangle {
                 StyledText {
                     visible: root.availableSuggestions.length === 0
                     Layout.fillWidth: true
-                    text: Translation.tr("All suggested folders are already in your library.")
+                    text: Translation.tr("All suggested directories are already in your library.")
                     font.pixelSize: 13
                     color: Appearance.colors.colSubtext
                     wrapMode: Text.WordWrap
@@ -265,7 +265,7 @@ Rectangle {
                     spacing: 6
 
                     StyledText {
-                        text: Translation.tr("Or enter a folder path")
+                        text: Translation.tr("Or enter a directory path")
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                         color: Appearance.colors.colOnSurfaceVariant
@@ -334,7 +334,7 @@ Rectangle {
                                 color: Appearance.colors.colOnSecondaryContainer
                             }
                             StyledToolTip {
-                                text: Translation.tr("Browse folder")
+                                text: Translation.tr("Browse directory")
                             }
                         }
                     }

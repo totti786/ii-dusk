@@ -313,7 +313,7 @@ ApplicationWindow {
                                 id: fabLabel
                                 anchors.verticalCenter: parent.verticalCenter
                                 leftPadding: 18
-                                text: Translation.tr("Add folder")
+                                text: Translation.tr("Add directory")
                                 font.pixelSize: 15
                                 font.variableAxes: ({ "wght": 650, "wdth": 108, "ROND": 100 })
                                 color: Appearance.colors.colOnPrimaryContainer

@@ -6,9 +6,8 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 /**
- * Material 3 Expressive chip: dashed-outline pill when unselected, morphing into
- * a filled secondaryContainer rounded rectangle (10px) when selected.
- * Matches Expressive File Manager's Chip (ui.tsx) and M3E §0 dashed unselected rule.
+ * Material 3 Expressive chip: a filled surface pill when unselected, morphing into
+ * a secondaryContainer rounded rectangle (10px) when selected.
  * Zero shell-service dependencies (safe for standalone apps/ processes).
  */
 RippleButton {
@@ -26,23 +25,14 @@ RippleButton {
     toggled: root.selected
     buttonRadius: root.selected ? Math.round(10 * Appearance.rounding.scale) : 16
 
-    colBackground: "transparent"
-    colBackgroundHover: Qt.alpha(Appearance.colors.colOnSurface, 0.06)
+    colBackground: Appearance.colors.colLayer2
+    colBackgroundHover: Appearance.colors.colLayer2Hover
     colBackgroundToggled: Appearance.colors.colSecondaryContainer
     colBackgroundToggledHover: Appearance.colors.colSecondaryContainerHover
 
     Behavior on buttonRadius {
         enabled: !Appearance.reducedMotion
         animation: Appearance.animation.elementMoveSmall.numberAnimation.createObject(this)
-    }
-
-    // Sanctioned M3E dashed outline for unselected chip
-    DashedBorder {
-        anchors.fill: parent
-        visible: !root.selected
-        radius: root.buttonRadius
-        borderWidth: 2
-        color: Qt.alpha(Appearance.colors.colOutline, 0.6)
     }
 
     readonly property color fgColor: root.selected

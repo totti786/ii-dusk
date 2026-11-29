@@ -24,7 +24,7 @@ Item {
     implicitHeight: 40
 
     readonly property var kindNames: ({ image: Translation.tr("Images"), video: Translation.tr("Videos"), audio: Translation.tr("Audio"), document: Translation.tr("Documents"),
-        archive: Translation.tr("Archives"), code: Translation.tr("Code"), folder: Translation.tr("Folders") })
+        archive: Translation.tr("Archives"), code: Translation.tr("Code"), folder: Translation.tr("Directories") })
     readonly property bool any: root.kind.length > 0 || root.days > 0 || root.minMb > 0
 
     RowLayout {

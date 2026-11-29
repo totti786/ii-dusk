@@ -116,13 +116,13 @@ Item {
                         width: parent.width
                         anchors.verticalCenter: parent.verticalCenter
                         visible: searchField.text.length === 0
-                        text: root.deepSearch ? Translation.tr("Search here and in subfolders  (* and ? work)") : Translation.tr("Filter this folder only")
+                        text: root.deepSearch ? Translation.tr("Search here and in subdirectories  (* and ? work)") : Translation.tr("Filter this directory only")
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: ClockStyle.colSubtext
                     }
                 }
                 FmChip {
-                    text: Translation.tr("Subfolders")
+                    text: Translation.tr("Subdirectories")
                     checked: root.deepSearch
                     onClicked: root.deepToggled()
                 }

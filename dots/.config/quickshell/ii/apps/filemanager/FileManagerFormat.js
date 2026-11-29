@@ -6,7 +6,7 @@ var GB = MB * 1024;
 var TB = GB * 1024;
 
 var KIND_MAP = {
-    folder:  { icon: "folder",          label: "Folder",       hue: "primary"   },
+    folder:  { icon: "folder",          label: "Directory",       hue: "primary"   },
     image:   { icon: "image",           label: "Image",        hue: "tertiary"  },
     video:   { icon: "movie",           label: "Video",        hue: "violet"    },
     audio:   { icon: "music_note",      label: "Audio",        hue: "rose"      },

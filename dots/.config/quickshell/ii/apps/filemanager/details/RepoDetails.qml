@@ -61,7 +61,7 @@ ColumnLayout {
 
     DetailsSectionTitle {
         visible: root.tracked.length > 0
-        title: Translation.tr("Tracked folders")
+        title: Translation.tr("Tracked directories")
     }
 
     ColumnLayout {

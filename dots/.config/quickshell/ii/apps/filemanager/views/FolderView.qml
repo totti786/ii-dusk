@@ -135,7 +135,7 @@ FocusScope {
 
     readonly property var filterDefs: [
         { id: "all",    label: Translation.tr("All"),       icon: "apps" },
-        { id: "folder", label: Translation.tr("Folders"),   icon: "folder" },
+        { id: "folder", label: Translation.tr("Directories"),   icon: "folder" },
         { id: "image",  label: Translation.tr("Images"),    icon: "image" },
         { id: "video",  label: Translation.tr("Videos"),    icon: "movie" },
         { id: "audio",  label: Translation.tr("Audio"),     icon: "music_note" },
@@ -226,7 +226,7 @@ FocusScope {
     function filterMenu(which: string): var {
         const choices = which === "kind"
             ? [["", Translation.tr("Any type")], ["image", Translation.tr("Images")], ["video", Translation.tr("Videos")], ["audio", Translation.tr("Audio")],
-                ["document", Translation.tr("Documents")], ["archive", Translation.tr("Archives")], ["code", Translation.tr("Code")], ["folder", Translation.tr("Folders")]]
+                ["document", Translation.tr("Documents")], ["archive", Translation.tr("Archives")], ["code", Translation.tr("Code")], ["folder", Translation.tr("Directories")]]
             : which === "days"
                 ? [[0, Translation.tr("Any time")], [1, Translation.tr("Last 24 hours")], [7, Translation.tr("Last 7 days")], [30, Translation.tr("Last 30 days")], [365, Translation.tr("Last year")]]
                 : [[0, Translation.tr("Any size")], [10, Translation.tr("Over 10 MB")], [100, Translation.tr("Over 100 MB")], [1000, Translation.tr("Over 1 GB")]];
@@ -319,7 +319,7 @@ FocusScope {
             }
             root._show(res?.ok && Array.isArray(res.items) ? res.items : [], keepScroll, savedY);
             if (res && !res.ok)
-                root.store.showToast(String(res.error ?? Translation.tr("Could not open folder")), "error", "", null);
+                root.store.showToast(String(res.error ?? Translation.tr("Could not open directory")), "error", "", null);
         };
         // A huge folder or a search shows up while it is still being read
         const partial = items => {
@@ -647,7 +647,7 @@ FocusScope {
         const other = tab.panes[root.otherIndex];
         const dest = other.history[other.idx];
         if (!dest || root.store.isVirtual(dest)) {
-            root.store.showToast(Translation.tr("The other pane is not a folder"), "block", "", null);
+            root.store.showToast(Translation.tr("The other pane is not a directory"), "block", "", null);
             return;
         }
         const paths = (root.selList ?? []).slice();
@@ -748,7 +748,7 @@ FocusScope {
                 root._renameWhenListed = res.item.path;
                 root.reload(true);
             } else {
-                root.store.showToast(String(res?.error ?? Translation.tr("Failed to create folder")), "error", "", null);
+                root.store.showToast(String(res?.error ?? Translation.tr("Failed to create directory")), "error", "", null);
             }
         });
     }
@@ -968,7 +968,7 @@ FocusScope {
                     text: {
                         const n = root.visibleItems.length;
                         const base = `${n} ${n === 1 ? Translation.tr("item") : Translation.tr("items")} · ${Fmt.fmtSize(root.totalBytes)}`;
-                        return root.searchQuery.length > 0 ? (base + " · " + Translation.tr("in this folder and subfolders")) : base;
+                        return root.searchQuery.length > 0 ? (base + " · " + Translation.tr("in this directory and subdirectories")) : base;
                     }
                     font.pixelSize: 13
                     font.weight: Font.Medium
@@ -1130,13 +1130,13 @@ FocusScope {
                 icon: root.searching ? "search_off" : (root.isTrash ? "recycling" : "folder_open")
                 title: root.searching
                     ? Translation.tr("Nothing here")
-                    : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty folder"))
+                    : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty directory"))
                 subtitle: root.searching
-                    ? Translation.tr("Try another term or search from a parent folder.")
+                    ? Translation.tr("Try another term or search from a parent directory.")
                     : (root.isTrash
                         ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
                         : Translation.tr("Drag files here or start by creating something new."))
-                actionLabel: (root.canWrite && !root.searching) ? Translation.tr("New folder") : ""
+                actionLabel: (root.canWrite && !root.searching) ? Translation.tr("New directory") : ""
                 actionIcon: "create_new_folder"
                 onActionTriggered: root.createNewFolder()
             }
@@ -1623,7 +1623,7 @@ FocusScope {
                     opacity: fab.hovered ? 1.0 : 0.0
                     text: fab.hasClip
                         ? Translation.tr("Paste %1").arg(root.store.clip.paths.length)
-                        : Translation.tr("New folder")
+                        : Translation.tr("New directory")
                     font.pixelSize: 14
                     font.weight: Font.Bold
                     font.variableAxes: FileManagerStyle.axesRound

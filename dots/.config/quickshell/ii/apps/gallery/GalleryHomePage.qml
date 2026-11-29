@@ -65,12 +65,12 @@ Item {
     readonly property string sourcesSubtitle: {
         const r = root.enabledRoots;
         if (r.length === 0)
-            return Translation.tr("No folders selected for the timeline.");
+            return Translation.tr("No directories selected for the timeline.");
         const joined = r.length > 1
             ? `${r.slice(0, -1).join(", ")} ${Translation.tr("and")} ${r[r.length - 1]}`
             : r[0];
         return store.includeSub
-            ? Translation.tr("From %1, including subfolders.").arg(joined)
+            ? Translation.tr("From %1, including subdirectories.").arg(joined)
             : Translation.tr("From %1, top-level only.").arg(joined);
     }
 
@@ -647,9 +647,9 @@ Item {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: store.scanning
-                        ? Translation.tr("Scanning your folders…")
+                        ? Translation.tr("Scanning your directories…")
                         : (root.enabledRoots.length === 0
-                            ? Translation.tr("Choose your Home folders")
+                            ? Translation.tr("Choose your Home directories")
                             : (store.query.trim().length > 0
                                 ? Translation.tr("Nothing for \"%1\"").arg(store.query.trim())
                                 : (store.filter === "fav"
@@ -669,12 +669,12 @@ Item {
                     text: store.scanning
                         ? Translation.tr("Looking for photos and videos in your library.")
                         : (root.enabledRoots.length === 0
-                            ? Translation.tr("Enable folders in Settings to show them in the timeline.")
+                            ? Translation.tr("Enable directories in Settings to show them in the timeline.")
                             : (store.query.trim().length > 0
-                                ? Translation.tr("Try searching by month, folder name, or file name.")
+                                ? Translation.tr("Try searching by month, directory name, or file name.")
                                 : (store.filter === "fav"
                                     ? Translation.tr("Open any photo or video and tap the heart to keep it here.")
-                                    : Translation.tr("Add folders with photos or videos to populate your gallery."))))
+                                    : Translation.tr("Add directories with photos or videos to populate your gallery."))))
                     font.family: Appearance.font.family.main
                     font.pixelSize: 14
                     color: Appearance.colors.colOnSurfaceVariant
@@ -710,7 +710,7 @@ Item {
                                 ? Translation.tr("Clear search")
                                 : (store.filter !== "all"
                                     ? Translation.tr("Show all")
-                                    : Translation.tr("Add folder")))
+                                    : Translation.tr("Add directory")))
                         font.family: Appearance.font.family.main
                         font.pixelSize: 14
                         font.variableAxes: ({ "wght": 660, "wdth": 100, "ROND": 100 })

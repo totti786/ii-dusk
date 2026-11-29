@@ -341,7 +341,7 @@ ColumnLayout {
                     }
                     StyledText {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.isDir ? Translation.tr("Folder") : Translation.tr(Fmt.kindInfo(root.itemKind).label)
+                        text: root.isDir ? Translation.tr("Directory") : Translation.tr(Fmt.kindInfo(root.itemKind).label)
                         font.pixelSize: 12
                         font.weight: Font.Bold
                         color: root.hueObj.onContainer
@@ -416,7 +416,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 StyledText {
                     Layout.fillWidth: true
-                    text: Translation.tr("Folder appearance")
+                    text: Translation.tr("Directory appearance")
                     font.pixelSize: 12
                     font.weight: Font.Bold
                     font.variableAxes: FileManagerStyle.axesRound

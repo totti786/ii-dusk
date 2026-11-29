@@ -1197,7 +1197,7 @@ FocusScope {
                     ViewerIconBtn {
                         visible: !root.isPhone
                         iconName: "folder_open"
-                        tipText: Translation.tr("Show in folder")
+                        tipText: Translation.tr("Show in directory")
                         onClicked: store.showInFolder(root.localResolvedPath)
                     }
 
@@ -1806,7 +1806,7 @@ FocusScope {
                                     });
                                     rows.push({
                                         icon: root.isPhone ? "smartphone" : "folder",
-                                        cap: root.isPhone ? Translation.tr("DEVICE") : Translation.tr("FOLDER"),
+                                        cap: root.isPhone ? Translation.tr("DEVICE") : Translation.tr("DIRECTORY"),
                                         val: root.isPhone
                                             ? (phoneBridge.deviceName || Translation.tr("Phone"))
                                             : String(it.folder ?? "")

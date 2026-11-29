@@ -280,7 +280,7 @@ Item {
             StyledText {
                 Layout.preferredWidth: 140
                 elide: Text.ElideRight
-                text: root.isDir ? "Folder" : Fmt.kindInfo(root.item?.kind).label
+                text: root.isDir ? "Directory" : Fmt.kindInfo(root.item?.kind).label
                 font.pixelSize: 13
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext
             }

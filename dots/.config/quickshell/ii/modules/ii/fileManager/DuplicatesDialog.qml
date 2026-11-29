@@ -210,7 +210,7 @@ FmDialog {
                                     size: 28
                                     iconSize: 16
                                     symbol: "folder_open"
-                                    tip: Translation.tr("Show in folder")
+                                    tip: Translation.tr("Show in directory")
                                     onClicked: root.revealRequested(frow.modelData)
                                 }
                             }

@@ -103,7 +103,7 @@ Item {
 
     function typeText(e: var): string {
         if (e.isDir)
-            return Translation.tr("Folder");
+            return Translation.tr("Directory");
         const kinds = { image: "Image", video: "Video", audio: "Audio", pdf: "PDF", archive: "Archive", code: "Source code",
             text: "Text", sheet: "Spreadsheet", slides: "Presentation", doc: "Document", book: "E-book", font: "Font", exec: "Program", file: "File" };
         const ext = e.name.includes(".") ? e.name.split(".").pop().toUpperCase() : "";
@@ -177,7 +177,7 @@ Item {
             visible: root.showType
             x: root.xType
             width: root.typeW
-            label: root.trashMode ? Translation.tr("Original location") : (root.searchMode ? Translation.tr("Folder") : Translation.tr("Type"))
+            label: root.trashMode ? Translation.tr("Original location") : (root.searchMode ? Translation.tr("Directory") : Translation.tr("Type"))
             key: "type"
         }
     }

@@ -24,7 +24,7 @@ FmDialog {
 
     signal transferRequested(var srcs, string dest)
 
-    title: Translation.tr("Compare folders")
+    title: Translation.tr("Compare directories")
     cardWidth: 700
 
     readonly property var rows: {
@@ -58,9 +58,9 @@ FmDialog {
 
     function detail(e: var): string {
         if (e.side !== "d")
-            return e.isDir ? Translation.tr("folder") : root.bytes(e.size);
+            return e.isDir ? Translation.tr("directory") : root.bytes(e.size);
         if (e.why === "type")
-            return Translation.tr("file on one side, folder on the other");
+            return Translation.tr("file on one side, directory on the other");
         const newer = Math.abs(e.mtimeA - e.mtimeB) <= 2 ? "" : (e.mtimeA > e.mtimeB ? Translation.tr("  ·  A is newer") : Translation.tr("  ·  B is newer"));
         return Translation.tr("A %1  ·  B %2").arg(root.bytes(e.sizeA)).arg(root.bytes(e.sizeB)) + newer;
     }
@@ -179,14 +179,14 @@ FmDialog {
             anchors.centerIn: parent
             visible: root.result !== null && root.rows.length === 0
             text: root.result && root.result.onlyA.length + root.result.onlyB.length + root.result.differ.length === 0
-                ? Translation.tr("The folders are identical") : Translation.tr("Nothing in this list")
+                ? Translation.tr("The directories are identical") : Translation.tr("Nothing in this list")
             color: ClockStyle.colSubtext
         }
     }
     StyledText {
         Layout.fillWidth: true
         visible: root.result !== null
-        text: Translation.tr("%1 files and folders are the same on both sides").arg(root.result?.same ?? 0)
+        text: Translation.tr("%1 files and directories are the same on both sides").arg(root.result?.same ?? 0)
         font.pixelSize: Appearance.font.pixelSize.smaller
         color: ClockStyle.colSubtext
     }

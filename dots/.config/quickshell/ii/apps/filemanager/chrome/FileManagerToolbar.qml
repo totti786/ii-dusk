@@ -58,6 +58,36 @@ Rectangle {
     property bool breadcrumbEditing: false
     property bool newMenuOpen: false
     property bool viewMenuOpen: false
+    /// Too narrow for the edit buttons beside the path
+    readonly property bool compact: width < 960
+    /// Too narrow to unfold More in place: it opens as a menu
+    readonly property bool menuForMore: width < 1200
+    onMenuForMoreChanged: if (menuForMore) moreExpanded = false
+
+    readonly property var editActions: [
+        { icon: "content_cut", tip: Translation.tr("Cut (Ctrl+X)"), label: Translation.tr("Cut"), shortcut: "Ctrl+X", disabled: !root.hasSelection || !root.isFolder, run: () => root.copyRequested(true) },
+        { icon: "content_copy", tip: Translation.tr("Copy (Ctrl+C)"), label: Translation.tr("Copy"), shortcut: "Ctrl+C", disabled: !root.hasSelection, run: () => root.copyRequested(false) },
+        { icon: "content_paste", tip: Translation.tr("Paste (Ctrl+V)"), label: Translation.tr("Paste"), shortcut: "Ctrl+V", disabled: !root.hasClip || !root.isFolder, run: () => root.pasteRequested() },
+        { icon: "drive_file_rename_outline", tip: Translation.tr("Rename (F2)"), label: Translation.tr("Rename"), shortcut: "F2", disabled: root.sel.length !== 1 || !root.isFolder, run: () => root.renameRequested() },
+        { icon: "delete", tip: Translation.tr("Move to trash (Del)"), label: Translation.tr("Move to trash"), shortcut: "Del", disabled: !root.hasSelection || root.loc === "trash", run: () => root.trashRequested() }
+    ]
+    readonly property var extraActions: [
+        { icon: "share", tip: Translation.tr("Share"), disabled: !root.hasSelection, selected: false, run: () => root.shareRequested() },
+        { icon: "folder_zip", tip: Translation.tr("Compress"), disabled: !root.hasSelection, selected: false, run: () => root.compressRequested() },
+        { icon: "terminal", tip: Translation.tr("Open in terminal"), disabled: false, selected: false, run: () => FileManagerService.openInTerminal(root.isFolder ? root.loc : root.store.homePath) },
+        { icon: "select_all", tip: Translation.tr("Select all"), disabled: !root.isFolder, selected: false, run: () => root.selectAllRequested() },
+        { icon: "flip", tip: Translation.tr("Invert selection"), disabled: !root.isFolder, selected: false, run: () => root.invertSelectionRequested() },
+        { icon: root.store.showHidden ? "visibility" : "visibility_off", tip: Translation.tr("Hidden files"), disabled: false, selected: root.store.showHidden, run: () => root.store.setShowHidden(!root.store.showHidden) },
+        { icon: "tune", tip: Translation.tr("Properties"), disabled: false, selected: false, run: () => root.store.setDetails("pinned") }
+    ]
+
+    function openMoreMenu(anchor): void {
+        const entry = a => ({ icon: a.icon, label: a.label ?? a.tip, shortcut: a.shortcut ?? "", disabled: a.disabled, checked: !!a.selected, onClick: a.run });
+        const groups = [root.extraActions.map(entry)];
+        if (root.compact)
+            groups.unshift(root.editActions.map(entry));
+        root.menuHost.openAtItem(anchor, groups, { align: "right", width: 250 });
+    }
 
     function focusSearch(): void {
         root.searchOpen = true;
@@ -100,14 +130,18 @@ Rectangle {
             return [];
         const mr = root.matchedRoot();
         const mount = mr ? String(mr.mount ?? "/") : "/";
-        const rootLabel = mr ? String(mr.label ?? "System") : "System";
-        const rootIcon = mr ? String(mr.icon ?? "hard_drive_2") : "hard_drive_2";
-        const out = [{ path: mount, name: rootLabel, icon: rootIcon, isRoot: true }];
-        let rel = mount === "/" ? root.loc.replace(/^\/+/, "") : root.loc.slice(mount.length).replace(/^\/+/, "");
+        const home = String(root.store?.homePath ?? "");
+        // Inside the home directory the path starts there, unless something is mounted deeper
+        const inHome = home.length > 1 && mount.length <= home.length && (root.loc === home || root.loc.startsWith(home + "/"));
+        const base = inHome ? home : mount;
+        const rootLabel = inHome ? Translation.tr("Home") : (mr ? String(mr.label ?? "System") : "System");
+        const rootIcon = inHome ? "home" : (mr ? String(mr.icon ?? "hard_drive_2") : "hard_drive_2");
+        const out = [{ path: base, name: rootLabel, icon: rootIcon, isRoot: true }];
+        let rel = base === "/" ? root.loc.replace(/^\/+/, "") : root.loc.slice(base.length).replace(/^\/+/, "");
         if (rel.length === 0)
             return out;
         const parts = rel.split("/");
-        let cur = mount === "/" ? "" : mount;
+        let cur = base === "/" ? "" : base;
         for (let i = 0; i < parts.length; i++) {
             if (!parts[i])
                 continue;
@@ -156,8 +190,8 @@ Rectangle {
                 },
                 {
                     icon: "arrow_upward",
-                    tip: Translation.tr("Up one folder (Alt+Up)"),
-                    disabled: root.loc === "home",
+                    tip: Translation.tr("Up one directory (Alt+Up)"),
+                    disabled: root.loc === "/",
                     run: () => root.store.up()
                 }
             ]
@@ -230,11 +264,12 @@ Rectangle {
             }
 
             readonly property var allSegs: root.breadcrumbSegments()
-            readonly property bool hasOverflow: allSegs.length > 4
-            readonly property var shownSegs: hasOverflow
-                ? [allSegs[0], { overflow: true }, allSegs[allSegs.length - 2], allSegs[allSegs.length - 1]]
-                : allSegs
-            readonly property var hiddenSegs: hasOverflow ? allSegs.slice(1, -2) : []
+            // A narrow bar keeps the start and the current directory
+            readonly property bool tight: width < 420
+            readonly property bool hasOverflow: allSegs.length > (tight ? 2 : 4)
+            readonly property var shownSegs: !hasOverflow ? allSegs
+                : [allSegs[0], { overflow: true }].concat(allSegs.slice(tight ? -1 : -2))
+            readonly property var hiddenSegs: hasOverflow ? allSegs.slice(1, tight ? -1 : -2) : []
             readonly property var activeRoot: root.matchedRoot()
 
             RowLayout {
@@ -323,6 +358,8 @@ Rectangle {
                 // Real filesystem path segments
                 RowLayout {
                     visible: !root.breadcrumbEditing && !root.isVirtual
+                    // A nested layout fills by default, which spread the segments across the bar
+                    Layout.fillWidth: false
                     Layout.maximumWidth: Math.max(80, breadcrumbBox.width - 52)
                     spacing: 0
                     clip: true
@@ -430,7 +467,8 @@ Rectangle {
 
                                         StyledText {
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: Math.min(implicitWidth, 136)
+                                            visible: !(breadcrumbBox.tight && segDelegate.modelData.isRoot && !segDelegate.isLast)
+                                            width: Math.min(implicitWidth, breadcrumbBox.tight ? 108 : 136)
                                             text: String(segDelegate.modelData.name ?? "")
                                             elide: Text.ElideRight
                                             font.pixelSize: 14
@@ -597,16 +635,11 @@ Rectangle {
 
         // ── 4. Primary Edit Actions (Cut / Copy / Paste / Rename / Trash) ─
         Row {
+            visible: !root.compact
             spacing: 0
 
             Repeater {
-                model: [
-                    { icon: "content_cut", tip: Translation.tr("Cut (Ctrl+X)"), disabled: !root.hasSelection || !root.isFolder, run: () => root.copyRequested(true) },
-                    { icon: "content_copy", tip: Translation.tr("Copy (Ctrl+C)"), disabled: !root.hasSelection, run: () => root.copyRequested(false) },
-                    { icon: "content_paste", tip: Translation.tr("Paste (Ctrl+V)"), disabled: !root.hasClip || !root.isFolder, run: () => root.pasteRequested() },
-                    { icon: "drive_file_rename_outline", tip: Translation.tr("Rename (F2)"), disabled: root.sel.length !== 1 || !root.isFolder, run: () => root.renameRequested() },
-                    { icon: "delete", tip: Translation.tr("Move to trash (Del)"), disabled: !root.hasSelection || root.loc === "trash", run: () => root.trashRequested() }
-                ]
+                model: root.editActions
 
                 delegate: RippleButton {
                     id: actBtn
@@ -670,15 +703,7 @@ Rectangle {
                         spacing: 2
 
                         Repeater {
-                            model: [
-                                { icon: "share", tip: Translation.tr("Share"), disabled: !root.hasSelection, selected: false, run: () => root.shareRequested() },
-                                { icon: "folder_zip", tip: Translation.tr("Compress"), disabled: !root.hasSelection, selected: false, run: () => root.compressRequested() },
-                                { icon: "terminal", tip: Translation.tr("Open in terminal"), disabled: false, selected: false, run: () => FileManagerService.openInTerminal(root.isFolder ? root.loc : root.store.homePath) },
-                                { icon: "select_all", tip: Translation.tr("Select all"), disabled: !root.isFolder, selected: false, run: () => root.selectAllRequested() },
-                                { icon: "flip", tip: Translation.tr("Invert selection"), disabled: !root.isFolder, selected: false, run: () => root.invertSelectionRequested() },
-                                { icon: root.store.showHidden ? "visibility" : "visibility_off", tip: Translation.tr("Hidden files"), disabled: false, selected: root.store.showHidden, run: () => root.store.setShowHidden(!root.store.showHidden) },
-                                { icon: "tune", tip: Translation.tr("Properties"), disabled: false, selected: false, run: () => root.store.setDetails("pinned") }
-                            ]
+                            model: root.extraActions
 
                             delegate: RippleButton {
                                 id: exBtn
@@ -713,6 +738,7 @@ Rectangle {
                 }
 
                 RippleButton {
+                    id: moreBtn
                     implicitWidth: 36
                     implicitHeight: 36
                     buttonRadius: root.moreExpanded ? 11 : 18
@@ -720,7 +746,12 @@ Rectangle {
                     colBackground: "transparent"
                     colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
                     colBackgroundToggled: FileManagerStyle.colSecondaryContainer
-                    onClicked: root.moreExpanded = !root.moreExpanded
+                    onClicked: {
+                        if (root.menuForMore)
+                            root.openMoreMenu(moreBtn);
+                        else
+                            root.moreExpanded = !root.moreExpanded;
+                    }
 
                     contentItem: MaterialSymbol {
                         anchors.centerIn: parent
@@ -808,7 +839,7 @@ Rectangle {
                     root.newMenuOpen = true;
                     root.menuHost.openAtItem(newChevBtn, [
                         [
-                            { icon: "create_new_folder", label: Translation.tr("Folder"), shortcut: "Ctrl+Shift+N", onClick: () => root.createFolderRequested() },
+                            { icon: "create_new_folder", label: Translation.tr("Directory"), shortcut: "Ctrl+Shift+N", onClick: () => root.createFolderRequested() },
                             { icon: "note_add", label: Translation.tr("Text document"), onClick: () => root.createFileRequested("New document.txt") }
                         ],
                         [

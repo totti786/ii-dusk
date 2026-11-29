@@ -169,7 +169,7 @@ QtObject {
     }
 
     function _makePane(loc: string): var {
-        const target = String(loc ?? "").trim() || "home";
+        const target = store.normalizePath(loc);
         return Object.assign({
             id: store._newId("p"),
             history: [target],
@@ -238,7 +238,7 @@ QtObject {
         if (key === "/" || key.length === 0)
             return "/";
         if (key === store.homePath)
-            return "Home folder";
+            return "Home";
         const trimmed = key.replace(/\/+$/, "");
         const slash = trimmed.lastIndexOf("/");
         return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
@@ -284,8 +284,9 @@ QtObject {
 
     function normalizePath(rawPath: string): string {
         let p = String(rawPath ?? "").trim();
-        if (p.length === 0)
-            return "home";
+        // The "home" dashboard is not built yet (upstream phase 8): "home" is the home directory
+        if (p.length === 0 || p === "home")
+            return store.homePath;
         if (store.isVirtual(p))
             return p;
         if (p.startsWith("file://"))
@@ -341,16 +342,12 @@ QtObject {
     function up(paneIndex): void {
         store._updatePane(p => {
             const cur = p.history[p.idx];
-            if (cur === "home")
+            if (cur === "/")
                 return p;
-            let parent = "home";
+            let parent = store.homePath;
             if (!store.isVirtual(cur)) {
-                if (cur === "/") {
-                    parent = "home";
-                } else {
-                    const idx = cur.lastIndexOf("/");
-                    parent = idx <= 0 ? "/" : cur.slice(0, idx);
-                }
+                const idx = cur.lastIndexOf("/");
+                parent = idx <= 0 ? "/" : cur.slice(0, idx);
             }
             const nextHistory = p.history.slice(0, p.idx + 1).concat([parent]);
             return Object.assign({}, p, {

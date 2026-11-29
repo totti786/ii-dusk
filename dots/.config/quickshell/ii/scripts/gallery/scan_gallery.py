@@ -164,7 +164,7 @@ def cmd_scan(args):
     try:
         folders = json.loads(args.folders_json)
     except Exception as e:
-        print(json.dumps({"error": f"invalid folders json: {e}", "items": [], "albums": []}))
+        print(json.dumps({"error": f"invalid directories json: {e}", "items": [], "albums": []}))
         return 1
 
     cache_dir = os.path.join(

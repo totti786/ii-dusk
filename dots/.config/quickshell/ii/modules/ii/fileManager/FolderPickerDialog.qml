@@ -185,7 +185,7 @@ FmDialog {
             StyledText {
                 anchors.centerIn: parent
                 visible: !root.busy && root.folders.length === 0
-                text: root.error.length > 0 ? root.error : Translation.tr("No folders here")
+                text: root.error.length > 0 ? root.error : Translation.tr("No directories here")
                 color: root.error.length > 0 ? ClockStyle.colError : ClockStyle.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.smallie
             }
@@ -198,7 +198,7 @@ FmDialog {
         FmField {
             id: newName
             Layout.fillWidth: true
-            placeholder: Translation.tr("New folder here")
+            placeholder: Translation.tr("New directory here")
             onAccepted: root.makeFolder()
         }
         FmIconButton {

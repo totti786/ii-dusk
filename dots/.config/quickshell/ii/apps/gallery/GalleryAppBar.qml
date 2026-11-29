@@ -168,7 +168,7 @@ Item {
                         anchors.fill: parent
                         verticalAlignment: Text.AlignVCenter
                         visible: searchInput.text.length === 0
-                        text: Translation.tr("Search photos, folders, months…")
+                        text: Translation.tr("Search photos, directories, months…")
                         font.pixelSize: 15
                         color: Appearance.colors.colSubtext
                         elide: Text.ElideRight

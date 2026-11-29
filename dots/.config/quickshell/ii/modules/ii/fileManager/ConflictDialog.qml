@@ -24,7 +24,7 @@ FmDialog {
 
     function sizeText(e: var): string {
         if (e.isDir)
-            return Translation.tr("Folder");
+            return Translation.tr("Directory");
         const s = e.size ?? 0;
         if (s < 1024)
             return s + " B";
@@ -72,9 +72,9 @@ FmDialog {
     StyledText {
         Layout.fillWidth: true
         text: root.mismatch
-            ? (root.dst.isDir ? Translation.tr("A folder with this name is already here, and the incoming item is a file. They cannot replace each other; keep both or skip.")
-                              : Translation.tr("A file with this name is already here, and the incoming item is a folder. They cannot replace each other; keep both or skip."))
-            : (root.dst.isDir ? Translation.tr("A folder with the same name is already in this folder.") : Translation.tr("A file with the same name is already in this folder."))
+            ? (root.dst.isDir ? Translation.tr("A directory with this name is already here, and the incoming item is a file. They cannot replace each other; keep both or skip.")
+                              : Translation.tr("A file with this name is already here, and the incoming item is a directory. They cannot replace each other; keep both or skip."))
+            : (root.dst.isDir ? Translation.tr("A directory with the same name is already in this directory.") : Translation.tr("A file with the same name is already in this directory."))
         font.pixelSize: Appearance.font.pixelSize.small
         color: ClockStyle.colOnSurfaceVariant
         wrapMode: Text.WordWrap

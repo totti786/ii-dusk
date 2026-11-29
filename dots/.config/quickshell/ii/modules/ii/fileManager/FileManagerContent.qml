@@ -378,7 +378,7 @@ FocusScope {
                 if (serial !== root.listSerial)
                     return;
                 root.loading = false;
-                if (msg.includes("Not a folder")) {
+                if (/Not a (folder|directory)/.test(msg)) {
                     // A file was asked for: show its folder with the file selected
                     root.go(root.dirname(wanted), wanted);
                     return;
@@ -906,9 +906,9 @@ FocusScope {
 
     function comparePrompt(): void {
         root.openDialog(promptDialog, {
-            title: Translation.tr("Compare folders"),
-            message: Translation.tr("Compare this folder (%1) with another folder.").arg(root.basename(root.path) || "/"),
-            label: Translation.tr("Other folder"), text: root.otherPanePath.length > 0 ? root.otherPanePath : root.path.replace(/\/[^/]*$/, "") + "/",
+            title: Translation.tr("Compare directories"),
+            message: Translation.tr("Compare this directory (%1) with another directory.").arg(root.basename(root.path) || "/"),
+            label: Translation.tr("Other directory"), text: root.otherPanePath.length > 0 ? root.otherPanePath : root.path.replace(/\/[^/]*$/, "") + "/",
             confirmText: Translation.tr("Compare"), selectBase: false,
             onAcceptedFn: t => root.compareFolders(root.path, root.normalize(t))
         });
@@ -1140,10 +1140,10 @@ FocusScope {
     function newFolder(): void {
         if (root.isTrash)
             return;
-        const name = root.uniqueIn(root.path, Translation.tr("New Folder"));
+        const name = root.uniqueIn(root.path, Translation.tr("New Directory"));
         backend.request("mkdir", { dir: root.path, name: name }, {
             done: m => {
-                root.pushUndo({ kind: "create", pairs: [{ dst: m.dst }], label: Translation.tr("new folder") });
+                root.pushUndo({ kind: "create", pairs: [{ dst: m.dst }], label: Translation.tr("new directory") });
                 root.pendingReveal = { path: m.dst, rename: true };
                 root.reload(true);
             },
@@ -1426,7 +1426,7 @@ FocusScope {
     function filterMenu(which: string): var {
         if (which === "kind") {
             return [["", Translation.tr("Any type")], ["image", Translation.tr("Images")], ["video", Translation.tr("Videos")], ["audio", Translation.tr("Audio")],
-                ["document", Translation.tr("Documents")], ["archive", Translation.tr("Archives")], ["code", Translation.tr("Code")], ["folder", Translation.tr("Folders")]]
+                ["document", Translation.tr("Documents")], ["archive", Translation.tr("Archives")], ["code", Translation.tr("Code")], ["folder", Translation.tr("Directories")]]
                 .map(([v, t]) => ({ id: "sf:kind:" + v, text: t, checked: root.searchKind === v ? true : undefined }));
         }
         if (which === "days") {
@@ -1659,7 +1659,7 @@ FocusScope {
             m.push({ id: "cut", text: Translation.tr("Cut"), icon: "content_cut", shortcut: "Ctrl+X" });
             m.push({ id: "copy", text: Translation.tr("Copy"), icon: "content_copy", shortcut: "Ctrl+C" });
             if (single && entry.isDir)
-                m.push({ id: "pasteInto", text: Translation.tr("Paste into folder"), icon: "content_paste", shortcut: "Ctrl+V" });
+                m.push({ id: "pasteInto", text: Translation.tr("Paste into directory"), icon: "content_paste", shortcut: "Ctrl+V" });
             m.push(sep);
             if (single)
                 m.push({ id: "rename", text: Translation.tr("Rename"), icon: "edit", shortcut: "F2" });
@@ -1675,7 +1675,7 @@ FocusScope {
             m.push({ text: Translation.tr("Compress"), icon: "folder_zip", submenu: csub });
             if (root.selection.some(e => e.kind === "archive")) {
                 m.push({ id: "extractHere", text: Translation.tr("Extract here"), icon: "unarchive" });
-                m.push({ id: "extractTo", text: Translation.tr("Extract to folder"), icon: "drive_folder_upload" });
+                m.push({ id: "extractTo", text: Translation.tr("Extract to directory"), icon: "drive_folder_upload" });
             }
 
             // Everything less common sits one level down so the menu stays short
@@ -1684,7 +1684,7 @@ FocusScope {
             more.push({ id: "duplicate", text: Translation.tr("Duplicate"), icon: "difference" });
             more.push({ id: "link", text: Translation.tr("Create link"), icon: "add_link" });
             if (root.searchMode)
-                more.push({ id: "showInFolder", text: Translation.tr("Show in folder"), icon: "folder_open" });
+                more.push({ id: "showInFolder", text: Translation.tr("Show in directory"), icon: "folder_open" });
             more.push(sep);
             more.push({ id: "copyTo", text: Translation.tr("Copy to…"), icon: "file_copy" });
             more.push({ id: "moveTo", text: Translation.tr("Move to…"), icon: "drive_file_move" });
@@ -1709,7 +1709,7 @@ FocusScope {
                 more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy" });
             }
             if (n === 2 && root.selection.every(e => e.isDir))
-                more.push({ id: "compareSel", text: Translation.tr("Compare these folders…"), icon: "compare_arrows" });
+                more.push({ id: "compareSel", text: Translation.tr("Compare these directories…"), icon: "compare_arrows" });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
 
             if (root.selection.every(e => e.isDir)) {
@@ -1718,7 +1718,7 @@ FocusScope {
                 const cs = colors.map(([c, t]) => ({ id: "fcolor:" + c, text: t, icon: "", checked: root.selection.every(e => root.folderColors[e.path] === c) ? true : undefined }));
                 cs.push(sep);
                 cs.push({ id: "fcolor:", text: Translation.tr("Default"), icon: "" });
-                m.push({ text: Translation.tr("Folder colour"), icon: "palette", submenu: cs });
+                m.push({ text: Translation.tr("Directory colour"), icon: "palette", submenu: cs });
             }
             if (root.selection.some(e => e.kind === "image")) {
                 const img = [];
@@ -1733,7 +1733,7 @@ FocusScope {
                 m.push({ text: Translation.tr("Image tools"), icon: "image", submenu: img });
             }
         } else {
-            m.push({ id: "newFolder", text: Translation.tr("New folder"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: !root.writable });
+            m.push({ id: "newFolder", text: Translation.tr("New directory"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: !root.writable });
             m.push({ id: "newFile", text: Translation.tr("New empty file"), icon: "note_add", disabled: !root.writable });
             m.push(sep);
             m.push({ id: "paste", text: Translation.tr("Paste"), icon: "content_paste", shortcut: "Ctrl+V", disabled: !root.writable });
@@ -1747,8 +1747,8 @@ FocusScope {
             more.push({ id: "selectPattern", text: Translation.tr("Select by pattern…"), icon: "filter_alt", shortcut: "Ctrl+S" });
             more.push({ id: "invertSel", text: Translation.tr("Invert selection"), icon: "flip", shortcut: "Ctrl+I" });
             more.push(sep);
-            more.push({ id: "copyPath", text: Translation.tr("Copy folder path"), icon: "link" });
-            more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === root.path) ? Translation.tr("Remove bookmark") : Translation.tr("Bookmark this folder"), icon: "bookmark_add", shortcut: "Ctrl+D" });
+            more.push({ id: "copyPath", text: Translation.tr("Copy directory path"), icon: "link" });
+            more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === root.path) ? Translation.tr("Remove bookmark") : Translation.tr("Bookmark this directory"), icon: "bookmark_add", shortcut: "Ctrl+D" });
             if (root.viewPref)
                 more.push({ id: "forgetView", text: Translation.tr("Use the default view here"), icon: "restart_alt" });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
@@ -1773,7 +1773,7 @@ FocusScope {
 
     function moreMenu(): var {
         const m = [];
-        m.push({ id: "newFolder", text: Translation.tr("New folder"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: root.isTrash });
+        m.push({ id: "newFolder", text: Translation.tr("New directory"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: root.isTrash });
         m.push({ id: "newTab", text: Translation.tr("New tab"), icon: "tab_new_right", shortcut: "Ctrl+T" });
         m.push({ id: "split", text: Translation.tr("Split view"), icon: "vertical_split", checked: root.split, shortcut: "F3" });
         if (root.peerReady)
@@ -1786,17 +1786,17 @@ FocusScope {
             m.push({ id: "zoomOut", text: Translation.tr("Smaller icons"), icon: "zoom_out", shortcut: "Ctrl+-" });
         }
         m.push({ separator: true });
-        m.push({ id: "bookmark", text: Translation.tr("Bookmark this folder"), icon: "bookmark_add", shortcut: "Ctrl+D", disabled: root.isTrash });
+        m.push({ id: "bookmark", text: Translation.tr("Bookmark this directory"), icon: "bookmark_add", shortcut: "Ctrl+D", disabled: root.isTrash });
         m.push({ id: "connect", text: Translation.tr("Connect to server…"), icon: "lan" });
         m.push({ separator: true });
         m.push({ id: "selectPattern", text: Translation.tr("Select by pattern…"), icon: "filter_alt", shortcut: "Ctrl+S" });
         m.push({ id: "invertSel", text: Translation.tr("Invert selection"), icon: "flip", shortcut: "Ctrl+I" });
-        m.push({ id: "diskUsageHere", text: Translation.tr("Disk usage of this folder…"), icon: "pie_chart", disabled: root.isVirtual || root.isTrash });
+        m.push({ id: "diskUsageHere", text: Translation.tr("Disk usage of this directory…"), icon: "pie_chart", disabled: root.isVirtual || root.isTrash });
         m.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy", disabled: root.isVirtual || root.isTrash });
-        m.push({ id: "folderSizes", text: Translation.tr("Show folder sizes"), icon: "straighten", checked: root.cfg.fmFolderSizes });
+        m.push({ id: "folderSizes", text: Translation.tr("Show directory sizes"), icon: "straighten", checked: root.cfg.fmFolderSizes });
         m.push({ id: "terminal", text: Translation.tr("Open terminal here"), icon: "terminal", shortcut: "F4" });
         m.push({ id: "newWindow", text: Translation.tr("New window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
-        m.push({ id: "compareHere", text: Translation.tr("Compare with another folder…"), icon: "compare_arrows", disabled: root.isVirtual || root.isTrash });
+        m.push({ id: "compareHere", text: Translation.tr("Compare with another directory…"), icon: "compare_arrows", disabled: root.isVirtual || root.isTrash });
         m.push({ separator: true });
         if (root.viewPref)
             m.push({ id: "forgetView", text: Translation.tr("Use the default view here"), icon: "restart_alt" });
@@ -2339,7 +2339,7 @@ FocusScope {
                     }
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: root.loadError.length > 0 ? root.loadError : (root.isTrash ? Translation.tr("The Trash is empty") : (root.query.length > 0 ? Translation.tr("No matches") : (root.path.startsWith("recent:") ? Translation.tr("Nothing opened recently") : (root.path.startsWith("starred:") ? Translation.tr("Star files from the right-click menu to find them here") : Translation.tr("This folder is empty")))))
+                        text: root.loadError.length > 0 ? root.loadError : (root.isTrash ? Translation.tr("The Trash is empty") : (root.query.length > 0 ? Translation.tr("No matches") : (root.path.startsWith("recent:") ? Translation.tr("Nothing opened recently") : (root.path.startsWith("starred:") ? Translation.tr("Star files from the right-click menu to find them here") : Translation.tr("This directory is empty")))))
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: ClockStyle.colSubtext
                     }
@@ -2547,7 +2547,7 @@ FocusScope {
             readonly property var rows: [
                 ["Enter", Translation.tr("Open")], ["Space", Translation.tr("Quick look")], ["F2", Translation.tr("Rename")], ["Delete", Translation.tr("Move to Trash")],
                 ["Shift+Delete", Translation.tr("Delete permanently")], ["Ctrl+C / X / V", Translation.tr("Copy / cut / paste")], ["Ctrl+Z", Translation.tr("Undo")],
-                ["F5 / Ctrl+R", Translation.tr("Refresh")], ["F3", Translation.tr("Split view; Tab switches pane")], ["Shift+F5 / F6", Translation.tr("Copy / move to the other pane")], ["Ctrl+A", Translation.tr("Select all")], ["Ctrl+S", Translation.tr("Select by pattern")], ["Ctrl+I", Translation.tr("Invert selection")], ["Middle click", Translation.tr("Open a folder in a new tab")], ["Ctrl+Shift+N", Translation.tr("New folder")], ["Ctrl+T / W", Translation.tr("New tab / close tab")],
+                ["F5 / Ctrl+R", Translation.tr("Refresh")], ["F3", Translation.tr("Split view; Tab switches pane")], ["Shift+F5 / F6", Translation.tr("Copy / move to the other pane")], ["Ctrl+A", Translation.tr("Select all")], ["Ctrl+S", Translation.tr("Select by pattern")], ["Ctrl+I", Translation.tr("Invert selection")], ["Middle click", Translation.tr("Open a directory in a new tab")], ["Ctrl+Shift+N", Translation.tr("New directory")], ["Ctrl+T / W", Translation.tr("New tab / close tab")],
                 ["Ctrl+L", Translation.tr("Edit the path")], ["Ctrl+F", Translation.tr("Search")], ["Ctrl+H", Translation.tr("Show hidden files")],
                 ["Ctrl+1 / 2", Translation.tr("Icon / list view")], ["Alt+← → ↑", Translation.tr("Back, forward, up")], ["Alt+Enter", Translation.tr("Properties")],
                 ["F4 / Ctrl+Alt+T", Translation.tr("Open a terminal here")], ["Ctrl+Alt+N", Translation.tr("New window")], ["Menu / Shift+F10", Translation.tr("Context menu")],

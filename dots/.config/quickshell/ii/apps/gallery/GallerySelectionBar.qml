@@ -63,7 +63,7 @@ Item {
                 Layout.leftMargin: 8
                 Layout.topMargin: 2
                 Layout.bottomMargin: 4
-                text: Translation.tr("MOVE TO FOLDER")
+                text: Translation.tr("MOVE TO DIRECTORY")
                 font.family: Appearance.font.family.main
                 font.pixelSize: 11
                 font.letterSpacing: 0.8
@@ -142,7 +142,7 @@ Item {
                     }
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Choose another folder…")
+                        text: Translation.tr("Choose another directory…")
                         font.family: Appearance.font.family.main
                         font.pixelSize: 14
                         color: Appearance.colors.colOnSurface
@@ -249,7 +249,7 @@ Item {
                     iconSize: 21
                     color: root.moveMenuOpen ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
                 }
-                StyledToolTip { requireOverlay: false; text: Translation.tr("Move to folder") }
+                StyledToolTip { requireOverlay: false; text: Translation.tr("Move to directory") }
             }
 
             // Send to phone batch (via ii tools)

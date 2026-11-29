@@ -362,7 +362,7 @@ QtObject {
             return;
         store.hiddenAlbums = [];
         store.savePrefs();
-        store.showSnack(Translation.tr("All hidden folders restored"), "", null);
+        store.showSnack(Translation.tr("All hidden directories restored"), "", null);
     }
 
     readonly property var albumsData: {
@@ -618,7 +618,7 @@ QtObject {
                 store.unhideAlbum(existing.name);
                 return;
             }
-            store.showSnack(Translation.tr("Folder is already in library"), "", null);
+            store.showSnack(Translation.tr("Directory is already in library"), "", null);
             return;
         }
         let cleanName = String(name ?? "").trim();

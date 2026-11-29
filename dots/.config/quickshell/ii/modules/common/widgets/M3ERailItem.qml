@@ -56,7 +56,7 @@ RippleButton {
     readonly property real rBig: Math.round(23 * Appearance.rounding.scale)
     readonly property real rSmall: Math.round(6 * Appearance.rounding.scale)
 
-    implicitHeight: 46
+    implicitHeight: root.collapsed ? 52 : 46
     padding: 0
     toggled: root.current
 
@@ -114,17 +114,20 @@ RippleButton {
                     width: 32
                     height: 32
                     radius: 16
-                    color: root.current
-                        ? Qt.alpha(Appearance.colors.colOnPrimary, 0.14)
-                        : (root.dragOver
-                            ? Qt.alpha(Appearance.colors.colOnTertiaryContainer, 0.14)
-                            : Appearance.colors.colLayer1)
+                    // Collapsed, the row itself is the button: a circle inside it reads as a second one
+                    color: root.collapsed
+                        ? "transparent"
+                        : (root.current
+                            ? Qt.alpha(Appearance.colors.colOnPrimary, 0.14)
+                            : (root.dragOver
+                                ? Qt.alpha(Appearance.colors.colOnTertiaryContainer, 0.14)
+                                : Appearance.colors.colLayer1))
 
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: root.dragOver ? "download" : root.symbol
-                        iconSize: 18
-                        fill: 1
+                        iconSize: root.collapsed ? 22 : 18
+                        fill: (!root.collapsed || root.current) ? 1 : 0
                         color: root.fgColor
                     }
                 }

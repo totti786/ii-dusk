@@ -390,7 +390,7 @@ def op_list(req: dict, job: Job | None = None) -> dict:
                 "thumbable": [m for m in {e["mime"] for e in ents} if m in thumbnailers()]}
     p = os.path.abspath(os.path.expanduser(path))
     if not os.path.isdir(p):
-        raise OSError(f"Not a folder: {p}")
+        raise OSError(f"Not a directory: {p}")
     entries: list[dict] = []
     mimes: set[str] = set()
     streamed = False
@@ -690,7 +690,7 @@ class Transfer:
     def remove(self, path: str, what: str = "dst") -> None:
         if self.is_real_dir(path):
             if what == "dst":
-                raise OSError(f"{os.path.basename(path)}: refusing to delete a folder to make room")
+                raise OSError(f"{os.path.basename(path)}: refusing to delete a directory to make room")
             shutil.rmtree(path)
         else:
             os.unlink(path)
@@ -1410,7 +1410,7 @@ def op_extract(req: dict, job: Job) -> dict:
     password = req.get("password") or ""
     parent = req.get("dest") or base
     if not os.access(parent, os.W_OK):
-        raise OSError("This folder is read-only")
+        raise OSError("This directory is read-only")
     send({"id": req["id"], "event": "progress", "done": 0, "total": 0, "current": os.path.basename(arc)})
     tmp = tempfile.mkdtemp(prefix=".fm-extract-", dir=parent)
     try:
@@ -2436,12 +2436,12 @@ def op_unwatch(req: dict, job: Job) -> dict:
 def op_transfer(req: dict, job: Job) -> dict:
     t = Transfer(job, req["mode"], req["srcs"], req["dest"], req["id"], req.get("names"))
     if not os.path.isdir(req["dest"]):
-        raise OSError("The destination is not a folder")
+        raise OSError("The destination is not a directory")
     # Refuse to put a folder inside itself
     for s in req["srcs"]:
         if os.path.isdir(s) and (os.path.abspath(req["dest"]) + "/").startswith(os.path.abspath(s) + "/"):
             if req["mode"] == "move" or os.path.abspath(req["dest"]) != os.path.dirname(os.path.abspath(s)):
-                raise OSError("A folder cannot be copied into itself")
+                raise OSError("A directory cannot be copied into itself")
     return t.run()
 
 
@@ -2568,7 +2568,7 @@ def op_compare(req: dict, job: Job) -> dict:
     b = os.path.abspath(os.path.expanduser(req["b"]))
     for d in (a, b):
         if not os.path.isdir(d):
-            raise OSError("Both sides must be folders")
+            raise OSError("Both sides must be directories")
     wa = _walk_rel(a, job)
     wb = _walk_rel(b, job)
     only_a, only_b, differ = [], [], []

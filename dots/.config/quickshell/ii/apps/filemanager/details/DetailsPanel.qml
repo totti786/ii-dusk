@@ -70,14 +70,14 @@ M3ESideSheetSlot {
     readonly property string contextLabel: {
         if (root.singleItem) {
             const isDir = !!(root.singleItem.isDir || root.singleItem.kind === "folder");
-            return isDir ? Translation.tr("Folder") : Translation.tr(Fmt.kindInfo(root.singleItem.kind).label);
+            return isDir ? Translation.tr("Directory") : Translation.tr(Fmt.kindInfo(root.singleItem.kind).label);
         }
         if (root.selectedObjects.length > 1) return Translation.tr("Selection");
         if (root.currentDiskRoot) return Translation.tr("Drive");
         if (root.loc === "repos") return root.store?.repoSel ? Translation.tr("Repository") : Translation.tr("Git overview");
         if (root.loc === "home") return Translation.tr("Overview");
         if (root.store?.isVirtual(root.loc)) return Translation.tr(root.store.locationLabel(root.loc));
-        return Translation.tr("This folder");
+        return Translation.tr("This directory");
     }
 
     onCanEnlargeChanged: if (!canEnlarge && wide) wide = false

@@ -168,7 +168,7 @@ ColumnLayout {
 
                 StyledText {
                     Layout.topMargin: 4
-                    text: Translation.tr("%1 in this folder").arg(Fmt.fmtSize(root.totalBytes, 1).split(" ")[1] || "B")
+                    text: Translation.tr("%1 in this directory").arg(Fmt.fmtSize(root.totalBytes, 1).split(" ")[1] || "B")
                     font.family: FileManagerStyle.fontDigits
                     font.pixelSize: 15
                     font.weight: Font.Bold
@@ -179,7 +179,7 @@ ColumnLayout {
                 Row {
                     Layout.topMargin: 12
                     spacing: 16
-                    StyledText { text: `${root.folderCount} ${Translation.tr("folders")}`; font.pixelSize: 12; font.weight: Font.DemiBold; opacity: 0.85; color: root.folderHue.onContainer }
+                    StyledText { text: `${root.folderCount} ${Translation.tr("directories")}`; font.pixelSize: 12; font.weight: Font.DemiBold; opacity: 0.85; color: root.folderHue.onContainer }
                     StyledText { text: `${root.fileCount} ${Translation.tr("files")}`; font.pixelSize: 12; font.weight: Font.DemiBold; opacity: 0.85; color: root.folderHue.onContainer }
                     StyledText { text: `${(root.items ?? []).length} ${Translation.tr("total")}`; font.pixelSize: 12; font.weight: Font.DemiBold; opacity: 0.85; color: root.folderHue.onContainer }
                 }

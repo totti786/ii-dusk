@@ -42,7 +42,7 @@ ColumnLayout {
             const info = Fmt.kindInfo(k);
             entries.push({
                 kind: k,
-                label: k === "folder" ? Translation.tr("Folders") : Translation.tr(info.label),
+                label: k === "folder" ? Translation.tr("Directories") : Translation.tr(info.label),
                 hue: info.hue,
                 bytes: byKind[k] || 0,
                 count: countByKind[k] || 0,

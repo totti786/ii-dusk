@@ -184,7 +184,7 @@ FmDialog {
     }
 
     actions: [
-        FmButton { text: Translation.tr("Open this folder"); onClicked: { root.openFolder(root.path); root.close(); } },
+        FmButton { text: Translation.tr("Open this directory"); onClicked: { root.openFolder(root.path); root.close(); } },
         FmButton { text: Translation.tr("Close"); kind: "tonal"; onClicked: root.close() }
     ]
 }

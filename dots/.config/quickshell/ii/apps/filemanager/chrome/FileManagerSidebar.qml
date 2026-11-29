@@ -240,7 +240,7 @@ Item {
         const music = FileUtils.trimFileProtocol(Directories.music);
         const videos = FileUtils.trimFileProtocol(Directories.videos);
         return [
-            { key: "home-dir", label: Translation.tr("Home folder"), icon: "home", loc: home },
+            { key: "home-dir", label: Translation.tr("Home"), icon: "home", loc: home },
             { key: "desktop", label: Translation.tr("Desktop"), icon: "desktop_windows", loc: desktop },
             { key: "documents", label: Translation.tr("Documents"), icon: "description", loc: docs },
             { key: "downloads", label: Translation.tr("Downloads"), icon: "download", loc: dl },
@@ -503,14 +503,13 @@ Item {
                     width: railFlick.width
                     spacing: 0
 
-                    // Top virtual destinations (Home / Recent / Starred)
+                    // Top virtual destinations (Recent / Starred)
                     M3ERailGroup {
                         Layout.fillWidth: true
                         Layout.topMargin: 4
                         collapsed: root.collapsed
                         currentLoc: root.currentLoc
                         rows: [
-                            { key: "home", label: Translation.tr("Home"), icon: "space_dashboard", loc: "home" },
                             { key: "recent", label: Translation.tr("Recent"), icon: "schedule", loc: "recent" },
                             { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
                         ]
@@ -519,8 +518,9 @@ Item {
                             onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
                     }
 
-                    // GitHub section
+                    // GitHub section: hidden until the Repositories page exists (upstream phase 9)
                     M3ECollapsibleSection {
+                        visible: false
                         Layout.fillWidth: true
                         title: Translation.tr("GitHub")
                         collapsed: root.collapsed

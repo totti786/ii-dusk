@@ -47,6 +47,17 @@ Item {
         proc.write(JSON.stringify({ op: "resolve", target: id, action: action, all: all, name: name }) + "\n");
     }
 
+    /// An already installed fm-helper still words a few of its errors with "folder"
+    function wording(text): string {
+        return String(text)
+            .replace("Not a folder: ", "Not a directory: ")
+            .replace("This folder is read-only", "This directory is read-only")
+            .replace("The destination is not a folder", "The destination is not a directory")
+            .replace("A folder cannot be copied into itself", "A directory cannot be copied into itself")
+            .replace("refusing to delete a folder to make room", "refusing to delete a directory to make room")
+            .replace("Both sides must be folders", "Both sides must be directories");
+    }
+
     function handle(line: string): void {
         let m;
         try {
@@ -66,6 +77,12 @@ Item {
         const h = root.pending[m.id];
         if (!h)
             return;
+        if (typeof m.message === "string")
+            m.message = root.wording(m.message);
+        if (typeof m.error === "string")
+            m.error = root.wording(m.error);
+        if (Array.isArray(m.errors))
+            m.errors = m.errors.map(e => root.wording(e));
         if (m.event === "result") {
             delete root.pending[m.id];
             if (h.done)

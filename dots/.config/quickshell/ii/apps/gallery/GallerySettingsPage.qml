@@ -553,7 +553,7 @@ Flickable {
 
                     StyledText {
                         textFormat: Text.RichText
-                        text: Translation.tr("Timeline <span style='color:%1; font-style:italic'>folders</span>").arg(Appearance.colors.colPrimary)
+                        text: Translation.tr("Timeline <span style='color:%1; font-style:italic'>directories</span>").arg(Appearance.colors.colPrimary)
                         font.pixelSize: 24
                         font.variableAxes: ({ "wght": 580, "wdth": 110, "ROND": 100 })
                         color: Appearance.colors.colOnSurface
@@ -561,7 +561,7 @@ Flickable {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: Translation.tr("Choose where Home photos and videos come from. Albums always show all folders.")
+                        text: Translation.tr("Choose where Home photos and videos come from. Albums always show all directories.")
                         font.pixelSize: 14
                         color: Appearance.colors.colOnSurfaceVariant
                         wrapMode: Text.WordWrap
@@ -670,7 +670,7 @@ Flickable {
                                                 ? Appearance.m3colors.m3onErrorContainer
                                                 : Appearance.colors.colOnSurfaceVariant
                                         }
-                                        StyledToolTip { text: Translation.tr("Remove folder") }
+                                        StyledToolTip { text: Translation.tr("Remove directory") }
                                     }
 
                                     StyledSwitch {
@@ -693,7 +693,7 @@ Flickable {
                         SettingToggleRow {
                             isLast: true
                             icon: "account_tree"
-                            title: Translation.tr("Include subfolders")
+                            title: Translation.tr("Include subdirectories")
                             help: Translation.tr("e.g. Pictures › Wallpapers, Downloads › Phone")
                             checked: store.includeSub
                             shapeEnum: root.rowShapes[4]
@@ -727,7 +727,7 @@ Flickable {
                                 color: Appearance.colors.colOnSurface
                             }
                             StyledText {
-                                text: Translation.tr("Add folder")
+                                text: Translation.tr("Add directory")
                                 font.pixelSize: 14
                                 font.weight: Font.DemiBold
                                 color: Appearance.colors.colOnSurface
@@ -779,7 +779,7 @@ Flickable {
                                     Layout.bottomMargin: 6
                                     spacing: 2
                                     StyledText {
-                                        text: Translation.tr("items across %1 folders").arg(store.folders.length)
+                                        text: Translation.tr("items across %1 directories").arg(store.folders.length)
                                         font.pixelSize: 15
                                         font.weight: Font.DemiBold
                                         color: Appearance.colors.colOnSurface

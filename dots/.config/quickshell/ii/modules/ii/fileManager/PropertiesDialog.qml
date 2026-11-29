@@ -115,7 +115,7 @@ FmDialog {
     Row2 {
         visible: (root.info.isDir ?? false) || root.info.multiple === true
         k: Translation.tr("Contents")
-        v: Translation.tr("%1 files, %2 folders").arg(root.info.files ?? 0).arg(Math.max(0, (root.info.folders ?? 0) - (root.info.multiple ? 0 : 1)))
+        v: Translation.tr("%1 files, %2 directories").arg(root.info.files ?? 0).arg(Math.max(0, (root.info.folders ?? 0) - (root.info.multiple ? 0 : 1)))
     }
     Row2 { visible: (root.info.isLink ?? false); k: Translation.tr("Links to"); v: root.info.target ?? "" }
     Row2 { visible: !root.info.multiple; k: Translation.tr("Modified"); v: root.when(root.info.mtime) }

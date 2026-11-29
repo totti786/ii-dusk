@@ -232,7 +232,7 @@ ColumnLayout {
     // ── Folders by usage (real async du) ────────────────────────────────
     DetailsSectionTitle {
         visible: root.duRows.length > 0
-        title: Translation.tr("Folders by usage")
+        title: Translation.tr("Directories by usage")
         trailing: Translation.tr("of %1").arg(Fmt.fmtSize(root.usedBytes, 0))
     }
 

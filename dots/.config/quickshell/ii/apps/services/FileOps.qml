@@ -183,7 +183,7 @@ Singleton {
                     dir: { path: path, totalBytes: m.total ?? 0, freeBytes: m.free ?? 0 }
                 });
             },
-            error: msg => done({ ok: false, items: [], error: msg, notFolder: msg.indexOf("Not a folder") >= 0 })
+            error: msg => done({ ok: false, items: [], error: msg, notFolder: /Not a (folder|directory)/.test(msg) })
         });
     }
 
@@ -473,7 +473,7 @@ Singleton {
     }
 
     function createFolder(dir: string, name: string, done: var): void {
-        root._create("mkdir", dir, name.length > 0 ? name : Translation.tr("New Folder"), Translation.tr("new folder"), done, 1);
+        root._create("mkdir", dir, name.length > 0 ? name : Translation.tr("New Directory"), Translation.tr("new directory"), done, 1);
     }
 
     function createFile(dir: string, name: string, done: var): void {

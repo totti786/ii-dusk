@@ -406,9 +406,9 @@ Item {
     function comparePrompt(v: var): void {
         const here = v.loc, peer = root.peerDir(v);
         root.openDialog(promptComp, {
-            title: Translation.tr("Compare folders"),
-            message: Translation.tr("Compare this folder (%1) with another folder.").arg(FileOps.basename(here) || "/"),
-            label: Translation.tr("Other folder"), text: peer.length > 0 ? peer : here.replace(/\/[^/]*$/, "") + "/",
+            title: Translation.tr("Compare directories"),
+            message: Translation.tr("Compare this directory (%1) with another directory.").arg(FileOps.basename(here) || "/"),
+            label: Translation.tr("Other directory"), text: peer.length > 0 ? peer : here.replace(/\/[^/]*$/, "") + "/",
             confirmText: Translation.tr("Compare"), selectBase: false
         }, dialog => dialog.accepted.connect(text => {
             root.closeDialog();
@@ -492,7 +492,7 @@ Item {
         // Quick Share lives in the shell, and shares files only
         const folders = list.filter(p => FileOps.known[p]?.isDir);
         if (folders.length > 0) {
-            root.toast(Translation.tr("Folders can’t be shared; compress them first"), "folder_zip");
+            root.toast(Translation.tr("Directories can’t be shared; compress them first"), "folder_zip");
             return;
         }
         Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "quickshare", "shareList", JSON.stringify(list)]);
@@ -665,7 +665,7 @@ Item {
             m.push({ id: "cut", text: Translation.tr("Cut"), icon: "content_cut", shortcut: "Ctrl+X" });
             m.push({ id: "copy", text: Translation.tr("Copy"), icon: "content_copy", shortcut: "Ctrl+C" });
             if (single && entry.isDir)
-                m.push({ id: "pasteInto", text: Translation.tr("Paste into folder"), icon: "content_paste" });
+                m.push({ id: "pasteInto", text: Translation.tr("Paste into directory"), icon: "content_paste" });
             m.push({ id: "rename", text: single ? Translation.tr("Rename") : Translation.tr("Rename %1 items…").arg(n), icon: single ? "edit" : "edit_note", shortcut: "F2" });
             m.push({ id: "trash", text: Translation.tr("Move to Trash"), icon: "delete", shortcut: "Del", danger: true });
             m.push(sep);
@@ -676,7 +676,7 @@ Item {
             m.push({ text: Translation.tr("Compress"), icon: "folder_zip", submenu: csub });
             if (sel.some(e => e.kind === "archive")) {
                 m.push({ id: "extractHere", text: Translation.tr("Extract here"), icon: "unarchive" });
-                m.push({ id: "extractTo", text: Translation.tr("Extract to folder"), icon: "drive_folder_upload" });
+                m.push({ id: "extractTo", text: Translation.tr("Extract to directory"), icon: "drive_folder_upload" });
             }
 
             // Everything less common sits one level down so the menu stays short
@@ -685,7 +685,7 @@ Item {
             more.push({ id: "duplicate", text: Translation.tr("Duplicate"), icon: "difference", disabled: !v.canWrite });
             more.push({ id: "link", text: Translation.tr("Create link"), icon: "add_link", disabled: !v.canWrite });
             if (v.searchQuery.length > 0 || v.loc === "recent" || v.loc === "starred")
-                more.push({ id: "showInFolder", text: Translation.tr("Show in folder"), icon: "folder_open" });
+                more.push({ id: "showInFolder", text: Translation.tr("Show in directory"), icon: "folder_open" });
             more.push(sep);
             more.push({ id: "copyTo", text: Translation.tr("Copy to…"), icon: "file_copy" });
             more.push({ id: "moveTo", text: Translation.tr("Move to…"), icon: "drive_file_move" });
@@ -707,7 +707,7 @@ Item {
                 more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy" });
             }
             if (n === 2 && sel.every(e => e.isDir))
-                more.push({ id: "compareSel", text: Translation.tr("Compare these folders…"), icon: "compare_arrows" });
+                more.push({ id: "compareSel", text: Translation.tr("Compare these directories…"), icon: "compare_arrows" });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
             if (sel.some(e => e.kind === "image")) {
                 const img = [75, 50, 25].map(pct => ({ id: "img:resize:" + pct, text: Translation.tr("Resize to %1%").arg(pct), icon: "" }));
@@ -723,7 +723,7 @@ Item {
             const starred = sel.every(e => root.store.isStarred(e.path));
             m.push({ id: "star", text: starred ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), icon: "star" });
         } else {
-            m.push({ id: "newFolder", text: Translation.tr("New folder"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: !v.canWrite });
+            m.push({ id: "newFolder", text: Translation.tr("New directory"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: !v.canWrite });
             m.push({ id: "newFile", text: Translation.tr("New empty file"), icon: "note_add", shortcut: "Ctrl+N", disabled: !v.canWrite });
             m.push(sep);
             m.push({ id: "paste", text: Translation.tr("Paste"), icon: "content_paste", shortcut: "Ctrl+V", disabled: !v.canWrite });
@@ -733,20 +733,20 @@ Item {
             m.push({ text: Translation.tr("Sort by"), icon: "sort", submenu: root.sortItems(v) });
             m.push({ id: "view", text: v.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), icon: v.viewMode === "grid" ? "view_list" : "grid_view" });
             m.push({ id: "hidden", text: Translation.tr("Show hidden files"), checked: root.store.showHidden, shortcut: "Ctrl+H" });
-            m.push({ id: "folderSizes", text: Translation.tr("Show folder sizes"), icon: "straighten", checked: root.store.showFolderSizes ? true : undefined });
+            m.push({ id: "folderSizes", text: Translation.tr("Show directory sizes"), icon: "straighten", checked: root.store.showFolderSizes ? true : undefined });
             const more = [];
             more.push({ id: "selectPattern", text: Translation.tr("Select by pattern…"), icon: "filter_alt", shortcut: "Ctrl+S" });
             more.push({ id: "invertSel", text: Translation.tr("Invert selection"), icon: "flip", shortcut: "Ctrl+I" });
             more.push(sep);
-            more.push({ id: "copyPath", text: Translation.tr("Copy folder path"), icon: "link" });
-            more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === v.loc) ? Translation.tr("Remove bookmark") : Translation.tr("Bookmark this folder"), icon: "bookmark_add", shortcut: "Ctrl+D", disabled: !v.canWrite });
+            more.push({ id: "copyPath", text: Translation.tr("Copy directory path"), icon: "link" });
+            more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === v.loc) ? Translation.tr("Remove bookmark") : Translation.tr("Bookmark this directory"), icon: "bookmark_add", shortcut: "Ctrl+D", disabled: !v.canWrite });
             more.push({ id: "split", text: Translation.tr("Split view"), icon: "vertical_split", checked: root.store.splitActive ? true : undefined, shortcut: "F3" });
             if (peer.length > 0)
                 more.push({ id: "comparePanes", text: Translation.tr("Compare the two panes"), icon: "compare_arrows" });
             more.push(sep);
-            more.push({ id: "diskUsageHere", text: Translation.tr("Disk usage of this folder…"), icon: "pie_chart", disabled: !v.canWrite });
+            more.push({ id: "diskUsageHere", text: Translation.tr("Disk usage of this directory…"), icon: "pie_chart", disabled: !v.canWrite });
             more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy", disabled: !v.canWrite });
-            more.push({ id: "compareHere", text: Translation.tr("Compare with another folder…"), icon: "compare_arrows", disabled: !v.canWrite });
+            more.push({ id: "compareHere", text: Translation.tr("Compare with another directory…"), icon: "compare_arrows", disabled: !v.canWrite });
             more.push({ id: "newWindow", text: Translation.tr("New window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
             more.push(sep);
             if (v.hasOwnView)
@@ -1192,7 +1192,7 @@ Item {
                     ["Shift+Delete", Translation.tr("Delete permanently")], ["Ctrl+C / X / V", Translation.tr("Copy / cut / paste")], ["Ctrl+Z", Translation.tr("Undo")],
                     ["F5 / Ctrl+R", Translation.tr("Refresh")], ["F3", Translation.tr("Split view; Tab switches pane")], ["Shift+F5 / F6", Translation.tr("Copy / move to the other pane")],
                     ["Ctrl+A", Translation.tr("Select all")], ["Ctrl+S", Translation.tr("Select by pattern")], ["Ctrl+I", Translation.tr("Invert selection")],
-                    ["Middle click", Translation.tr("Open a folder in a new tab")], ["Ctrl+Shift+N", Translation.tr("New folder")], ["Ctrl+N", Translation.tr("New empty file")],
+                    ["Middle click", Translation.tr("Open a directory in a new tab")], ["Ctrl+Shift+N", Translation.tr("New directory")], ["Ctrl+N", Translation.tr("New empty file")],
                     ["Ctrl+T / W", Translation.tr("New tab / close tab")], ["Ctrl+L", Translation.tr("Edit the path")], ["Ctrl+F", Translation.tr("Search")],
                     ["Ctrl+H", Translation.tr("Show hidden files")], ["Ctrl+1 / 2", Translation.tr("Icon / list view")], ["Alt+← → ↑", Translation.tr("Back, forward, up")],
                     ["Alt+Enter", Translation.tr("Properties")], ["F4 / Ctrl+Alt+T", Translation.tr("Open a terminal here")], ["Ctrl+Alt+N", Translation.tr("New window")],
