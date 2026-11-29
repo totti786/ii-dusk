@@ -421,6 +421,7 @@ ApplicationWindow {
             // Window-level overlays (0 RAM when closed via internal Loaders)
             M3EGroupedMenu {
                 id: contextMenu
+                mirrored: Translation.isRtl
             }
 
             // Menus, dialogs, transfers and name clashes

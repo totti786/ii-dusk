@@ -619,6 +619,7 @@ Item {
     }
 
     /// The menu for the selection, or for the folder itself when `entry` is null
+    /// The right-click menu: upstream's groups and entries, with the rest added to them
     function buildMenu(v: var, entry: var, actions: var, apps: var): var {
         const sep = { separator: true };
         const m = [];
@@ -627,49 +628,50 @@ Item {
         if (v.isTrash) {
             if (entry) {
                 m.push({ id: "restore", text: n > 1 ? Translation.tr("Restore %1 items").arg(n) : Translation.tr("Restore"), icon: "restore_from_trash" });
-                m.push({ id: "delete", text: Translation.tr("Delete permanently"), icon: "delete_forever", danger: true, shortcut: "Del" });
                 m.push(sep);
                 m.push({ id: "properties", text: Translation.tr("Properties"), icon: "info" });
+                m.push(sep);
+                m.push({ id: "delete", text: Translation.tr("Delete permanently"), icon: "delete_forever", danger: true, shortcut: "Del" });
             } else {
-                m.push({ id: "emptyTrash", text: Translation.tr("Empty Trash"), icon: "delete_forever", danger: true, disabled: v.rawItems.length === 0 });
                 m.push({ id: "selectAll", text: Translation.tr("Select all"), icon: "select_all", shortcut: "Ctrl+A" });
+                m.push(sep);
+                m.push({ id: "emptyTrash", text: Translation.tr("Empty trash"), icon: "delete_forever", danger: true, disabled: v.rawItems.length === 0 });
             }
             return m;
         }
         const peer = root.peerDir(v);
+        // "Open in terminal" is built in, so Thunar's stock terminal action would be a second one
+        const custom = root._actionItems(actions.filter(a => !/--launch\s+TerminalEmulator/.test(String(a.command ?? ""))));
         if (entry) {
             const single = n === 1;
-            m.push({ id: "open", text: Translation.tr("Open"), icon: entry.isDir ? "folder_open" : "open_in_new", shortcut: "Enter" });
+            m.push({ id: "open", text: Translation.tr("Open"), icon: "open_in_new", shortcut: "Enter" });
+            if (single && !entry.isDir) {
+                const list = apps.map(a => ({ id: "app:" + a.id, text: a.name + (a.default ? Translation.tr("  (default)") : ""), icon: "apps", themeIcon: a.icon }));
+                if (list.length > 0)
+                    list.push(sep);
+                list.push({ id: "openWith", text: Translation.tr("Other application…"), icon: "more_horiz" });
+                m.push({ text: Translation.tr("Open with"), icon: "apps", submenu: list });
+            }
             if (single && entry.isDir) {
                 m.push({ id: "newTab", text: Translation.tr("Open in new tab"), icon: "tab" });
                 if (peer.length > 0)
                     m.push({ id: "otherPane", text: Translation.tr("Open in other pane"), icon: "view_column_2" });
-            }
-            if (single && !entry.isDir) {
-                const sub = apps.map(a => ({ id: "app:" + a.id, text: a.name + (a.default ? Translation.tr("  (default)") : ""), icon: "" }));
-                if (sub.length > 0)
-                    sub.push(sep);
-                sub.push({ id: "openWith", text: Translation.tr("Other application…"), icon: "" });
-                m.push({ text: Translation.tr("Open with"), icon: "apps", submenu: sub });
+                m.push({ id: "terminal", text: Translation.tr("Open in terminal"), icon: "terminal", shortcut: "F4" });
             }
             // chmod leaves links alone, so they get no entry
             if (sel.every(e => e.name.length > 0 && e.path.toLowerCase().endsWith(".desktop") && !e.isLink)) {
                 const off = sel.every(e => FileOps.isExecutable(e));
                 m.push({ id: off ? "execOff" : "execOn", text: off ? Translation.tr("Remove executable permission") : Translation.tr("Make executable"), icon: off ? "block" : "rocket_launch" });
             }
-            if (root.phones.length > 0)
-                m.push({ text: Translation.tr("Send to phone"), icon: "send_to_mobile", submenu: root.phones.map(d => ({ id: "kdcSend:" + d.id, text: d.name, icon: "smartphone" })) });
-            if (sel.every(e => !e.isDir))
-                m.push({ id: "quickShare", text: Translation.tr("Share with Quick Share"), icon: "share" });
             m.push(sep);
             m.push({ id: "cut", text: Translation.tr("Cut"), icon: "content_cut", shortcut: "Ctrl+X" });
             m.push({ id: "copy", text: Translation.tr("Copy"), icon: "content_copy", shortcut: "Ctrl+C" });
             if (single && entry.isDir)
                 m.push({ id: "pasteInto", text: Translation.tr("Paste into directory"), icon: "content_paste" });
-            m.push({ id: "rename", text: single ? Translation.tr("Rename") : Translation.tr("Rename %1 items…").arg(n), icon: single ? "edit" : "edit_note", shortcut: "F2" });
-            m.push({ id: "trash", text: Translation.tr("Move to Trash"), icon: "delete", shortcut: "Del", danger: true });
+            m.push({ id: "rename", text: single ? Translation.tr("Rename") : Translation.tr("Rename %1 items…").arg(n), icon: "drive_file_rename_outline", shortcut: "F2" });
             m.push(sep);
-            const csub = ["zip", "7z", "tar.gz", "tar.xz", "tar.zst"].map(f => ({ id: "compress:" + f, text: "." + f, icon: "" }));
+
+            const csub = ["zip", "7z", "tar.gz", "tar.xz", "tar.zst"].map(f => ({ id: "compress:" + f, text: "." + f, icon: "folder_zip" }));
             csub.push(sep);
             csub.push({ id: "compressEnc:zip", text: Translation.tr(".zip with a password…"), icon: "lock" });
             csub.push({ id: "compressEnc:7z", text: Translation.tr(".7z with a password…"), icon: "lock" });
@@ -678,6 +680,20 @@ Item {
                 m.push({ id: "extractHere", text: Translation.tr("Extract here"), icon: "unarchive" });
                 m.push({ id: "extractTo", text: Translation.tr("Extract to directory"), icon: "drive_folder_upload" });
             }
+            if (single && entry.kind === "image" && entry.mime !== "image/svg+xml")
+                m.push({ id: "wallpaper", text: Translation.tr("Set as wallpaper"), icon: "wallpaper" });
+            if (sel.some(e => e.kind === "image")) {
+                const img = [75, 50, 25].map(pct => ({ id: "img:resize:" + pct, text: Translation.tr("Resize to %1%").arg(pct), icon: "photo_size_select_large" }));
+                img.push(sep);
+                for (const f of ["png", "jpg", "webp"])
+                    img.push({ id: "img:convert:" + f, text: Translation.tr("Convert to %1").arg(f.toUpperCase()), icon: "transform" });
+                img.push(sep);
+                img.push({ id: "img:rotate:90", text: Translation.tr("Rotate right"), icon: "rotate_right" });
+                img.push({ id: "img:rotate:-90", text: Translation.tr("Rotate left"), icon: "rotate_left" });
+                m.push({ text: Translation.tr("Image tools"), icon: "image", submenu: img });
+            }
+            if (root.phones.length > 0)
+                m.push({ text: Translation.tr("Send to phone"), icon: "send_to_mobile", submenu: root.phones.map(d => ({ id: "kdcSend:" + d.id, text: d.name, icon: "smartphone" })) });
 
             // Everything less common sits one level down so the menu stays short
             const more = [];
@@ -694,14 +710,12 @@ Item {
                 more.push({ id: "toPaneMove", text: Translation.tr("Move to the other pane"), icon: "drive_file_move", shortcut: "Shift+F6" });
             }
             more.push(sep);
-            if (single && entry.isDir)
-                more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === entry.path) ? Translation.tr("Remove bookmark") : Translation.tr("Add to bookmarks"), icon: "bookmark_add", shortcut: "Ctrl+D" });
-            if (single && entry.kind === "image" && entry.mime !== "image/svg+xml")
-                more.push({ id: "wallpaper", text: Translation.tr("Set as wallpaper"), icon: "wallpaper" });
+            if (sel.every(e => !e.isDir))
+                more.push({ id: "quickShare", text: Translation.tr("Share with Quick Share"), icon: "share" });
             if (single && !entry.isDir)
                 more.push({ id: "checksums", text: Translation.tr("Checksums…"), icon: "fingerprint" });
             if (single && entry.isDir) {
-                more.push({ id: "terminal", text: Translation.tr("Open in terminal"), icon: "terminal", shortcut: "F4" });
+                more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === entry.path) ? Translation.tr("Remove bookmark") : Translation.tr("Add to bookmarks"), icon: "bookmark_add", shortcut: "Ctrl+D" });
                 more.push({ id: "newWindow", text: Translation.tr("Open in new window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
                 more.push({ id: "diskUsage", text: Translation.tr("Disk usage…"), icon: "pie_chart" });
                 more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy" });
@@ -709,38 +723,33 @@ Item {
             if (n === 2 && sel.every(e => e.isDir))
                 more.push({ id: "compareSel", text: Translation.tr("Compare these directories…"), icon: "compare_arrows" });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
-            if (sel.some(e => e.kind === "image")) {
-                const img = [75, 50, 25].map(pct => ({ id: "img:resize:" + pct, text: Translation.tr("Resize to %1%").arg(pct), icon: "" }));
-                img.push(sep);
-                for (const f of ["png", "jpg", "webp"])
-                    img.push({ id: "img:convert:" + f, text: Translation.tr("Convert to %1").arg(f.toUpperCase()), icon: "" });
-                img.push(sep);
-                img.push({ id: "img:rotate:90", text: Translation.tr("Rotate right"), icon: "" });
-                img.push({ id: "img:rotate:-90", text: Translation.tr("Rotate left"), icon: "" });
-                m.push({ text: Translation.tr("Image tools"), icon: "image", submenu: img });
-            }
+            if (custom.length > 0)
+                m.push(sep, ...custom);
             m.push(sep);
             const starred = sel.every(e => root.store.isStarred(e.path));
             m.push({ id: "star", text: starred ? Translation.tr("Remove from starred") : Translation.tr("Add to starred"), icon: "star" });
+            m.push({ id: "properties", text: Translation.tr("Properties"), icon: "info", shortcut: "Alt+Enter" });
+            m.push(sep);
+            m.push({ id: "trash", text: Translation.tr("Move to trash"), icon: "delete", shortcut: "Del", danger: true });
         } else {
             m.push({ id: "newFolder", text: Translation.tr("New directory"), icon: "create_new_folder", shortcut: "Ctrl+Shift+N", disabled: !v.canWrite });
-            m.push({ id: "newFile", text: Translation.tr("New empty file"), icon: "note_add", shortcut: "Ctrl+N", disabled: !v.canWrite });
-            m.push(sep);
+            m.push({ id: "newFile", text: Translation.tr("New document"), icon: "note_add", shortcut: "Ctrl+N", disabled: !v.canWrite });
             m.push({ id: "paste", text: Translation.tr("Paste"), icon: "content_paste", shortcut: "Ctrl+V", disabled: !v.canWrite });
-            m.push({ id: "selectAll", text: Translation.tr("Select all"), icon: "select_all", shortcut: "Ctrl+A" });
             m.push(sep);
-            m.push({ id: "terminal", text: Translation.tr("Open terminal here"), icon: "terminal", shortcut: "F4" });
-            m.push({ text: Translation.tr("Sort by"), icon: "sort", submenu: root.sortItems(v) });
+            m.push({ id: "selectAll", text: Translation.tr("Select all"), icon: "select_all", shortcut: "Ctrl+A" });
             m.push({ id: "view", text: v.viewMode === "grid" ? Translation.tr("View as list") : Translation.tr("View as grid"), icon: v.viewMode === "grid" ? "view_list" : "grid_view" });
-            m.push({ id: "hidden", text: Translation.tr("Show hidden files"), checked: root.store.showHidden, shortcut: "Ctrl+H" });
-            m.push({ id: "folderSizes", text: Translation.tr("Show directory sizes"), icon: "straighten", checked: root.store.showFolderSizes ? true : undefined });
+            m.push({ id: "terminal", text: Translation.tr("Open in terminal"), icon: "terminal", shortcut: "F4" });
+            m.push(sep);
+            m.push({ text: Translation.tr("Sort by"), icon: "sort", submenu: root.sortItems(v) });
+            m.push({ id: "hidden", text: Translation.tr("Show hidden files"), icon: "visibility", checked: root.store.showHidden, shortcut: "Ctrl+H" });
+            m.push({ id: "folderSizes", text: Translation.tr("Show directory sizes"), icon: "straighten", checked: root.store.showFolderSizes });
             const more = [];
             more.push({ id: "selectPattern", text: Translation.tr("Select by pattern…"), icon: "filter_alt", shortcut: "Ctrl+S" });
             more.push({ id: "invertSel", text: Translation.tr("Invert selection"), icon: "flip", shortcut: "Ctrl+I" });
             more.push(sep);
             more.push({ id: "copyPath", text: Translation.tr("Copy directory path"), icon: "link" });
             more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === v.loc) ? Translation.tr("Remove bookmark") : Translation.tr("Bookmark this directory"), icon: "bookmark_add", shortcut: "Ctrl+D", disabled: !v.canWrite });
-            more.push({ id: "split", text: Translation.tr("Split view"), icon: "vertical_split", checked: root.store.splitActive ? true : undefined, shortcut: "F3" });
+            more.push({ id: "split", text: Translation.tr("Split view"), icon: "vertical_split", checked: root.store.splitActive, shortcut: "F3" });
             if (peer.length > 0)
                 more.push({ id: "comparePanes", text: Translation.tr("Compare the two panes"), icon: "compare_arrows" });
             more.push(sep);
@@ -755,15 +764,30 @@ Item {
             more.push({ id: "actionsEditor", text: Translation.tr("Custom actions…"), icon: "bolt" });
             more.push({ id: "shortcuts", text: Translation.tr("Keyboard shortcuts"), icon: "keyboard" });
             m.push({ text: Translation.tr("More"), icon: "more_horiz", submenu: more });
-        }
-        if (actions.length > 0) {
+            if (custom.length > 0)
+                m.push(sep, ...custom);
             m.push(sep);
-            for (const it of root._actionItems(actions))
-                m.push(it);
+            m.push({ id: "properties", text: Translation.tr("Properties"), icon: "info", shortcut: "Alt+Enter" });
         }
-        m.push(sep);
-        m.push({ id: "properties", text: Translation.tr("Properties"), icon: "info", shortcut: "Alt+Enter" });
         return m;
+    }
+
+    /// A flat item list with separators, as the grouped menu takes it
+    function menuGroups(items: var): var {
+        const groups = [[]];
+        for (const it of items ?? []) {
+            if (it.separator) {
+                groups.push([]);
+                continue;
+            }
+            const sub = it.submenu ? root.menuGroups(it.submenu) : [];
+            groups[groups.length - 1].push({
+                label: it.text, icon: it.icon ?? "", themeIcon: it.themeIcon ?? "", shortcut: it.shortcut ?? "",
+                danger: !!it.danger, disabled: !!it.disabled, checked: it.checked === true,
+                submenu: sub, onClick: sub.length > 0 ? null : () => root.onMenu(it)
+            });
+        }
+        return groups.filter(g => g.length > 0);
     }
 
     /// gx, gy: screen coordinates of the pointer
@@ -779,7 +803,7 @@ Item {
         const build = () => {
             if (--pending > 0)
                 return;
-            menu.popup(root.buildMenu(v, entry, actions, apps), x, y);
+            root.popup(root.buildMenu(v, entry, actions, apps), x, y);
         };
         FileOps.request("actions", { paths: list, dir: entry || v.isTrash ? "" : root.homeIfVirtual(v) }, { done: m => { actions = m.actions; build(); }, error: () => build() });
         if (entry && !entry.isDir && !v.isTrash && list.length === 1)
@@ -790,7 +814,7 @@ Item {
 
     /// For menus built elsewhere (sidebar, search filters): items carry their own `run`
     function popup(items: var, x: real, y: real): void {
-        menu.popup(items, x, y);
+        menu.openAtPoint(x, y, root.menuGroups(items), { width: 264, subWidth: 320, align: Translation.isRtl ? "right" : "left" });
     }
 
     function onMenu(item: var): void {
@@ -874,7 +898,7 @@ Item {
         case "compareHere": root.comparePrompt(v); break;
         case "star": root.toggleStar(v); break;
         case "newFolder": v.createNewFolder(); break;
-        case "newFile": v.createNewFile(""); break;
+        case "newFile": v.createNewFile("New document.txt"); break;
         case "selectAll": v.selectAll(); break;
         case "selectPattern": root.selectPatternPrompt(v); break;
         case "invertSel": v.invertSelection(); break;
@@ -1099,7 +1123,7 @@ Item {
         case Qt.Key_X: return either(ctrl, () => root.copy(v, true));
         case Qt.Key_V: return either(ctrl, () => root.paste(v, ""));
         case Qt.Key_Z: return either(ctrl, () => FileOps.undo());
-        case Qt.Key_N: return either(ctrl, () => alt ? root.newWindow(v) : (shift ? v.createNewFolder() : v.createNewFile("")));
+        case Qt.Key_N: return either(ctrl, () => alt ? root.newWindow(v) : (shift ? v.createNewFolder() : v.createNewFile("New document.txt")));
         case Qt.Key_H: return either(ctrl, () => root.store.setShowHidden(!root.store.showHidden));
         case Qt.Key_T: return either(ctrl && alt, () => root.terminal(v));
         case Qt.Key_D: return either(ctrl, () => root.dispatch(v, "bookmark"));
@@ -1161,10 +1185,10 @@ Item {
         z: 2
     }
 
-    FmMenu {
+    M3EGroupedMenu {
         id: menu
         z: 3
-        onTriggered: item => root.onMenu(item)
+        mirrored: Translation.isRtl
         onClosed: if (!root.dialogItem) root.refocus()
     }
 
