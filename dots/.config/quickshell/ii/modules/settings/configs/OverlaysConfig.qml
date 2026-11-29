@@ -516,6 +516,77 @@ Item {
             }
 
             AppCard {
+                id: gameCenterCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "secondary"
+                symbol: "sports_esports"
+                shape: MaterialShape.Shape.Cookie7Sided
+                title: Translation.tr("Game Center")
+                summary: Translation.tr("All your games in one library, with Wine, Proton and DXVK versions and a couch mode.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && String(row.action ?? "").includes("quickshell:gameCenterOpen"));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.gameCenterApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.gameCenterApp)
+                        Config.options.gameCenterApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openGameCenterApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.gameCenterApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: gameCenterCard.colOnPlate
+                    colChosen: gameCenterCard.colStrong
+                    colOnChosen: gameCenterCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.gameCenterApp)
+                            Config.options.gameCenterApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Game Center opens as a centered floating window (1480×900) or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    symbol: "weekend"
+                    label: Translation.tr("Couch mode")
+                    colContent: gameCenterCard.colOnPlate
+                    colChosen: gameCenterCard.colStrong
+                    colOnChosen: gameCenterCard.colOnStrong
+                    onClicked: GlobalStates.openGameCenterApp("couch")
+                    StyledToolTip {
+                        text: Translation.tr("Open Game Center fullscreen, for a controller.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: gameCenterCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: gameCenterCard.colOnPlate
+                    colChosen: gameCenterCard.colStrong
+                    colOnChosen: gameCenterCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to set a Game Center keybind.")
+                    }
+                }
+            }
+
+            AppCard {
                 id: fileManagerCard
                 width: shelf.cardWidth
                 height: shelf.cardHeight

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Opens the ii shell's Game Center (or its couch mode with "couch"). Asks the running shell
+# first so the window opens floating or tiled as configured; starts the app directly otherwise.
+page="$1"
+entry="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/ii/apps/gamecenter.qml"
+case "$page" in
+  couch) qs -c ii ipc call gamecenter couch >/dev/null 2>&1 && exit 0 ;;
+  "") qs -c ii ipc call gamecenter open >/dev/null 2>&1 && exit 0 ;;
+  *) qs -c ii ipc call gamecenter openPage "$page" >/dev/null 2>&1 && exit 0 ;;
+esac
+II_GAMECENTER_INITIAL="$page" exec qs -p "$entry"

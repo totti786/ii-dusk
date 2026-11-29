@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Game Center (ii)
+GenericName=Game library
+Comment=Steam, Windows, store and emulated games with their runners and tools
+Exec=ii-game-center
+Icon=input-gaming
+Terminal=false
+# Not "Game": every qs -p window has class org.quickshell, so a Game category would make the
+# shell's game detection think a game is running whenever this window is open.
+Categories=Utility;
+Keywords=games;steam;proton;wine;dxvk;emulator;launcher;
+Actions=couch;
+
+[Desktop Action couch]
+Name=Couch mode
+Exec=ii-game-center couch

@@ -60,6 +60,7 @@ Singleton {
             liveDraw: ["draw", "desenhar", "desenho", "sketch", "pen", "caneta", "stylus", "annotate", "anotar"],
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
+            gamecenter: ["game center", "games", "gaming", "steam", "proton", "wine", "dxvk", "emulators", "launcher", "jogos", "juegos"],
             gallery: ["gallery", "image viewer", "pictures", "viewer", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
             filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
         };
@@ -102,13 +103,14 @@ Singleton {
         { id: "diwan", name: "Diwan", icon: "auto_stories", category: "shell", searchable: true, enabled: () => true },
         { id: "quran", name: "Quran", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
         { id: "health", name: "System Health", icon: "monitor_heart", category: "shell", searchable: true, enabled: () => true },
+        { id: "gamecenter", name: "Game Center", icon: "sports_esports", category: "shell", searchable: true, enabled: () => Config.options.gameCenterApp?.enable ?? true },
         { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
         // "fileManager" above opens the same app, so this twin is not listed
         { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => false }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gallery", "filemanager"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "filemanager"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -263,6 +265,10 @@ Singleton {
         }
         if (actionId === "calendar") {
             GlobalStates.openCalendarApp("");
+            return;
+        }
+        if (actionId === "gamecenter") {
+            GlobalStates.openGameCenterApp("");
             return;
         }
         if (actionId === "gallery") {

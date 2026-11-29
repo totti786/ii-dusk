@@ -7878,6 +7878,17 @@ Singleton {
             }
 
             /**
+             * Standalone Game Center (apps/gamecenter.qml): Steam, Windows, store and emulated
+             * games, runners and tools. Own qs -p process; preferences live in
+             * `${Directories.appsState}/gamecenter.json`.
+             */
+            property JsonObject gameCenterApp: JsonObject {
+                property bool enable: true
+                // Default: a centered floating window (1480x900); off tiles it.
+                property bool openFloating: true
+            }
+
+            /**
              * Standalone File Manager app (apps/filemanager.qml). Runs in its own qs -p process so closing
              * it returns all memory to the OS. Preferences live in `${Directories.appsState}/filemanager.json`.
              */

@@ -594,6 +594,24 @@ Singleton {
         ]);
     }
 
+    /// Opens the Game Center, or brings it forward; `page` is library|couch|stores|runners|tools|settings
+    function openGameCenterApp(page = ""): void {
+        if (!(Config.options?.gameCenterApp?.enable ?? true))
+            return;
+        const cleanPage = String(page ?? "").trim();
+        const entry = Quickshell.shellPath("apps/gamecenter.qml");
+        const floating = Config.options?.gameCenterApp?.openFloating ?? true;
+        const env = "II_GAMECENTER_INITIAL=" + root._launchArg(cleanPage);
+        const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1480 900]");
+        const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Game Center)$\" })' >/dev/null 2>&1";
+        const call = cleanPage === "couch" ? "couch" : cleanPage.length > 0 ? "openPage \"$2\"" : "open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; if qs -p \"$ENTRY\" ipc call gamecenter " + call + " >/dev/null 2>&1; then " + focus + "; else " + launchScript + "; fi",
+            "--", entry, cleanPage
+        ]);
+    }
+
     /// Percent-encodes a value so only [A-Za-z0-9-_.%] reaches a command string
     function _launchArg(value: string): string {
         return encodeURIComponent(value).replace(/[!'()*~]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
@@ -2876,6 +2894,38 @@ Singleton {
             Config.options.userProfile.imagePath = "";
             Config.options.userProfile.imagePath = dest;
         }
+    }
+
+    IpcHandler {
+        target: "gamecenter"
+
+        function open(): void {
+            root.openGameCenterApp("");
+        }
+
+        function openPage(page: string): void {
+            root.openGameCenterApp(page);
+        }
+
+        function couch(): void {
+            root.openGameCenterApp("couch");
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/gamecenter.qml"), "ipc", "call", "gamecenter", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "gameCenterOpen"
+        description: "Opens the standalone Game Center"
+        onPressed: root.openGameCenterApp("")
+    }
+
+    GlobalShortcut {
+        name: "gameCenterCouch"
+        description: "Opens the Game Center in couch mode"
+        onPressed: root.openGameCenterApp("couch")
     }
 
     GlobalShortcut {
