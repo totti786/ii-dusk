@@ -159,6 +159,65 @@ Presentation controls over IPC:
     qs -c ii ipc call companion undock
     qs -c ii ipc call companion status
 
+## Shell apps and the phone
+
+The orb and the assistant share one catalogue for the shell's own windows
+(`services/ai/AiCompanionApps.qml`): Music, Files, Camera, Calendar, Mediator,
+Books, Notes, Anki, YouTube, Wikipedia, Settings, Torrents, Downloads, Health,
+Usage, Clock, Weather, the audio and image viewers, Packages, Monitor, Mixer,
+Soundscapes, Modes, Panadoro, Quran, Diwan, Syncplay, QuickShare and EasyEffects.
+The same table answers a spoken name and the agent's `app_open` tool, so the two
+cannot drift. It resolves names first and only ever calls a known IPC target; no
+free-form IPC or shell string is built from what a model or a window title says.
+
+Spoken examples:
+
+    open the music app            show my books          open the file manager
+    play lofi beats on music      search music for dune  continue reading
+    open mediator                 watch the wire         stream pachinko
+    open the browser              search the web for X   open <url>
+    mirror my phone               find my phone          answer the call
+    open the calendar             take a note buy a lamp start focus mode
+
+Mediator is resolved by title, not only by tab: `watch <title>` opens that show's
+page (a tab name still opens the tab) and `stream <title>` resumes the current
+episode or plays the next one. An episode can be named directly:
+
+    stream the wire episode 9        watch pachinko s02e03
+    stream slow horses season 6 episode 5
+
+`download <title>` queues instead of playing: one episode (`episode 9`), a whole
+season (`season 2`), or a movie. Downloads go through Mediator's queue, which
+resolves the stream itself (direct link headers included) and writes into the
+media library; local titles are already on disk and are reported as such. The
+Downloads app shows progress; the tool returns before the file is ready.
+
+A local or Jellyfin episode is played through `mediator show` (the exact file) and
+`MediatorService.playPath`. A title the library does not hold goes to Mediator's
+general streaming provider, **Stremio** (`stremio search` → `stremio meta` → the
+normal play path), which covers movies and series such as *Dexter: Resurrection*;
+the anime provider is an explicit alternative (`provider: anime`), not the default.
+`watch <title>` on an unowned title opens its Stremio page instead of a generic
+Mediator window. Asking `mediator_info` about an unowned title reads Stremio's
+episode list without playing it. Provider failures are reported as the action's
+result and never leave a stale "playing" state. The library is listed
+on demand, so the first call waits for the listing instead of searching an empty
+list. `Books` works the same way: `reading continue` and `reading <title>` trigger a
+scan when the library has not been read yet, then open the match in the configured
+viewer. The orb's context carries the last watched title and its next episode.
+
+`app_state` is read before the assistant acts, and the orb's per-turn context now
+carries the open shell apps, the last book and its progress, the linked phone's
+battery and charging state, and the next calendar event. The agent tools are
+`app_state`, `app_open`, `desktop_app_open` (installed desktop entries),
+`phone_status`, `phone_control` (mirror, camera, ring, answer, decline),
+`open_url`, and the Mediator tools: `mediator_info` (seasons, watched progress,
+next episode and airing, episode names), `mediator_open`, `mediator_play`
+(resume, next, or one exact season/episode locally or online) and
+`mediator_download` (one episode, a season, or a movie). `/usr/bin/qs` and
+the running shell are the only IPC route for the shell's own windows; URLs are
+limited to http(s).
+
 Pointer regression checks (offscreen; do not move the desktop cursor):
 
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmltestrunner -input scripts/tests/companion_pointer

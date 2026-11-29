@@ -91,6 +91,7 @@ class FallsThrough(unittest.TestCase):
             "switch to a different topic", "go to the next one", "record a podcast about wifi",
             "performance", "balanced", "move this to the left", "pin it to the wall", "do not disturb me for ten minutes",
             "take a screenshot of the error and email it to me", "stop recording the meeting notes for later",
+            "watch out for that", "watch this", "watch me",
         ):
             self.assertIsNone(vr.match(text), text)
 
@@ -133,6 +134,34 @@ class Extended(unittest.TestCase):
         ("switch to dark mode", [("theme", ["dark"])]),
         ("go to workspace 3", [("workspace", ["3"])]),
         ("open firefox", [("open", ["firefox"])]),
+        # the shell's own apps and the phone
+        ("open the music app", [("app", ["music"])]),
+        ("show my books", [("app", ["books"])]),
+        ("open the file manager", [("app", ["files"])]),
+        ("open the camera", [("app", ["camera"])]),
+        ("open my calendar", [("calendar", ["open"])]),
+        ("open mediator", [("app", ["mediator"])]),
+        ("watch the wire", [("watch", ["wire"])]),
+        ("watch movies", [("watch", ["movies"])]),
+        ("stream pachinko", [("stream", ["pachinko"])]),
+        ("stream the wire episode 9", [("stream", ["wire", "episode", "9"])]),
+        ("play the wire episode 9", [("stream", ["wire", "episode", "9"])]),
+        ("download dexter resurrection season 2 episode 4", [("download", ["dexter", "resurrection", "season", "2", "episode", "4"])]),
+        ("play lofi beats on music", [("music", ["play", "lofi", "beats"])]),
+        ("search music for dune", [("music", ["search", "dune"])]),
+        ("continue reading", [("reading", ["continue"])]),
+        ("search youtube for lofi", [("app", ["youtube", "lofi"])]),
+        ("search wikipedia for damascus", [("app", ["wikipedia", "damascus"])]),
+        ("open the browser", [("browser", ["open"])]),
+        ("visit example in the browser", [("browser", ["open", "example"])]),
+        ("mirror my phone", [("phone", ["mirror"])]),
+        ("find my phone", [("phone", ["ring"])]),
+        ("answer the call", [("phone", ["answer"])]),
+        ("hang up", [("phone", ["decline"])]),
+        ("take a note buy a lamp", [("note", ["buy", "a", "lamp"])]),
+        ("write down call the dentist", [("note", ["call", "the", "dentist"])]),
+        ("start focus mode", [("mode", ["focus"])]),
+        ("stop the mode", [("mode", ["off"])]),
     ]
 
     def test_table(self):
@@ -181,7 +210,9 @@ class Extended(unittest.TestCase):
     def test_new_groups_can_be_switched_off(self):
         for text, group in (("turn off wifi", "toggles"), ("power saver mode", "power"), ("take a screenshot", "capture"),
                             ("open settings", "panels"), ("fullscreen", "windows"), ("what time is it", "info"),
-                            ("lock the screen", "system")):
+                            ("lock the screen", "system"), ("open the music app", "apps"), ("mirror my phone", "phone"),
+                            ("continue reading", "reading"), ("start focus mode", "modes"), ("open my calendar", "calendar"),
+                            ("take a note buy milk", "notes")):
             self.assertIsNotNone(vr.match(text), text)
             self.assertIsNone(vr.match(text, off=[group]), text)
 

@@ -113,7 +113,11 @@ WHAT_TIME = r"(\d{1,2})(?::(\d{2}))?(?: ?(am|pm))?"
 GROUPS = {"media": "media", "volume": "volume", "brightness": "brightness", "theme": "theme", "timer": "timers",
           "alarm": "alarms", "remind": "notes", "task": "notes", "workspace": "workspace", "open": "apps",
           "toggle": "toggles", "power": "power", "capture": "capture", "panel": "panels", "window": "windows",
-          "kitten": "kitten", "session": "sessions"}
+          "kitten": "kitten", "session": "sessions",
+          # The shell's own apps and devices.
+          "app": "apps", "files": "apps", "browser": "apps", "music": "media", "watch": "media", "stream": "media",
+          "download": "downloads",
+          "reading": "reading", "phone": "phone", "calendar": "calendar", "note": "notes", "mode": "modes"}
 # Verbs that need a spoken yes first. They are not in GROUPS, so a custom phrase can never run them
 # without the confirmation, and the shell refuses them unless the confirmation really happened.
 CONFIRMED_VERBS = ("lock", "suspend", "reboot", "shutdown", "close")
@@ -141,6 +145,18 @@ ACTION_HELP = (
     ("window fullscreen", "also float, pin, move 3, focus firefox"),
     ("kitten play", "also pet, come, hop, trick, sleep, yawn, hide, laser, stop"),
     ("session focus claude", "bring a coding session's terminal forward: claude, codex or opencode; sending text to one or stopping it needs the user's spoken yes, so use the rules for that"),
+    ("app music", "the shell's own apps: music, files, camera, calendar, mediator, books, notes, anki, youtube, wikipedia, settings, torrents, downloads, health, usage, clock, weather, monitor, mixer; an optional tab, path or query follows"),
+    ("files ~/Downloads", "the file manager at a folder"),
+    ("music play lofi beats", "also search, open, next, previous, toggle"),
+    ("reading continue", "the last book where it was left; or reading a title"),
+    ("watch the wire", "opens a title's page in Mediator; 'episode 9' plays it instead; a tab name (all, anime, shows, movies, streaming) opens that tab"),
+    ("stream pachinko episode 3", "resumes or plays a title in Mediator; an episode number picks that episode; a title not in the library is searched on Stremio"),
+    ("download dexter resurrection season 2 episode 4", "downloads one episode, a whole season with 'season 2', or a movie; local titles are already on disk"),
+    ("browser example.com", "also search; a URL or bare domain, or just the browser"),
+    ("phone mirror", "also status, camera, ring, contacts, answer, decline"),
+    ("calendar open", "or next"),
+    ("note buy a new lamp", "writes a note"),
+    ("mode focus", "starts a mode by name; mode off stops the active one"),
 )
 
 
@@ -286,6 +302,98 @@ def extended(t):
         found = re.fullmatch(r"(?:close|hide|dismiss) (?:the |my )?(?:" + words + r")", t)
         if found:
             return hit([("panel", [name, "close"])], f"Closing {name}.")
+
+    # ── the shell's own apps ─────────────────────────────────────────────────
+    # Deliberately before the generic "open <desktop app>" and the window rules: these
+    # names are windows this shell owns, not desktop entries.
+    APP_NOUNS = (
+        ("music", r"music(?: app| player)?"), ("files", r"file ?manager"),
+        ("camera", r"camera(?: app)?"),
+        ("mediator", r"mediator|shows|series|movies"), ("books", r"books|library"),
+        ("notes", r"notes|notebook"), ("anki", r"anki|flashcards"),
+        ("youtube", r"you ?tube"), ("wikipedia", r"wikipedia"),
+        ("torrents", r"torrents"), ("downloads", r"downloads"),
+        ("health", r"health(?: app)?"), ("usage", r"usage|screen ?time"),
+        ("clock", r"clock"), ("weather", r"weather(?: app)?"),
+        ("monitor", r"system monitor"), ("soundscapes", r"sound ?scapes"),
+    )
+    for app_id, words in APP_NOUNS:
+        found = re.fullmatch(r"(?:open|show|launch|bring up|pull up|start|toggle) (?:me )?(?:the |my )?(?:" + words + r")(?: app| window)?", t)
+        if found:
+            return hit([("app", [app_id])], f"Opening {app_id}.")
+    if re.fullmatch(r"(?:open|show|launch|bring up|pull up) (?:me )?(?:the |my )?calendar(?: app)?", t):
+        return hit([("calendar", ["open"])], "Opening the calendar.")
+    if re.fullmatch(r"(?:open|show|launch|start|toggle) (?:me )?(?:the |my )?(?:modes|routines)(?: app)?", t):
+        return hit([("app", ["modes"])], "Opening modes.")
+
+    # Mediator: a tab name opens that tab, any other name opens that title's page, and
+    # "stream" continues the title instead of opening it.
+    m = re.fullmatch(r"watch (?:the |my )?(.+)", t)
+    if m and not re.match(r"(?:out|this|that|it|me|us|tv|something|anything|a (?:movie|show))\b", m.group(1)):
+        return hit([("watch", m.group(1).split())], f"Opening {m.group(1)}.")
+    m = re.fullmatch(r"stream (?:the |my )?(.+)", t)
+    if m:
+        return hit([("stream", m.group(1).split())], f"Streaming {m.group(1)}.")
+    # "play the wire episode 9" only means a show when an episode is named; a bare
+    # "play <something>" stays with the media rules below.
+    m = re.fullmatch(r"play (?:the |my )?(.+?) (?:episode|ep)\.? ?(\d{1,3})", t)
+    if m:
+        return hit([("stream", m.group(1).split() + ["episode", m.group(2)])],
+                   f"Playing {m.group(1)} episode {m.group(2)}.")
+    m = re.fullmatch(r"download (?:the |my )?(.+)", t)
+    if m:
+        return hit([("download", m.group(1).split())], f"Checking {m.group(1)} for download.")
+
+    # music: playing something specific, and searching the app's library
+    m = re.fullmatch(r"(?:play|put on) (?:some |the )?(.+?) (?:on|in|with) (?:the )?music(?: app| player)?", t)
+    if m:
+        return hit([("music", ["play"] + m.group(1).split())], f"Playing {m.group(1)}.")
+    m = re.fullmatch(r"(?:search|find|look for) (?:for )?(.+?) (?:in|on) (?:my |the )?music(?: app)?", t) \
+        or re.fullmatch(r"(?:search|find|look for) (?:my |the )?music(?: app)? (?:for )?(.+)", t)
+    if m:
+        return hit([("music", ["search"] + m.group(1).split())], f"Searching music for {m.group(1)}.")
+    if re.fullmatch(r"(?:continue|resume|keep) (?:reading|my book|the book)(?: where i (?:left|stopped))?|where did i (?:stop|leave off)|pick up (?:my|the) book", t):
+        return hit([("reading", ["continue"])], "Picking up your book.")
+    m = re.fullmatch(r"(?:search|find|look up|look for) (?:for )?(.+?) (?:on|in) (?:you ?tube)", t) \
+        or re.fullmatch(r"(?:search|find|look up|look for) (?:you ?tube) (?:for )?(.+)", t)
+    if m:
+        return hit([("app", ["youtube"] + m.group(1).split())], f"Searching YouTube for {m.group(1)}.")
+    m = re.fullmatch(r"(?:search|find|look up|look for) (?:for )?(.+?) (?:on|in) (?:wikipedia)", t) \
+        or re.fullmatch(r"(?:search|find|look up|look for) (?:wikipedia) (?:for )?(.+)", t)
+    if m:
+        return hit([("app", ["wikipedia"] + m.group(1).split())], f"Searching Wikipedia for {m.group(1)}.")
+
+    # browser: opening it, and opening a page in it
+    if re.fullmatch(r"(?:open|launch|start|show) (?:the |my )?(?:web )?browser", t):
+        return hit([("browser", ["open"])], "Opening the browser.")
+    m = re.fullmatch(r"(?:browse to|go to|visit|open) (.+?) (?:in|on|with) (?:the )?browser", t)
+    if m:
+        return hit([("browser", ["open"] + m.group(1).split())], f"Opening {m.group(1)}.")
+
+    # phone: the screen, its camera, finding it, and a ringing call
+    if re.fullmatch(r"(?:show|open|mirror|display|see|let me see) (?:me )?(?:my |the )?phone(?: screen)?", t):
+        return hit([("phone", ["mirror"])], "Showing the phone.")
+    if re.fullmatch(r"(?:where(?:'s| is) my phone|find my phone|ring my phone|ping my phone|make my phone ring|call my phone)", t):
+        return hit([("phone", ["ring"])], "Pinging the phone.")
+    if re.fullmatch(r"(?:open|use|start|show) (?:the |my )?phone camera", t):
+        return hit([("phone", ["camera"])], "Phone camera.")
+    if re.fullmatch(r"(?:answer|pick up|take) (?:the |this )?(?:call|phone)|answer it|pick it up", t):
+        return hit([("phone", ["answer"])], "Answering.")
+    if re.fullmatch(r"(?:decline|reject|hang up|end|drop) (?:the |this )?(?:call)|hang up|end the call", t):
+        return hit([("phone", ["decline"])], "Ending the call.")
+
+    # notes and modes
+    m = re.fullmatch(r"(?:take|make|write|jot)(?: down)? (?:a |an )?note(?: (?:that|saying|about|:))? (.+)", t)
+    if m:
+        return hit([("note", m.group(1).split())], "Noted.")
+    m = re.fullmatch(r"(?:write|jot) down (.+)", t)
+    if m:
+        return hit([("note", m.group(1).split())], "Noted.")
+    m = re.fullmatch(r"(?:start|begin|activate|turn on|enable|switch to|go into) (?:the |my )?(.+?) mode", t)
+    if m and m.group(1) not in ("game", "dark", "light", "night"):
+        return hit([("mode", m.group(1).split())], f"Starting {m.group(1)} mode.")
+    if re.fullmatch(r"(?:stop|end|exit|leave|turn off|disable) (?:the |my |this )?(?:.+? )?mode|stop the mode|end the mode", t):
+        return hit([("mode", ["off"])], "Stopping the mode.")
 
     # windows
     if re.fullmatch(r"(?:make |put |toggle |go )?(?:this |the |my )?(?:window |it |app )?(?:full ?screen|maximi[sz]e)(?: this| the)?(?: window)?|full ?screen(?: this| the)?(?: window)?|exit full ?screen|leave full ?screen", t):

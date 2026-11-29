@@ -1978,10 +1978,20 @@ Singleton {
             "window_focus": call => root.toolWindowFocus(call),
             "window_move_to_workspace": call => root.toolWindowMove(call),
             "workspace_switch": call => root.toolWorkspaceSwitch(call),
+            "app_state": call => root.toolAppState(call),
+            "app_open": call => root.toolAppOpen(call),
+            "desktop_app_open": call => root.toolDesktopOpen(call),
+            "phone_status": call => root.toolPhoneStatus(call),
+            "phone_control": call => root.toolPhoneControl(call),
+            "open_url": call => root.toolOpenUrl(call),
             "wallpaper_search": call => root.toolWallpaperSearch(call),
             "wallpaper_set": call => root.toolWallpaperSet(call),
             "media_status": call => root.toolMediaStatus(call),
             "media_control": call => root.toolMediaControl(call),
+            "mediator_info": call => root.toolMediatorInfo(call),
+            "mediator_open": call => root.toolMediatorOpen(call),
+            "mediator_play": call => root.toolMediatorPlay(call),
+            "mediator_download": call => root.toolMediatorDownload(call),
             "lyrics_get": call => root.toolLyricsGet(call),
             "song_identify": call => root.toolSongIdentify(call),
             "system_get_status": call => root.toolSystemGetStatus(call),
@@ -6407,6 +6417,208 @@ Singleton {
         };
     }
 
+    // ── The shell's own apps and the phone ────────────────────────────────
+    // One catalogue (AiCompanionApps) also serves the voice orb's instant verbs, so a
+    // spoken "open my books" and a model's `app_open` do the same thing.
+    function toolAppState(call: var): var {
+        const context = AiCompanionApps.context();
+        return {
+            status: "success",
+            summary: context.length > 0 ? Translation.tr("Read the shell's apps") : Translation.tr("No shell app is open"),
+            data: { context: context, apps: AiCompanionApps.ids }
+        };
+    }
+
+    function toolAppOpen(call: var): var {
+        const name = String(call.args?.app ?? "");
+        const entry = AiCompanionApps.resolve(name);
+        if (entry === null)
+            return { status: "error", summary: Translation.tr("That is not one of the shell's apps"), data: { app: name }, retryable: true };
+        const result = AiCompanionApps.open(entry.id, String(call.args?.arg ?? ""));
+        return {
+            status: result.ok ? "success" : "error",
+            summary: String(result.note ?? ""),
+            data: result,
+            retryable: !result.ok
+        };
+    }
+
+    function toolDesktopOpen(call: var): var {
+        const result = AiCompanionApps.launch(String(call.args?.name ?? ""));
+        return {
+            status: result.ok ? "success" : "error",
+            summary: String(result.note ?? ""),
+            data: result,
+            retryable: !result.ok
+        };
+    }
+
+    function toolPhoneStatus(call: var): var {        const line = AiCompanionApps.phoneLine();
+        return {
+            status: "success",
+            summary: line.length > 0 ? Translation.tr("Read the linked phone") : Translation.tr("No phone is connected"),
+            data: { connected: AiCompanionApps.phoneLive, line: line }
+        };
+    }
+
+    function toolPhoneControl(call: var): var {
+        const result = AiCompanionApps.phone(String(call.args?.action ?? ""), String(call.args?.arg ?? ""));
+        return {
+            status: result.ok ? "success" : "error",
+            summary: String(result.note ?? ""),
+            data: result,
+            retryable: !result.ok
+        };
+    }
+
+    function toolOpenUrl(call: var): var {
+        const result = AiCompanionApps.browser("open", String(call.args?.url ?? ""));
+        return {
+            status: result.ok ? "success" : "error",
+            summary: String(result.note ?? ""),
+            data: result,
+            retryable: !result.ok
+        };
+    }
+
+    // ── Mediator: one `mediator show`, then settle ────────────────────────
+    // The library lives in the mediator CLI, not in QML, and `show` may take a moment on a
+    // title it has not met. The process settles the broker instead of making the turn wait.
+    function toolMediatorInfo(call: var): var { return root.beginMediatorTool(call, "info"); }
+    function toolMediatorOpen(call: var): var { return root.beginMediatorTool(call, "open"); }
+
+    /// One playback request at a time; the app layer reports back when the episode or the
+    /// online provider resolves, which can be after the turn has already returned.
+    property string mediatorPlayKey: ""
+    function toolMediatorPlay(call: var): var {
+        const title = String(call.args?.title ?? "").trim();
+        if (title.length === 0)
+            return { status: "error", summary: Translation.tr("Which title?"), data: null, retryable: true };
+        if (root.mediatorPlayKey.length > 0)
+            return { status: "error", summary: Translation.tr("Mediator is already starting something"), data: null, retryable: true };
+        const key = String(call.key ?? "");
+        root.mediatorPlayKey = key;
+        const season = Math.max(0, Number(call.args?.season ?? 0));
+        const episode = Math.max(0, Number(call.args?.episode ?? 0));
+        const provider = String(call.args?.provider ?? "auto");
+        AiCompanionApps.mediatorPlay(title, season, episode, result => {
+            if (root.mediatorPlayKey === key)
+                root.mediatorPlayKey = "";
+            root.broker.settle(key, {
+                status: result.ok ? "success" : "error",
+                summary: String(result.note ?? ""),
+                data: result.data ?? result,
+                retryable: !result.ok
+            });
+        }, provider);
+        return { status: "pending" };
+    }
+
+    property string mediatorDownloadKey: ""
+    function toolMediatorDownload(call: var): var {
+        const title = String(call.args?.title ?? "").trim();
+        if (title.length === 0)
+            return { status: "error", summary: Translation.tr("Which title?"), data: null, retryable: true };
+        if (root.mediatorDownloadKey.length > 0)
+            return { status: "error", summary: Translation.tr("A download request is already running"), data: null, retryable: true };
+        const key = String(call.key ?? "");
+        root.mediatorDownloadKey = key;
+        const season = Math.max(0, Number(call.args?.season ?? 0));
+        const episode = Math.max(0, Number(call.args?.episode ?? 0));
+        const provider = String(call.args?.provider ?? "auto");
+        AiCompanionApps.mediatorDownload(title, season, episode, result => {
+            if (root.mediatorDownloadKey === key)
+                root.mediatorDownloadKey = "";
+            root.broker.settle(key, {
+                status: result.ok ? "success" : "error",
+                summary: String(result.note ?? ""),
+                data: result.data ?? result,
+                retryable: !result.ok
+            });
+        }, provider);
+        return { status: "pending" };
+    }
+
+    function beginMediatorTool(call: var, action: string): var {
+        const title = String(call.args?.title ?? "").trim();
+        if (title.length === 0)
+            return { status: "error", summary: Translation.tr("Which title?"), data: null, retryable: true };
+        if (mediatorToolProc.running)
+            return { status: "error", summary: Translation.tr("Mediator is already answering"), data: null, retryable: true };
+        mediatorToolProc.toolKey = String(call.key ?? "");
+        mediatorToolProc.action = action;
+        mediatorToolProc.wanted = title;
+        mediatorToolProc.season = Math.max(0, Number(call.args?.season ?? 0));
+        mediatorToolProc.provider = String(call.args?.provider ?? "auto");
+        mediatorToolProc.settled = false;
+        mediatorToolProc.errorText = "";
+        mediatorToolProc.command = [MediatorService.binary, "show", title, "--all", "--json"];
+        mediatorToolProc.running = true;
+        return { status: "pending" };
+    }
+
+    function settleMediatorTool(status: string, summary: string, data): void {
+        if (mediatorToolProc.settled)
+            return;
+        mediatorToolProc.settled = true;
+        root.broker.settle(mediatorToolProc.toolKey, { status: status, summary: summary, data: data, retryable: status !== "success" });
+    }
+
+    function mediatorSummary(found: var): string {
+        const parts = [String(found.name ?? found.display ?? "")];
+        if (Number(found.seasons ?? 0) > 0)
+            parts.push(Translation.tr("%1 seasons").arg(Number(found.seasons)));
+        parts.push(Translation.tr("%1 episodes").arg(Number(found.episodes ?? 0)));
+        if (Number(found.watched ?? 0) > 0)
+            parts.push(Translation.tr("%1 watched").arg(Number(found.watched)));
+        const next = found.next ?? {};
+        if (String(next.code ?? "").length > 0)
+            parts.push(Translation.tr("next %1").arg(String(next.code)));
+        if (found.next_airing)
+            parts.push(Translation.tr("next airing %1").arg(String(found.next_airing)));
+        return parts.join(", ");
+    }
+
+    function finishMediatorTool(raw: string): void {
+        let found = null;
+        try {
+            found = JSON.parse(String(raw ?? ""));
+        } catch (error) {
+            return;
+        }
+        if (!found || !String(found.id ?? "").length)
+            return;
+        const name = String(found.name ?? found.display ?? mediatorToolProc.wanted);
+        if (mediatorToolProc.action === "open") {
+            GlobalStates.openMediatorApp("", null, String(found.id));
+            root.settleMediatorTool("success", Translation.tr("Opened %1").arg(name), { id: found.id, name: name });
+            return;
+        }
+        const season = mediatorToolProc.season;
+        const entries = Array.from(found.entries ?? []).filter(entry => season <= 0 || Number(entry.season ?? 0) === season);
+        const episodeList = entries.slice(0, 40).map(entry => ({
+            code: String(entry.code ?? ""),
+            season: Number(entry.season ?? 0),
+            episode: Number(entry.episode ?? 0),
+            title: String(entry.episode_info?.title ?? entry.name ?? ""),
+            airdate: String(entry.episode_info?.airdate ?? ""),
+            watched: entry.progress?.watched === true
+        }));
+        root.settleMediatorTool("success", root.mediatorSummary(found), {
+            id: found.id,
+            name: name,
+            year: found.year,
+            status: String(found.status ?? ""),
+            seasons: Number(found.seasons ?? 0),
+            episodes: Number(found.episodes ?? 0),
+            watched: Number(found.watched ?? 0),
+            next: found.next ?? null,
+            nextAiring: found.next_airing ?? null,
+            seasonEpisodes: found.info?.seasons ?? [],
+            episodeList: episodeList
+        });
+    }
+
     function toolWindowMove(call: var): var {
         const preview = root.windowsIntegration.previewMove(call.args);
         if (!preview.ok)
@@ -8307,6 +8519,51 @@ Singleton {
             root.isProvisionalTitle = false;
             root.titleRevision += 1;
             root.commitSession();
+        }
+    }
+
+    Process {
+        id: mediatorToolProc
+        property string toolKey: ""
+        property string action: "info"
+        property string wanted: ""
+        property int season: 0
+        property string provider: "auto"
+        property bool settled: false
+        property string errorText: ""
+        stdout: StdioCollector {
+            onStreamFinished: root.finishMediatorTool(String(text))
+        }
+        stderr: StdioCollector {
+            onStreamFinished: mediatorToolProc.errorText = String(text).trim()
+        }
+        onExited: (code, status) => {
+            if (code === 0) {
+                if (!mediatorToolProc.settled)
+                    root.settleMediatorTool("error", Translation.tr("Mediator returned nothing for %1").arg(mediatorToolProc.wanted), null);
+                return;
+            }
+            // Not in the library is not "no episodes": the provider can list them too.
+            if (mediatorToolProc.action === "info" && !mediatorToolProc.settled
+                    && /nothing matches/i.test(mediatorToolProc.errorText)) {
+                mediatorToolProc.settled = true;
+                const key = mediatorToolProc.toolKey;
+                const wanted = mediatorToolProc.wanted;
+                const season = mediatorToolProc.season;
+                const provider = mediatorToolProc.provider;
+                const search = provider === "anime" ? AiCompanionApps.streamInfo : AiCompanionApps.stremioInfo;
+                search(wanted, season, result => {
+                    root.broker.settle(key, {
+                        status: result.ok ? "success" : "error",
+                        summary: String(result.note ?? ""),
+                        data: result.data ?? result,
+                        retryable: !result.ok
+                    });
+                });
+                return;
+            }
+            root.settleMediatorTool("error", mediatorToolProc.errorText
+                || Translation.tr("No title matched %1").arg(mediatorToolProc.wanted), null);
         }
     }
 }

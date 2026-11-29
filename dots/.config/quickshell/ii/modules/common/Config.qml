@@ -3573,8 +3573,8 @@ Singleton {
                     property bool kitten: true
                     // Instant-command groups switched off ("media", "volume", "brightness", "theme",
                     // "timers", "alarms", "notes", "workspace", "apps", "toggles", "power", "capture", "panels",
-                    // "windows", "info", "system"), and the user's own phrases:
-                    // {phrase, do, say}, where `do` is e.g. "theme dark; volume set 20".
+                    // "windows", "reading", "phone", "calendar", "modes", "downloads", "info", "system"), and the
+                    // user's own phrases: {phrase, do, say}, where `do` is e.g. "theme dark; volume set 20".
                     property list<var> rulesOff: []
                     property list<var> customRules: []
                     // Phrases the orb learned from what the quick model did (see voice_rules.learnable):

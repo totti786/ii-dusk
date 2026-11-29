@@ -104,6 +104,12 @@ QtObject {
         if (glance.length > 0) lines.push(glance);
         const running = Ai.runningIntegration.brief();
         if (running.length > 0) lines.push(running);
+        // The shell's own apps and the phone, so "what am I reading" or "is my phone
+        // charging" is answered without a tool call.
+        const apps = AiCompanionApps.context();
+        if (apps.length > 0) lines.push(apps);
+        const finished = AiCompanionApps.recentNote();
+        if (finished.length > 0) lines.push("just did: " + finished);
         // What the shell just did on request, so "turn it back up" has something to refer to even when an
         // instant command handled the turn and no model saw it.
         const lately = root.recent.filter(item => Date.now() - item.at < 10 * 60 * 1000);
@@ -130,22 +136,6 @@ QtObject {
     function number(text, low, high) {
         const value = Number(String(text ?? "").replace("%", ""));
         return Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : NaN;
-    }
-    function findApp(query) {
-        const wanted = String(query).toLowerCase().trim();
-        if (wanted.length < 2) return null;
-        const apps = Array.from(DesktopEntries.applications.values).filter(entry => entry && !entry.noDisplay);
-        const rank = entry => {
-            const name = String(entry.name ?? "").toLowerCase();
-            const id = String(entry.id ?? "").toLowerCase().replace(/\.desktop$/, "");
-            if (name === wanted || id === wanted) return 0;
-            if (name.startsWith(wanted) || id.startsWith(wanted)) return 1;
-            if (name.includes(wanted)) return 2;
-            return 9;
-        };
-        const hit = apps.map(entry => ({entry: entry, rank: rank(entry)})).filter(item => item.rank < 9)
-            .sort((a, b) => a.rank - b.rank || String(a.entry.name).length - String(b.entry.name).length)[0];
-        return hit ? hit.entry : null;
     }
 
     /** The verbs the model may use; anything else is refused, and the turn goes to the full agent. */
@@ -200,12 +190,7 @@ QtObject {
             if ((want === "dark") !== Appearance.m3colors.darkmode) MaterialThemeLoader.toggleLightDark();
             return root.ok("Switched to " + want + " mode");
         },
-        open: args => {
-            const entry = root.findApp(args.join(" "));
-            if (!entry) return root.no("no app called " + root.clip(args.join(" "), 30));
-            entry.execute();
-            return root.ok("Opened " + entry.name);
-        },
+        open: args => AiCompanionApps.launch(args.join(" ")),
         timer: args => {
             const minutes = root.number(args[0], 1, 600);
             if (!Number.isFinite(minutes)) return root.no("bad timer length");
@@ -335,6 +320,44 @@ QtObject {
             Quickshell.execDetached(["python3", script, op === "stop" ? "interrupt" : "focus", tool, id]);
             return root.ok((op === "stop" ? "Stopped " : "Showing ") + tool);
         },
+        // The shell's own apps. One table (AiCompanionApps) also serves the assistant's
+        // `app_open` tool, so a spoken name and a model's choice take the same route.
+        app: args => {
+            const name = String(args[0] ?? "");
+            if (name.length === 0) return root.no("which app?");
+            return AiCompanionApps.open(name, args.slice(1).join(" "));
+        },
+        files: args => AiCompanionApps.open("files", args.join(" ").trim()),
+        music: args => {
+            const first = String(args[0] ?? "").toLowerCase();
+            const modes = ["open", "play", "search", "next", "previous", "prev", "toggle", "pause"];
+            if (modes.includes(first))
+                return AiCompanionApps.music(first, args.slice(1).join(" "));
+            return AiCompanionApps.music("play", args.join(" "));
+        },
+        reading: args => {
+            const first = String(args[0] ?? "").toLowerCase();
+            if (args.length === 0 || first === "continue" || first === "resume")
+                return AiCompanionApps.books("");
+            if (first === "open" || first === "read")
+                return AiCompanionApps.books(args.slice(1).join(" "));
+            return AiCompanionApps.books(args.join(" "));
+        },
+        watch: args => AiCompanionApps.mediatorWatch(args.join(" ")),
+        stream: args => AiCompanionApps.mediatorStream(args.join(" ")),
+        download: args => AiCompanionApps.mediatorDownloadText(args.join(" ")),
+        browser: args => {
+            const first = String(args[0] ?? "").toLowerCase();
+            if (first === "search")
+                return AiCompanionApps.browser("search", args.slice(1).join(" "));
+            if (first === "open" || first === "go" || first === "visit")
+                return AiCompanionApps.browser("open", args.slice(1).join(" "));
+            return AiCompanionApps.browser("open", args.join(" "));
+        },
+        phone: args => AiCompanionApps.phone(args[0] ?? "status", args.slice(1).join(" ")),
+        calendar: args => AiCompanionApps.calendar(args[0] ?? ""),
+        note: args => AiCompanionApps.note(args.join(" ")),
+        mode: args => AiCompanionApps.mode(args.join(" ")),
         kitten: args => {
             const name = String(args[0] ?? "");
             const known = ["play", "pet", "come", "hop", "trick", "sleep", "wake", "yawn", "groom", "hide", "knock", "yarn", "gift", "laser", "stop"];
