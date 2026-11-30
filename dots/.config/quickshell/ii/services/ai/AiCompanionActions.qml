@@ -65,6 +65,10 @@ QtObject {
             facts.push("volume: " + Math.round(sink.volume * 100) + "%" + (sink.muted ? " (muted)" : ""));
         if (/\b(battery|charging|charge)\b/i.test(question) && Battery.available)
             facts.push("battery: " + Math.round(Battery.percentage * 100) + "%" + (Battery.isCharging ? " (charging)" : ""));
+        const media = root.mediatorResult;
+        if (media && Date.now() - media.at < 5 * 60 * 1000
+                && /\b(play\w*|watch\w*|stream\w*|download\w*|episode|movie|show|mediator|work\w*|why|again|retry|try)\b/i.test(question))
+            facts.push("mediator: " + media.note);
         return facts.join("\n");
     }
 
@@ -136,6 +140,38 @@ QtObject {
     function number(text, low, high) {
         const value = Number(String(text ?? "").replace("%", ""));
         return Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : NaN;
+    }
+
+    // Mediator searches and opens players after the turn has answered. What it reports is kept
+    // for the model's next turn, and a failure is passed on to whoever asked.
+    signal mediatorFailed(string note)
+    property var mediatorResult: null
+    property bool awaitingMediator: false
+    function noteMediator(ok, note) {
+        root.mediatorResult = {note: root.clip(note, 220), at: Date.now()};
+        if (!ok) root.mediatorFailed(note);
+    }
+    function followed(plays, start) {
+        let accepted = false;
+        if (plays) root.awaitingMediator = true;
+        const result = start(outcome => {
+            // A refusal returned at once already ends the turn; only later answers are news.
+            if (!accepted) return;
+            const ok = outcome.ok === true;
+            if (!ok) root.awaitingMediator = false;
+            root.noteMediator(ok, String(outcome.note ?? "") + (ok && plays ? " (not confirmed playing yet)" : ""));
+        });
+        accepted = result.ok === true;
+        if (!accepted) root.awaitingMediator = false;
+        return result;
+    }
+    property Connections playbackReport: Connections {
+        target: AiCompanionApps
+        function onPlaybackSettled(ok, note) {
+            if (!root.awaitingMediator) return;
+            root.awaitingMediator = false;
+            root.noteMediator(ok, note);
+        }
     }
 
     /** The verbs the model may use; anything else is refused, and the turn goes to the full agent. */
@@ -343,9 +379,9 @@ QtObject {
                 return AiCompanionApps.books(args.slice(1).join(" "));
             return AiCompanionApps.books(args.join(" "));
         },
-        watch: args => AiCompanionApps.mediatorWatch(args.join(" ")),
-        stream: args => AiCompanionApps.mediatorStream(args.join(" ")),
-        download: args => AiCompanionApps.mediatorDownloadText(args.join(" ")),
+        watch: args => root.followed(AiCompanionApps.parseTitleRequest(args.join(" ")).episode > 0, report => AiCompanionApps.mediatorWatch(args.join(" "), report)),
+        stream: args => root.followed(true, report => AiCompanionApps.mediatorStream(args.join(" "), report)),
+        download: args => root.followed(false, report => AiCompanionApps.mediatorDownloadText(args.join(" "), report)),
         browser: args => {
             const first = String(args[0] ?? "").toLowerCase();
             if (first === "search")

@@ -150,8 +150,8 @@ ACTION_HELP = (
     ("music play lofi beats", "also search, open, next, previous, toggle"),
     ("reading continue", "the last book where it was left; or reading a title"),
     ("watch the wire", "opens a title's page in Mediator; 'episode 9' plays it instead; a tab name (all, anime, shows, movies, streaming) opens that tab"),
-    ("stream pachinko episode 3", "resumes or plays a title in Mediator; an episode number picks that episode; a title not in the library is searched on Stremio"),
-    ("download dexter resurrection season 2 episode 4", "downloads one episode, a whole season with 'season 2', or a movie; local titles are already on disk"),
+    ("stream pachinko season 1 episode 3", "resumes or plays a title in Mediator; give the show's title only, never an episode's name: for a named episode send stream <show> season N episode M with its numbers, and escalate if unsure of them; a title not in the library is searched on Stremio"),
+    ("download dexter resurrection season 2 episode 4", "downloads one episode, a whole season with 'season 2', or a movie; episodes by number, never by name; local titles are already on disk"),
     ("browser example.com", "also search; a URL or bare domain, or just the browser"),
     ("phone mirror", "also status, camera, ring, contacts, answer, decline"),
     ("calendar open", "or next"),
@@ -334,16 +334,16 @@ def extended(t):
         return hit([("watch", m.group(1).split())], f"Opening {m.group(1)}.")
     m = re.fullmatch(r"stream (?:the |my )?(.+)", t)
     if m:
-        return hit([("stream", m.group(1).split())], f"Streaming {m.group(1)}.")
+        return hit([("stream", m.group(1).split())], f"Looking for {m.group(1)}.")
     # "play the wire episode 9" only means a show when an episode is named; a bare
     # "play <something>" stays with the media rules below.
     m = re.fullmatch(r"play (?:the |my )?(.+?) (?:episode|ep)\.? ?(\d{1,3})", t)
     if m:
         return hit([("stream", m.group(1).split() + ["episode", m.group(2)])],
-                   f"Playing {m.group(1)} episode {m.group(2)}.")
+                   f"Looking for {m.group(1)} episode {m.group(2)}.")
     m = re.fullmatch(r"download (?:the |my )?(.+)", t)
     if m:
-        return hit([("download", m.group(1).split())], f"Checking {m.group(1)} for download.")
+        return hit([("download", m.group(1).split())], f"Looking for {m.group(1)} to download.")
 
     # music: playing something specific, and searching the app's library
     m = re.fullmatch(r"(?:play|put on) (?:some |the )?(.+?) (?:on|in|with) (?:the )?music(?: app| player)?", t)

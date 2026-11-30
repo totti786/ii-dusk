@@ -321,6 +321,47 @@ Singleton {
         return root.lastNote.length > 0 && Date.now() - root.lastNoteAt < 120000 ? root.lastNote : "";
     }
 
+    // ── What the player did after the handoff ────────────────────────────────
+    // "Streaming X" only means Mediator was asked. Whether it opened is known seconds later.
+    signal playbackSettled(bool ok, string note)
+    property string watchedPlayback: ""
+    function watchPlayback(label): void {
+        root.watchedPlayback = String(label);
+        root.playbackWait.restart();
+    }
+    function settlePlayback(ok, problem): void {
+        const label = root.watchedPlayback;
+        if (label.length === 0)
+            return;
+        root.watchedPlayback = "";
+        root.playbackWait.stop();
+        const note = ok ? label + " started playing"
+            : "Mediator could not play " + label + ": " + root.short(problem, 160);
+        root.setNote(note);
+        root.playbackSettled(ok, note);
+    }
+    // A local file reports nothing until the player closes, so silence just ends the watch.
+    property Timer playbackWait: Timer {
+        interval: 120000
+        onTriggered: root.watchedPlayback = ""
+    }
+    property Connections playbackWatch: Connections {
+        target: MediatorService
+        function onProviderStreamStarted() { root.settlePlayback(true, "") }
+        function onStreamErrorChanged() {
+            if (MediatorService.streamError !== "")
+                root.settlePlayback(false, MediatorService.streamError);
+        }
+        function onPlaybackErrorChanged() {
+            if (MediatorService.playbackError !== "")
+                root.settlePlayback(false, MediatorService.playbackError);
+        }
+        function onDirectFailedChanged() {
+            if (MediatorService.directFailed)
+                root.settlePlayback(false, "the direct stream failed, and Mediator is asking on screen whether to try a torrent");
+        }
+    }
+
     // ── Mediator ─────────────────────────────────────────────────────────────
     readonly property var mediatorTabs: ["all", "anime", "shows", "movies", "streaming"]
 
@@ -392,10 +433,10 @@ Singleton {
      * tab. With an episode ("watch the wire episode 9") it plays that episode instead,
      * because watching an episode is the request.
      */
-    function mediatorWatch(query): var {
+    function mediatorWatch(query, done = null): var {
         const request = root.parseTitleRequest(query);
         if (request.episode > 0)
-            return root.mediatorPlay(request.title, request.season, request.episode, null);
+            return root.mediatorPlay(request.title, request.season, request.episode, done);
         const value = request.title;
         if (value.length === 0 || root.mediatorTabs.indexOf(value.toLowerCase()) >= 0)
             return root.open("mediator", value);
@@ -408,7 +449,7 @@ Singleton {
         }
         const title = root.findMediatorTitle(value);
         if (title === null)
-            return root.stremioOpen(value, null);
+            return root.stremioOpen(value, done);
         GlobalStates.openMediatorApp("", null, String(title.id ?? ""));
         return { ok: true, note: "Opened " + root.short(title.name, 60) };
     }
@@ -453,6 +494,7 @@ Singleton {
             return result;
         }
         MediatorService.continueTitle(String(title.id ?? ""));
+        root.watchPlayback(root.short(title.name, 60));
         const next = title.next ?? {};
         const code = String(next.code ?? "");
         const result = { ok: true, note: "Playing " + root.short(title.name, 60) + (code.length > 0 ? " " + code : ""),
@@ -561,6 +603,7 @@ Singleton {
                 return;
             }
             MediatorService.playPath(job.id, String(pick.path ?? ""));
+            root.watchPlayback(root.short(job.name, 60));
             const episodeCode = String(pick.code ?? "");
             root.finishPlay({
                 ok: true,
@@ -721,6 +764,12 @@ Singleton {
         }
         MediatorService.playProviderEpisode(String(show.id), String(pick.id), String(show.title ?? job.query),
             false, "best", String(show.poster ?? ""), true, 0, 0, 0);
+        const refusal = String(MediatorService.streamError ?? "");
+        if (refusal.length > 0) {
+            root.finishOnline(false, "Mediator could not start " + root.short(show.title ?? job.query, 60) + ": " + root.short(refusal, 160), null);
+            return;
+        }
+        root.watchPlayback(root.short(show.title ?? job.query, 60));
         const number = Number(pick.number ?? 0);
         root.finishOnline(true, "Streaming " + root.short(show.title ?? job.query, 50) + (number > 0 ? " episode " + number : ""),
             { show: show, episode: pick });
@@ -844,20 +893,17 @@ Singleton {
 
         if (job.mode === "info") {
             const seasons = Array.from(new Set(videos.map(v => Number(v.season ?? 0)).filter(n => n > 0))).sort((a, b) => a - b);
+            // One short line each: the model is given a capped result, and a whole series
+            // with ids and artwork was cut off before the first episode name.
             const list = videos.filter(v => job.season <= 0 || Number(v.season ?? 0) === job.season)
-                .map(v => ({
-                    season: Number(v.season ?? 0),
-                    episode: Number(v.episode ?? 0),
-                    title: String(v.title ?? ""),
-                    released: String(v.released ?? ""),
-                    id: String(v.id ?? "")
-                }));
+                .map(v => "S" + Number(v.season ?? 0) + "E" + Number(v.episode ?? 0) + " " + String(v.title ?? "")
+                    + (job.season > 0 && v.released ? " (" + String(v.released).slice(0, 10) + ")" : ""));
             const count = isSeries ? list.length : 1;
             const summary = name + ": " + (isSeries
                 ? count + " episodes" + (seasons.length > 0 ? " in " + seasons.length + (seasons.length === 1 ? " season" : " seasons") : "")
                 : "movie");
             job.stage = "done";
-            root.finishStremio(true, summary, { title: title, episodes: list, seasons: seasons, online: true, provider: "stremio" });
+            root.finishStremio(true, summary, { name: name, provider: "stremio", seasons: seasons, episodes: isSeries ? list : [] });
             return;
         }
 
@@ -927,6 +973,13 @@ Singleton {
             root.finishStremio(false, "Mediator could not start " + root.short(label, 60), null);
             return;
         }
+        // A switch the player refuses is reported at once, before there is anything to watch.
+        const refusal = String(MediatorService.streamError ?? "");
+        if (refusal.length > 0) {
+            root.finishStremio(false, "Mediator could not start " + root.short(label, 60) + ": " + root.short(refusal, 160), null);
+            return;
+        }
+        root.watchPlayback(root.short(label, 60));
         root.finishStremio(true, "Streaming " + root.short(label, 60), { title: title, videoId: videoId, online: true, provider: "stremio" });
     }
 

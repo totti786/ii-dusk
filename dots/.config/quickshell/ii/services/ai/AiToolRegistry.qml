@@ -1934,11 +1934,11 @@ Singleton {
             requiredModelCapabilities: ["tools"],
             defaultApproval: "allow",
             timeoutMs: 20000,
-            maxResultTokens: 700,
+            maxResultTokens: 1600,
             idempotent: true,
-            description: "Resolve a title and read it: seasons, total and watched episode counts, the next episode, when the next one airs, and episode names with air dates. The local/Jellyfin library is read first; a title it does not hold is looked up in Mediator's general streaming provider (Stremio) without playing anything. Set provider to \"anime\" to read Mediator's anime provider instead. Use this for questions about episodes before opening or playing anything; a season number narrows the list.",
+            description: "Resolve a title and read it: seasons, total and watched episode counts, the next episode, when the next one airs, and episode names with air dates. The local/Jellyfin library is read first; a title it does not hold is looked up in Mediator's general streaming provider (Stremio) without playing anything. Set provider to \"anime\" to read Mediator's anime provider instead. Use this for questions about episodes before opening or playing anything, and to find the season and episode numbers of an episode the user names. A season number narrows the list and adds air dates to online results.",
             parameters: { type: "object", properties: {
-                title: { type: "string", description: "Partial title, as the user said it" },
+                title: { type: "string", description: "Show or movie name only, never an episode's name" },
                 season: { type: "integer", description: "Optional season number" },
                 provider: { type: "string", enum: ["auto", "stremio", "anime"], description: "Where to look when the library does not have it; default auto = Stremio" }
             }, required: ["title"] },
@@ -1980,10 +1980,10 @@ Singleton {
             timeoutMs: 20000,
             maxResultTokens: 140,
             idempotent: false,
-            description: "Continue a title in Mediator by partial name: resume where it was left, play the next episode, or play one exact episode with `season` and `episode`. The local/Jellyfin library is tried first; otherwise Mediator's general streaming provider (Stremio) is used, which covers movies and series. Set provider to \"anime\" only when the user means Mediator's anime provider. This starts playback, so ask before doing it. Use mediator_info first when the episode matters.",
+            description: "Continue a title in Mediator by partial name: resume where it was left, play the next episode, or play one exact episode with `season` and `episode`. The local/Jellyfin library is tried first; otherwise Mediator's general streaming provider (Stremio) is used, which covers movies and series. Set provider to \"anime\" only when the user means Mediator's anime provider. This starts playback, so ask before doing it. Mediator finds an episode by number, not by name: when the user names or describes an episode, pass the show name as `title` with that episode's `season` and `episode`, and read them with mediator_info if you are not certain.",
             parameters: { type: "object", properties: {
-                title: { type: "string", description: "Partial title" },
-                season: { type: "integer", description: "Optional season number" },
+                title: { type: "string", description: "Show or movie name only, never an episode's name" },
+                season: { type: "integer", description: "Season number; send it with every episode number of a series" },
                 episode: { type: "integer", description: "Optional episode number; without it, resume or play the next one" },
                 provider: { type: "string", enum: ["auto", "stremio", "anime"], description: "Online source when the library does not have it; default auto = Stremio" }
             }, required: ["title"] },
@@ -2006,9 +2006,9 @@ Singleton {
             timeoutMs: 25000,
             maxResultTokens: 180,
             idempotent: false,
-            description: "Queue a movie, one episode, or a whole season for download through Mediator instead of playing it. The local/Jellyfin library is checked first; a title it does not hold is resolved through Mediator's general streaming provider (Stremio), or the anime provider when provider is \"anime\". `season` without `episode` downloads the season; `episode` downloads just that one. The download runs in the background and appears in the Downloads app; the file is not ready when this returns.",
+            description: "Queue a movie, one episode, or a whole season for download through Mediator instead of playing it. The local/Jellyfin library is checked first; a title it does not hold is resolved through Mediator's general streaming provider (Stremio), or the anime provider when provider is \"anime\". `season` without `episode` downloads the season; `episode` downloads just that one. Episodes are found by number, not by name, so `title` is the show name only. The download runs in the background and appears in the Downloads app; the file is not ready when this returns.",
             parameters: { type: "object", properties: {
-                title: { type: "string", description: "Partial title" },
+                title: { type: "string", description: "Show or movie name only, never an episode's name" },
                 season: { type: "integer", description: "Optional season number" },
                 episode: { type: "integer", description: "Optional episode number; with no episode, a season downloads whole" },
                 provider: { type: "string", enum: ["auto", "stremio", "anime"], description: "Online source when the library does not have it; default auto = Stremio" }

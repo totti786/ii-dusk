@@ -6546,7 +6546,8 @@ Singleton {
                 root.mediatorPlayKey = "";
             root.broker.settle(key, {
                 status: result.ok ? "success" : "error",
-                summary: String(result.note ?? ""),
+                // Handing over is all that is known here: a stream can still fail to open.
+                summary: String(result.note ?? "") + (result.ok ? " (handed to Mediator, not confirmed playing yet)" : ""),
                 data: result.data ?? result,
                 retryable: !result.ok
             });

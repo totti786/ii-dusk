@@ -273,6 +273,8 @@ next alarm, soon reminder, running timers, open tasks. Questions about these nee
 call. The block is declared untrusted data in the system prompt (window titles and track
 names can contain instructions). The clipboard is deliberately not included.
 
+**Mediator answers late.** `watch`, `stream` and `download` finish after the turn. `AiCompanionActions.followed` takes the later answer, and `AiCompanionApps.playbackSettled` says whether the player opened. A failure is posted to the chat (and spoken after a spoken request); the latest answer is also the `mediator:` context line for five minutes when the next sentence is about playback.
+
 **Actions.** The model starts a reply with `[[DO verb args]]` lines, then one short
 confirmation. `voice_agent.py` parses them (`parse_head`) and emits `action` events;
 `AiCompanionActions.run()` runs them from a closed table with validated, clamped arguments:

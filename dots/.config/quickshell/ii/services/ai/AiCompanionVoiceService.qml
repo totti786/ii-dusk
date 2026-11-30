@@ -738,6 +738,8 @@ Scope {
             root.fastDone({text: reply});
             return;
         }
+        if (["watch", "stream", "download"].includes(String(event.verb)))
+            root.mediatorAsker = {session: root.fastSessionId, typed: root.typed};
         const result = actions.run(event.verb, event.args, event.confirmed === true);
         if (event.source === "model") {
             if (result.ok) root.chosenActions = root.chosenActions.concat([[String(event.verb), Array.from(event.args ?? []).map(a => String(a))]]);
@@ -751,6 +753,40 @@ Scope {
         }
         root.abortAgentTurn();
         root.fastFallback("action refused");
+    }
+    // ── Mediator's answer, which can arrive after the turn ──────────────────────
+    property var mediatorAsker: null
+    property var mediatorReports: []
+    property Connections mediatorFailures: Connections {
+        target: actions
+        function onMediatorFailed(note) {
+            const asker = root.mediatorAsker;
+            if (!asker) return;
+            root.mediatorReports = root.mediatorReports.concat([{note: note, session: asker.session,
+                typed: asker.typed, posted: false}]).slice(-3);
+            root.mediatorReportTimer.restart();
+        }
+    }
+    // In the chat once the reply it belongs to is there; aloud, for a spoken request, once the orb is free.
+    property Timer mediatorReportTimer: Timer {
+        interval: 700; repeat: true
+        onTriggered: {
+            const report = root.mediatorReports[0];
+            if (!report) { running = false; return; }
+            if (root.fastId.length > 0 || Ai.isGenerating) return;
+            if (!report.posted) {
+                if (report.session === Ai.sessions.currentId) {
+                    Ai.addMessage(report.note, "assistant", {"model": "rules"});
+                    Ai.sessions.scheduleSave();
+                }
+                report.posted = true;
+            }
+            if (!report.typed) {
+                if (root.active || Ai.speechService.speaking) return;
+                Ai.speechService.speak(report.note, "mediator-report");
+            }
+            root.mediatorReports = root.mediatorReports.slice(1);
+        }
     }
     function fastFallback(reason) {
         // The agent says so when the CLI vanished after the check: stop offering the stage.
