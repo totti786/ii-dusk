@@ -4,7 +4,7 @@
 use crate::config::Streaming;
 use crate::errors::{describe_http, StreamError};
 use crate::http::{HttpError, Request};
-use crate::{fileio, native_progress, vidsrc};
+use crate::{fileio, native_progress, vidy};
 use serde_json::{json, Map, Value};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -26,12 +26,12 @@ pub struct Endpoints {
     pub cinemeta: String,
     pub server: String,
     pub addons: Option<Vec<String>>, // None: read ~/.config/ii/stremio.json, else Torrentio
-    pub vidsrc: vidsrc::Endpoints,
+    pub vidy: vidy::Endpoints,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Endpoints { cinemeta: "https://v3-cinemeta.strem.io".into(), server: "http://127.0.0.1:11470".into(), addons: None, vidsrc: Default::default() }
+        Endpoints { cinemeta: "https://v3-cinemeta.strem.io".into(), server: "http://127.0.0.1:11470".into(), addons: None, vidy: Default::default() }
     }
 }
 
@@ -427,8 +427,7 @@ pub fn stream_url(ep: &Endpoints, stream: &Value) -> Result<String, StreamError>
     Ok(format!("{}/{h}/{}", ep.server, if idx >= 0 { idx } else { 0 }))
 }
 
-/// A direct HLS stream for the episode. Providers are tried in order
-/// (vidsrc only) and the first success wins.
+/// A direct HLS stream for the episode through vidy; a StreamError when it has none.
 pub fn hls_stream(ep: &Endpoints, show_id: &str, episode_id: &str, check: bool) -> Result<Value, StreamError> {
     let (kind, imdb) = split_show(show_id)?;
     let media = if kind == "movie" { "movie" } else { "tv" };
@@ -438,12 +437,7 @@ pub fn hls_stream(ep: &Endpoints, show_id: &str, episode_id: &str, check: bool) 
         let c = crate::parse::rx(r"\A(tt\d+):(\d+):(\d+)\z").captures(episode_id).ok().flatten().ok_or_else(|| err(format!("bad episode id: {episode_id}")))?;
         (c[2].parse().unwrap(), c[3].parse().unwrap())
     };
-    let mut problems = vec![];
-    match vidsrc::streams(&ep.vidsrc, media, &imdb, season, episode, check) {
-        Ok(found) => return Ok(found[0].clone()),
-        Err(e) => problems.push(format!("vidsrc: {}", e.0)),
-    }
-    Err(err(problems.join(" | ")))
+    vidy::streams(&ep.vidy, media, &imdb, season, episode, check).map(|found| found[0].clone())
 }
 
 pub struct Resolved {
@@ -501,7 +495,7 @@ fn resolve_sources(ep: &Endpoints, show_id: &str, episode_id: &str, use_hls: boo
         };
         match got {
             Ok(s) => return Ok(s),
-            Err(e) => problems.push(format!("{}: {}", if name == "hls" { "Direct stream (HLS)" } else { "Torrents (Stremio addons)" }, e.0)),
+            Err(e) => problems.push(format!("{}: {}", if name == "hls" { "Direct stream (vidy)" } else { "Torrents (Stremio addons)" }, e.0)),
         }
     }
     Err(err(if problems.is_empty() { "no stream found".to_string() } else { problems.join(" | ") }))

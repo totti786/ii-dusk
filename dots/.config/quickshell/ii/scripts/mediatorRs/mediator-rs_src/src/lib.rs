@@ -32,4 +32,4 @@ pub mod session;
 pub mod stream;
 pub mod stremio;
 pub mod ui;
-pub mod vidsrc;
+pub mod vidy;
