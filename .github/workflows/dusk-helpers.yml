@@ -4,7 +4,9 @@
 # have. Names, tags and source directories come from `rust-helpers.sh published`, the
 # same hash the download looks for. A helper whose release exists is skipped.
 #
-# Assets: <name>-x86_64 and <name>-aarch64 (static musl, any distro) and SHA256SUMS.
+# Assets: <name>-x86_64 and <name>-aarch64 and SHA256SUMS. Static musl (any distro),
+# except health_watch: it tunes glibc's allocator (mallopt, malloc_trim), so it is
+# linked against glibc 2.31 and needs that or newer.
 name: Dusk Rust helpers
 
 on:
@@ -70,11 +72,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: C library
+        run: |
+          case "$NAME" in
+            health_watch) echo "LIBC=gnu"; echo "ZIG_GLIBC=.2.31" ;;
+            *) echo "LIBC=musl"; echo "ZIG_GLIBC=" ;;
+          esac >> "$GITHUB_ENV"
+
       - name: Toolchain
         run: |
           rustup toolchain install stable --profile minimal
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-          # Zig as the C compiler and linker for both musl targets (some crates have C in them).
+          rustup target add "x86_64-unknown-linux-$LIBC" "aarch64-unknown-linux-$LIBC"
+          # Zig as the C compiler and linker for both targets (some crates have C in them).
           pip install --user cargo-zigbuild
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
@@ -82,25 +91,34 @@ jobs:
         run: |
           cd "$SRC"
           mkdir -p "$GITHUB_WORKSPACE/out"
-          for pair in x86_64:x86_64-unknown-linux-musl aarch64:aarch64-unknown-linux-musl; do
-            arch="${pair%%:*}" target="${pair#*:}"
-            cargo zigbuild --release --target "$target"
+          for arch in x86_64 aarch64; do
+            target="$arch-unknown-linux-$LIBC"
+            cargo zigbuild --release --target "$target$ZIG_GLIBC"
             cp "target/$target/release/$NAME" "$GITHUB_WORKSPACE/out/$NAME-$arch"
           done
           cd "$GITHUB_WORKSPACE/out"
           sha256sum "$NAME"-* > SHA256SUMS
           cat SHA256SUMS
 
-      # Static, and for the architecture the name says: a binary that needs a library
-      # or the wrong CPU would only fail on someone's machine.
+      # For the architecture the name says, and needing nothing a machine might lack
+      # (static, or only the C library): either would only fail on someone's machine.
       - name: Check the binaries
         run: |
           cd out
           for pair in "x86_64:x86-64" "aarch64:ARM aarch64"; do
-            info="$(file -b "$NAME-${pair%%:*}")"
+            bin="$NAME-${pair%%:*}"
+            info="$(file -b "$bin")"
             echo "$info"
-            grep -qE 'statically linked|static-pie linked' <<<"$info"
             grep -q "${pair#*:}" <<<"$info"
+            if [[ "$LIBC" == musl ]]; then
+              grep -qE 'statically linked|static-pie linked' <<<"$info"
+            else
+              needed="$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+              echo "needs: $(echo $needed)"
+              # Not `! grep`: set -e ignores an inverted command, so a bad first
+              # binary would pass.
+              if grep -vE '^(lib(c|m|dl|rt|pthread|gcc_s)\.so\.[0-9]+|ld-linux.*)$' <<<"$needed"; then exit 1; fi
+            fi
           done
 
       - name: Publish

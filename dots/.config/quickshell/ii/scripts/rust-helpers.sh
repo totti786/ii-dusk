@@ -31,7 +31,7 @@
 # Prebuilt helpers (PREBUILT below) are compiled by .github/workflows/ (ii_link by
 # rust-helpers.yml, the rest by dusk-helpers.yml) into one GitHub release per source
 # hash: tag <prefix>-<first 16 hex of the hash>, assets <name>-x86_64 / <name>-aarch64
-# (static, musl) and SHA256SUMS. The hash is the same one the stamp holds, so the
+# (static musl; health_watch against glibc 2.31) and SHA256SUMS. The hash is the same one the stamp holds, so the
 # download is exactly the sources beside it; sources with no release (edited here, or
 # not published yet) are built instead. II_HELPERS_REPO overrides where releases are
 # looked for (owner/repo).
