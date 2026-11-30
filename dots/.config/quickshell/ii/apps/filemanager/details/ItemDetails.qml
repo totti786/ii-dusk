@@ -565,7 +565,7 @@ ColumnLayout {
                                 FileManagerService.directoryMutated(sl <= 0 ? "/" : root.itemPath.slice(0, sl));
                                 FileManagerService.directoryMutated("trash");
                                 root.trashMutated();
-                                root.store.showToast(Translation.tr("Moved to trash"), "delete", "", null);
+                                root.store.showToast(res.deleted > 0 ? Translation.tr("Permanently deleted") : Translation.tr("Moved to trash"), "delete", "", null);
                             }
                         });
                     }}

@@ -22156,6 +22156,7 @@
   "Moved “%1” to the Trash": "نُقل “%1” إلى سلة المحذوفات",
   "Moved %1 items to the Trash": "نُقل %1 من العناصر إلى سلة المحذوفات",
   "Delete permanently?": "الحذف نهائيًا؟",
+  "There is no Trash here.": "لا توجد سلة مهملات هنا.",
   "“%1” will be deleted for good. This can’t be undone.": "سيُحذف “%1” نهائيًا. لا يمكن التراجع عن ذلك.",
   "%1 items will be deleted for good. This can’t be undone.": "ستُحذف %1 من العناصر نهائيًا. لا يمكن التراجع عن ذلك.",
   "Deleting": "جارٍ الحذف",

@@ -133,6 +133,8 @@ ApplicationWindow {
 
             if (hit.kind === "trash") {
                 FileManagerService.trashItems(paths, res => {
+                    if (res?.cancelled)
+                        return;
                     if (res && res.ok) {
                         store.setSel([], "");
                         sidebar.refreshTrashCount();
@@ -148,7 +150,7 @@ ApplicationWindow {
                         }
                         FileManagerService.directoryMutated("trash");
                         store.showToast(
-                            Translation.tr("%1 %2 moved to trash").arg(paths.length).arg(paths.length === 1 ? Translation.tr("item") : Translation.tr("items")),
+                            res.deleted > 0 && res.trashed === 0 ? Translation.tr("Permanently deleted") : Translation.tr("%1 %2 moved to trash").arg(res.trashed || paths.length).arg((res.trashed || paths.length) === 1 ? Translation.tr("item") : Translation.tr("items")),
                             "delete", "", null
                         );
                     } else {

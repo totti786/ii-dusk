@@ -195,6 +195,7 @@
     "%1 Safe Storage": "%1 Safe Storage",
     "Hibernate": "Hibernate",
     "Delete": "Delete",
+    "There is no Trash here.": "There is no Trash here.",
     "OK": "OK",
     "Settings": "Settings",
     "This is usually safe and needed for your browser and AI sidebar anyway\nMostly useful for those who use lock on startup instead of a display manager that does it (GDM, SDDM, etc.)": "This is usually safe and needed for your browser and AI sidebar anyway\nMostly useful for those who use lock on startup instead of a display manager that does it (GDM, SDDM, etc.)",

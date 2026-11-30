@@ -373,19 +373,35 @@ Singleton {
 
     // ───────────────────────── trash and delete ─────────────────────────
 
+    /// done({ok, error, cancelled, trashed, deleted}). What no trash can take is offered
+    /// for permanent deletion instead
     function trash(paths: var, done: var): void {
         const list = Array.from(paths ?? []);
         if (list.length === 0)
             return;
-        root._run("trash", { paths: list }, Translation.tr("Moving to the Trash"), m => {
+        root._run("trash", { paths: list, reportNoTrash: true }, Translation.tr("Moving to the Trash"), m => {
             const pairs = m.results ?? [];
+            const kept = m.noTrash ?? [];
+            const error = m.error ?? (m.errors ?? []).join("; ");
             if (pairs.length > 0)
                 root._pushUndo({ kind: "trash", pairs: pairs, label: Translation.tr("move to Trash") });
             root.mutated(root._parents(list).concat(["trash"]));
-            if (done)
-                done({ ok: m.ok === true, error: m.error ?? (m.errors ?? []).join("; ") });
             if (pairs.length > 0)
-                root.notify(list.length === 1 ? Translation.tr("Moved “%1” to the Trash").arg(root.basename(list[0])) : Translation.tr("Moved %1 items to the Trash").arg(list.length), "delete", true);
+                root.notify(pairs.length === 1 ? Translation.tr("Moved “%1” to the Trash").arg(root.basename(pairs[0].src)) : Translation.tr("Moved %1 items to the Trash").arg(pairs.length), "delete", true);
+            const finish = more => {
+                if (done)
+                    done(Object.assign({ ok: m.ok === true, error: error, trashed: pairs.length, deleted: 0 }, more));
+            };
+            if (kept.length === 0 || m.cancelled) {
+                finish({});
+                return;
+            }
+            root.remove(kept, res => {
+                if (res.cancelled)
+                    finish(pairs.length > 0 ? { ok: error.length === 0 } : { ok: false, cancelled: true });
+                else
+                    finish({ ok: res.ok && error.length === 0, error: [error, res.error].filter(e => !!e).join("; "), deleted: res.ok ? kept.length : 0 });
+            }, Translation.tr("There is no Trash here."));
         });
     }
 
@@ -402,14 +418,14 @@ Singleton {
     }
 
     /// Permanent deletion, always asked about first. done({ok, cancelled})
-    function remove(paths: var, done: var): void {
+    function remove(paths: var, done: var, note: var): void {
         const list = Array.from(paths ?? []);
         if (list.length === 0)
             return;
         root.ask({
             title: Translation.tr("Delete permanently?"),
-            message: list.length === 1 ? Translation.tr("“%1” will be deleted for good. This can’t be undone.").arg(root.known[list[0]]?.name ?? root.basename(list[0]))
-                : Translation.tr("%1 items will be deleted for good. This can’t be undone.").arg(list.length),
+            message: (note ? note + " " : "") + (list.length === 1 ? Translation.tr("“%1” will be deleted for good. This can’t be undone.").arg(root.known[list[0]]?.name ?? root.basename(list[0]))
+                : Translation.tr("%1 items will be deleted for good. This can’t be undone.").arg(list.length)),
             input: false, danger: true, confirmText: Translation.tr("Delete"),
             accept: () => root._run("delete", { paths: list }, Translation.tr("Deleting"), m => {
                 root.mutated(root._parents(list).concat(["trash"]));

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -283,13 +284,64 @@ FocusScope {
     }
 
     // ── Real data loader ────────────────────────────────────────────────
+    /// How far down the view is scrolled
+    function _scrollY(): real {
+        const view = root.viewMode === "grid" ? fileGrid : fileList;
+        return view.contentY - view.originY;
+    }
+
     function _restoreScroll(savedY: real): void {
         Qt.callLater(() => {
             const view = root.viewMode === "grid" ? fileGrid : fileList;
             view.stopScroll();
             const maxY = Math.max(0, view.contentHeight - view.height + view.bottomMargin);
-            view.contentY = Math.max(0, Math.min(maxY, savedY));
+            view.contentY = view.originY + Math.max(0, Math.min(maxY, savedY));
         });
+    }
+
+    // ── Rows on screen ──────────────────────────────────────────────────
+    property var shownItems: []
+
+    // A few changes touch only their own tiles. Anything bigger starts over: the model
+    // that finds the differences gets very slow with many of them
+    function _present(): void {
+        const next = root.visibleItems;
+        if (!root._smallChange(root.shownItems, next)) {
+            root.shownItems = [];
+            // A new list starts at the top; whoever wants the old place restores it
+            for (const view of [fileGrid, fileList]) {
+                view.stopScroll();
+                view.contentY = view.originY;
+            }
+        }
+        root.shownItems = next;
+    }
+
+    /// Whether `after` is `before` with a few rows added, removed or updated, none reordered
+    function _smallChange(before: var, after: var): bool {
+        const limit = 50;
+        if (before.length === 0 || Math.abs(before.length - after.length) > limit)
+            return false;
+        const at = new Map(before.map((e, i) => [e.path, i]));
+        if (at.size !== before.length)
+            return false;
+        let last = -1, kept = 0, changed = 0;
+        for (const e of after) {
+            const i = at.get(e.path);
+            if (i === undefined) {
+                changed++;
+            } else {
+                if (i <= last)
+                    return false;
+                last = i;
+                kept++;
+                if (JSON.stringify(e) !== JSON.stringify(before[i]))
+                    changed++;
+            }
+            if (changed > limit)
+                return false;
+        }
+        return kept > 0 && changed + before.length - kept <= limit;
     }
 
     function _withSizes(items): var {
@@ -340,7 +392,7 @@ FocusScope {
 
     function reload(preserveScroll): void {
         const keepScroll = !!preserveScroll;
-        const savedY = keepScroll ? (root.viewMode === "grid" ? fileGrid.contentY : fileList.contentY) : 0;
+        const savedY = keepScroll ? root._scrollY() : 0;
         const token = ++root._loadToken;
         FileOps.cancel(root._listing);
         root._listing = null;
@@ -439,8 +491,7 @@ FocusScope {
             if (!changed)
                 return;
             root.folderSizes = next;
-            const view = root.viewMode === "grid" ? fileGrid : fileList;
-            const y = view.contentY;
+            const y = root._scrollY();
             root.rawItems = root._withSizes(root.rawItems);
             root._restoreScroll(y);
         };
@@ -534,6 +585,7 @@ FocusScope {
         }
     }
     onVisibleItemsChanged: {
+        root._present();
         if (root.active && root.store)
             root.store.activeItems = root.visibleItems;
     }
@@ -850,7 +902,7 @@ FocusScope {
             return;
         FileManagerService.renameItem(item.path, clean, res => {
             if (res && res.ok) {
-                root.reload();
+                root.reload(true);
                 root.store.setSel([res.newPath], res.newPath, root.paneIndex);
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Rename failed")), "error", "", null);
@@ -863,14 +915,20 @@ FocusScope {
         if (list.length === 0 || root.isTrash)
             return;
         FileManagerService.trashItems(list, res => {
+            if (res?.cancelled)
+                return;
             if (res && res.ok) {
                 root.store.setSel([], "", root.paneIndex);
-                root.reload();
+                root.reload(true);
                 root.trashMutated();
-                root.store.showToast(
-                    Translation.tr("%1 %2 moved to trash").arg(list.length).arg(list.length === 1 ? Translation.tr("item") : Translation.tr("items")),
-                    "delete", "", null
-                );
+                const moved = res.trashed || list.length;
+                if (res.deleted > 0 && res.trashed === 0)
+                    root.store.showToast(Translation.tr("Permanently deleted"), "delete_forever", "", null);
+                else
+                    root.store.showToast(
+                        Translation.tr("%1 %2 moved to trash").arg(moved).arg(moved === 1 ? Translation.tr("item") : Translation.tr("items")),
+                        "delete", "", null
+                    );
             } else {
                 root.store.showToast(String(res?.error ?? Translation.tr("Failed to move to trash")), "error", "", null);
             }
@@ -888,7 +946,7 @@ FocusScope {
         FileManagerService.restoreTrash(names, res => {
             if (res && res.ok) {
                 root.store.setSel([], "", root.paneIndex);
-                root.reload();
+                root.reload(true);
                 root.trashMutated();
                 root.store.showToast(Translation.tr("%1 restored").arg(res.restored ?? names.length), "restore_from_trash", "", null);
             }
@@ -906,7 +964,7 @@ FocusScope {
         FileManagerService.deleteTrash(names, res => {
             if (res && res.ok) {
                 root.store.setSel([], "", root.paneIndex);
-                root.reload();
+                root.reload(true);
                 root.trashMutated();
                 root.store.showToast(Translation.tr("Permanently deleted"), "delete_forever", "", null);
             }
@@ -917,7 +975,7 @@ FocusScope {
         FileManagerService.emptyTrash(res => {
             if (res && res.ok) {
                 root.store.setSel([], "", root.paneIndex);
-                root.reload();
+                root.reload(true);
                 root.trashMutated();
                 root.store.showToast(Translation.tr("Trash emptied"), "delete_forever", "", null);
             }
@@ -1261,7 +1319,10 @@ FocusScope {
                 readonly property int cols: Math.max(1, Math.floor(width / (root.tileSize + 14)))
                 cellWidth: Math.floor(width / cols)
                 cellHeight: Math.round(cellWidth + (root.tileSize < 110 ? 38 : 54))
-                model: root.viewMode === "grid" ? root.visibleItems : []
+                model: ScriptModel {
+                    objectProp: "path"
+                    values: root.viewMode === "grid" ? root.shownItems : []
+                }
 
                 // Wheel / touchpad scroll only (never click-and-drag flick; disabled during marquee).
                 // Speed follows the shell's scrolling settings.
@@ -1405,7 +1466,10 @@ FocusScope {
                     cacheBuffer: 420
                     spacing: 4
                     interactive: false
-                    model: root.viewMode === "list" ? root.visibleItems : []
+                    model: ScriptModel {
+                        objectProp: "path"
+                        values: root.viewMode === "list" ? root.shownItems : []
+                    }
 
                     function stopScroll(): void {
                         listWheel.stopMotion();

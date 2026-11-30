@@ -750,6 +750,10 @@ class Transfer:
 
 # ───────────────────────── trash ─────────────────────────
 
+class NoTrash(OSError):
+    """Nothing can be moved to a trash here (a phone, many network shares)."""
+
+
 def drive_trash(path: str) -> Path | None:
     """The trash folder for a path that is not on the home drive (made on first use), or None."""
     top = topdir_of(path)
@@ -787,7 +791,7 @@ def trash_one(path: str) -> dict | None:
         if root is None:
             r = subprocess.run(["gio", "trash", path], capture_output=True, text=True)
             if r.returncode != 0:
-                raise OSError(r.stderr.strip() or "could not move to the trash")
+                raise NoTrash(r.stderr.strip() or "could not move to the trash")
             return None
         stored = os.path.relpath(path, trash_topdir(root) if root.name.startswith(".Trash-") else root.parent.parent)
     files = root / "files"
@@ -812,7 +816,8 @@ def trash_one(path: str) -> dict | None:
 
 
 def op_trash(req: dict, job: Job) -> dict:
-    results, errors = [], []
+    # With reportNoTrash, paths that no trash can take are listed apart, so the app can offer to delete them
+    results, errors, no_trash = [], [], []
     for p in req["paths"]:
         if job.cancelled.is_set():
             break
@@ -820,9 +825,14 @@ def op_trash(req: dict, job: Job) -> dict:
             r = trash_one(p)
             if r:
                 results.append(r)
+        except NoTrash as e:
+            if req.get("reportNoTrash"):
+                no_trash.append(p)
+            else:
+                errors.append(str(e))
         except OSError as e:
             errors.append(str(e))
-    return {"ok": not errors, "errors": errors, "results": results}
+    return {"ok": not errors and not no_trash, "errors": errors, "results": results, "noTrash": no_trash}
 
 
 def restore_one(path: str) -> dict:
