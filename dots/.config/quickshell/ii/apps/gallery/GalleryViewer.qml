@@ -31,9 +31,8 @@ FocusScope {
     property bool isFullscreen: false
 
     readonly property bool isPhone: store.viewerSource === "phone"
-    readonly property var currentItem: (store.viewerIndex >= 0 && store.viewerIndex < store.viewerList.length)
-        ? store.viewerList[store.viewerIndex]
-        : null
+    readonly property var currentItem: store.viewerHold
+        ?? ((store.viewerIndex >= 0 && store.viewerIndex < store.viewerList.length) ? store.viewerList[store.viewerIndex] : null)
     readonly property bool isVideo: currentItem !== null && (isPhone ? currentItem.kind === "video" : currentItem.type === "video")
     readonly property bool isAnimatedGif: !root.isVideo && /\.(gif|webp)$/i.test(root.localResolvedPath)
     readonly property bool cinemaFullscreen: root.isFullscreen && root.isVideo
@@ -250,9 +249,23 @@ FocusScope {
             root._loadCurrent();
     }
 
+    // A file opened by name is simply there; one picked in the library grows into place
+    function _reveal(): void {
+        if (root.store.openedDirect) {
+            openAnim.stop();
+            root.openProgress = 1.0;
+            root.chromeReveal = 1.0;
+        } else {
+            openAnim.restart();
+        }
+    }
+
     function requestClose(): void {
         if (!root.open || root.closing)
             return;
+        // A library not built yet is built now, to be there as the viewer fades
+        root.store.openedDirect = false;
+        root.store.libraryDeferred = false;
         root.closing = true;
         openAnim.stop();
         filmstripDelayTimer.stop();
@@ -276,7 +289,7 @@ FocusScope {
             root.chromeReveal = 0.0;
             root.forceActiveFocus();
             root._loadCurrent();
-            openAnim.restart();
+            root._reveal();
             filmstripDelayTimer.restart();
         } else {
             openAnim.stop();
@@ -313,7 +326,7 @@ FocusScope {
         if (root.open) {
             root.forceActiveFocus();
             root._loadCurrent();
-            openAnim.restart();
+            root._reveal();
             filmstripDelayTimer.restart();
         }
     }
@@ -1634,6 +1647,11 @@ FocusScope {
                     clip: true
                     cacheBuffer: 120
                     model: root.filmstripReady ? store.viewerList : []
+                    // The list can grow around the file on show without that file changing
+                    onModelChanged: Qt.callLater(() => {
+                        if (store.viewerIndex >= 0 && filmstrip.count > store.viewerIndex)
+                            filmstrip.positionViewAtIndex(store.viewerIndex, ListView.Center);
+                    })
 
                     TouchpadScrollHandler {
                         flickable: filmstrip

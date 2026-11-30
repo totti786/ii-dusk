@@ -37,6 +37,12 @@ ApplicationWindow {
 
     onClosing: Qt.quit()
 
+    /// The file this window was launched to show, if any
+    readonly property string launchPath: {
+        const encoded = String(Quickshell.env("II_GALLERY_INITIAL_PATH_URI") ?? "").trim();
+        return (encoded.length > 0 ? decodeURIComponent(encoded) : String(Quickshell.env("II_GALLERY_INITIAL_PATH") ?? "")).trim();
+    }
+
     property bool isFullscreenState: root.visibility === Window.FullScreen
 
     onVisibilityChanged: {
@@ -55,6 +61,7 @@ ApplicationWindow {
 
     GalleryStore {
         id: galleryStore
+        libraryDeferred: root.launchPath.length > 0
         activeTab: {
             const init = String(Quickshell.env("II_GALLERY_INITIAL_TAB") ?? "").trim().toLowerCase();
             if (init === "albums" || init === "phone" || init === "settings")
@@ -160,11 +167,10 @@ ApplicationWindow {
         }
     }
 
+    // Not deferred: the viewer has to be there in the first frame
     Component.onCompleted: {
-        const encoded = String(Quickshell.env("II_GALLERY_INITIAL_PATH_URI") ?? "").trim();
-        const initPath = encoded.length > 0 ? decodeURIComponent(encoded) : String(Quickshell.env("II_GALLERY_INITIAL_PATH") ?? "").trim();
-        if (initPath.length > 0)
-            Qt.callLater(() => galleryStore.openExternalPath(initPath));
+        if (root.launchPath.length > 0)
+            galleryStore.openExternalPath(root.launchPath);
     }
 
     Shortcut {
@@ -240,7 +246,7 @@ ApplicationWindow {
                         Loader {
                             id: homeLoader
                             anchors.fill: parent
-                            active: galleryStore.activeTab === "home"
+                            active: galleryStore.activeTab === "home" && !galleryStore.libraryDeferred
                             visible: active
                             sourceComponent: GalleryHomePage {
                                 store: galleryStore

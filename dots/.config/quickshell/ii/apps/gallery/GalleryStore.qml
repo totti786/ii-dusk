@@ -200,6 +200,12 @@ QtObject {
 
     // ── Viewer state ────────────────────────────────────────────────────
     property bool viewerOpen: false
+    // A file asked for by name is on show: it appears without the opening animation
+    property bool openedDirect: false
+    // Set for a window launched to show one file, until that file is closed
+    property bool libraryDeferred: false
+    // Held while the list around the file on show is swapped, so it never changes under the viewer
+    property var viewerHold: null
     property string viewerSource: "local"  // "local" | "phone"
     property var viewerList: []
     property int viewerIndex: -1
@@ -700,6 +706,8 @@ QtObject {
     }
 
     function closeViewer(): void {
+        store.openedDirect = false;
+        store.libraryDeferred = false;
         store.viewerOpen = false;
         store.viewerIndex = -1;
         store.viewerOrigin = null;
@@ -711,6 +719,10 @@ QtObject {
         const target = String(path ?? "").trim();
         if (!target)
             return;
+        // The file shows at once; the rest of its directory joins it when listed
+        store.openedDirect = true;
+        const item = (store.items ?? []).find(it => it.path === target) ?? store._externalItem(target);
+        store.openLocalViewer(target, [item], null);
         store._externalPath = target;
         store._listExternalFolder();
     }
@@ -768,9 +780,18 @@ QtObject {
                     .filter(p => p === folderProc.target || store._externalImage.test(p) || store._externalVideo.test(p));
                 if (paths.indexOf(folderProc.target) < 0)
                     paths.push(folderProc.target);
+                // Closed or moved on before the list arrived
+                const shown = store.viewerOpen ? store.viewerList[store.viewerIndex] : null;
+                if (shown?.path !== folderProc.target)
+                    return;
                 // Library entries keep what is known about them; looked up by path, once
                 const known = new Map((store.items ?? []).map(it => [it.path, it]));
-                store.openLocalViewer(folderProc.target, paths.map(p => known.get(p) ?? store._externalItem(p)), null);
+                // The one on show stays the same object, so it is not loaded again
+                known.set(shown.path, shown);
+                store.viewerHold = shown;
+                store.viewerList = paths.map(p => known.get(p) ?? store._externalItem(p));
+                store.viewerIndex = paths.indexOf(shown.path);
+                store.viewerHold = null;
             }
         }
         onRunningChanged: {
