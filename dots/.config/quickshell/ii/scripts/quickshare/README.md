@@ -38,9 +38,10 @@ last lines with a Retry button. A failed build is not retried on its own.
 
 `rust-helpers.sh` installs through a rename (the old daemon may be running) and stamps the binary
 with a hash of the sources it came from. After an update replaces `ii-quickshare_src/`, the helper
-reads as *stale* until it is rebuilt. It keeps running meanwhile: stale means missing the newest
-fixes, not broken. **Settings > About & Updates > Compiled components** lists every helper built
-this way, with its state and a rebuild button.
+reads as *stale* until it is rebuilt, and the updater asks to rebuild it. It keeps running
+meanwhile: stale means missing the newest fixes, not broken. Once a new binary is in place, the
+shell restarts the daemon when no transfer is running. **Settings > About & Updates > Compiled
+components** lists every helper built this way, with its state and a rebuild button.
 
 ## Operating notes
 

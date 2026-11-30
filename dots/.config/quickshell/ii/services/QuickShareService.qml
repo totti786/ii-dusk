@@ -63,6 +63,27 @@ Singleton {
         binaryCheck.running = true;
     }
 
+    // The daemon outlives the shell, and so the updates that replace its binary. One still
+    // running an older file (rebuilt by the updater or from Settings, or left from a tree an
+    // update moved away) is restarted, once it is idle. With no binary installed it is left
+    // alone: the old one still works.
+    Process {
+        id: exeCheck
+        command: ["sh", "-c", `[ -x "$1" ] || exit 0; for p in $(pgrep -u "$(id -u)" -x ii-quickshare); do ` +
+            `readlink "/proc/$p/exe" >/dev/null || continue; [ "/proc/$p/exe" -ef "$1" ] || exit 3; done`, "sh", root.binary]
+        onExited: code => {
+            if (code === 3)
+                restartDebounce.restart();
+        }
+    }
+    // Written after the new binary is in place, by every build.
+    FileView {
+        path: Quickshell.shellPath("scripts/quickshare/.ii-quickshare.stamp")
+        watchChanges: true
+        printErrors: false
+        onFileChanged: exeCheck.running = true
+    }
+
     // The window, or anything that watches, asks for device discovery.
     property int discoverers: 0
     function discover(): void { root.discoverers++; }
@@ -339,6 +360,7 @@ Singleton {
             root.linked = sock.connected;
             if (sock.connected) {
                 root.syncDiscover();
+                exeCheck.running = true;
             } else {
                 root.transfers = [];
                 root.endpoints = [];
