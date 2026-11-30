@@ -167,6 +167,13 @@ class Run:
     def fail(self, rec):
         C.write_json_atomic(self.path + ".error", dict(rec, id=self.gid, log=self.log_path, time=C.now()))
         self.result(**rec)
+        # Games usually closes once a game is up, so nobody else may be there to say it
+        try:
+            if not SH.window_open():
+                SH.notify(self.game.get("title") or "Game", "%s\nOpen Games to see the log." % rec["error"],
+                          icon="dialog-error")
+        except Exception:  # noqa: BLE001 — a notification must never leave the run record behind
+            pass
 
     def result(self, **fields):
         C.write_json_atomic(self.result_path, dict(fields, id=self.gid, time=C.now()))

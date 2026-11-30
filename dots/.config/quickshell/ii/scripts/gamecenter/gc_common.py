@@ -42,6 +42,7 @@ DEFAULT_SETTINGS = {
     "protonWayland": False,
     "protonLog": False,
     "playtimeNotify": True,
+    "closeOnLaunch": True,  # the window closes once a game it started is up
     "mangohudStyle": "horizontal",  # fps | horizontal | full
     "mangohudPosition": "top-left",
     "mangohudHidden": False,  # loaded but hidden until Shift_R+F12

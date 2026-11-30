@@ -332,6 +332,13 @@ Item {
                     onFlipped: v => root.store.setSetting("couchOnStart", v)
                 }
                 GcToggleRow {
+                    iconName: "close_fullscreen"
+                    label: Translation.tr("Close Games when a game starts")
+                    description: Translation.tr("Once the game is up. Couch mode stays open.")
+                    isOn: !!root.store.setting("closeOnLaunch")
+                    onFlipped: v => root.store.setSetting("closeOnLaunch", v)
+                }
+                GcToggleRow {
                     iconName: "timer"
                     label: Translation.tr("Tell me how long I played")
                     description: Translation.tr("A notification when a game started from Games closes after a minute or more")

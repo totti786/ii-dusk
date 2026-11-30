@@ -65,6 +65,38 @@ Item {
     signal artPickRequested(string gameId, string kind)
     /// A Windows program that is not in the library was opened with Games
     signal addFileRequested(string path)
+    /// A game started from here is up: the window is no longer wanted
+    signal closeRequested
+
+    /// The game this window started and closes for, and whether its run has been seen
+    property string _closeFor: ""
+    property bool _closeSeen: false
+    readonly property int _closeGrace: 3 // seconds it has to stay up, so an instant crash is shown here
+
+    function _closeCheck(games: var, errors: var): void {
+        const gid = store._closeFor;
+        if (!gid)
+            return;
+        const run = games.find(x => x.id === gid);
+        if (errors.some(e => e.id === gid) || (!run && store._closeSeen)) {
+            store._closeFor = "";
+            return;
+        }
+        if (!run)
+            return;
+        store._closeSeen = true;
+        if (!run.ready || Date.now() / 1000 - run.ready < store._closeGrace)
+            return;
+        store._closeFor = "";
+        // Couch mode is where a controller comes back to
+        if (store.couch || !store.setting("closeOnLaunch"))
+            return;
+        // Closing ends the helper, and with it whatever it is downloading or installing
+        if (backend.busy())
+            store.toast(Translation.tr("Games stays open until its downloads and installs finish"), "download", "", null);
+        else
+            store.closeRequested();
+    }
 
     // ───────────────────────── settings ─────────────────────────
     readonly property var defaultSettings: ({
@@ -82,6 +114,7 @@ Item {
         protonWayland: false,
         protonLog: false,
         playtimeNotify: true,
+        closeOnLaunch: true,
         mangohudStyle: "horizontal",
         mangohudPosition: "top-left",
         mangohudHidden: false,
@@ -207,6 +240,7 @@ Item {
                 const was = store.running;
                 store.stages = stages;
                 store.running = r;
+                store._closeCheck(m.games ?? [], m.errors ?? []);
                 // A game that stopped: refresh its playtime
                 for (const k in was)
                     if (!r[k] && !k.startsWith("steam:"))
@@ -368,6 +402,8 @@ Item {
                 r[gid] = Math.floor(Date.now() / 1000);
                 store.running = r;
                 store.toast(Translation.tr("Starting %1").arg(g.title), "sports_esports", "", null);
+                store._closeFor = gid;
+                store._closeSeen = false;
                 runningPoll.restart();
             },
             error: e => store.toast(e, "error", "", null)

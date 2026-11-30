@@ -5,6 +5,7 @@ nothing happens and nothing fails.
 """
 
 import atexit
+import os
 import shutil
 import subprocess
 import time
@@ -80,6 +81,22 @@ class ShellJob:
 def notify(summary, body="", icon="input-gaming"):
     if shutil.which("notify-send"):
         _spawn(["notify-send", "-a", "Games", "-i", icon, summary, body])
+
+
+def window_open(proc="/proc"):
+    """Whether the Games window is running, to know if it can report something itself."""
+    for pid in os.listdir(proc):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(os.path.join(proc, pid, "cmdline"), "rb") as f:
+                argv = f.read().split(b"\0")
+        except OSError:
+            continue
+        # "qs -p …/gamecenter.qml ipc call …" talks to the window; it is not one
+        if b"ipc" not in argv and any(a.endswith(b"/apps/gamecenter.qml") for a in argv):
+            return True
+    return False
 
 
 def ping_running():

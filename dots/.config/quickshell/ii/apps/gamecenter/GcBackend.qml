@@ -18,11 +18,19 @@ Item {
 
     signal unsolicited(var msg)
 
+    /// Requests that would be cut short if the window closed
+    readonly property var lastingOps: ["component_install", "install_tools", "run_installer", "store_install",
+        "store_sync", "store_login_finish", "protondb_build", "prefix_tool", "steam_set_launch_options"]
+
+    function busy(): bool {
+        return Object.values(root.pending).some(h => root.lastingOps.indexOf(h.op) >= 0);
+    }
+
     function request(op: string, payload: var, handlers: var): int {
         root.serial++;
         const rid = root.serial;
         if (handlers)
-            root.pending[rid] = handlers;
+            root.pending[rid] = Object.assign({ op: op }, handlers);
         const msg = Object.assign({}, payload ?? {}, { id: rid, op: op });
         if (!root.ready) {
             root._queued.push(msg);

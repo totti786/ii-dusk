@@ -2,14 +2,17 @@
 """The detached launcher: when a game counts as started, what umu's setup lines mean, and which
 runs are reported as failed."""
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "gamecenter"))
 import gc_run as R  # noqa: E402
+import gc_shell as SH  # noqa: E402
 
 # From a real first launch with umu-launcher 1.4.4
 FIRST_RUN = """INFO: umu-launcher version 1.4.4 (3.14.10)
@@ -82,6 +85,24 @@ class Failure(unittest.TestCase):
     def test_a_stop_asked_for_is_not_a_failure(self):
         self.assertIsNone(R.failure(0, None, 2, -15, True))
         self.assertIsNone(R.failure(0, 1, 2, -15, True))
+
+
+class WindowOpen(unittest.TestCase):
+    def proc(self, *commands):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        for pid, argv in enumerate(commands, 100):
+            os.mkdir(os.path.join(root, str(pid)))
+            with open(os.path.join(root, str(pid), "cmdline"), "wb") as f:
+                f.write(b"".join(a.encode() + b"\0" for a in argv))
+        return root
+
+    def test_the_window_is_found(self):
+        self.assertTrue(SH.window_open(self.proc(["qs", "-p", "/x/ii/apps/gamecenter.qml"])))
+
+    def test_a_message_to_it_is_not_it(self):
+        self.assertFalse(SH.window_open(self.proc(
+            ["qs", "-p", "/x/ii/apps/gamecenter.qml", "ipc", "call", "gamecenter", "reload"], ["qs", "-c", "ii"])))
 
 
 if __name__ == "__main__":

@@ -135,7 +135,7 @@ def running_games():
         try:
             os.kill(int(rec.get("pid", 0)), 0)
             out.append({"id": rec["id"], "start": rec.get("start", 0), "stage": rec.get("stage", ""),
-                        "percent": rec.get("percent")})
+                        "percent": rec.get("percent"), "ready": rec.get("ready", 0)})
         except (OSError, ValueError):
             try:
                 os.unlink(f)
@@ -150,7 +150,8 @@ def running_games():
         except OSError:
             pass
     for aid in S.running_appids():
-        out.append({"id": "steam:%d" % aid, "start": 0})
+        # Seen by its own process, so it is up
+        out.append({"id": "steam:%d" % aid, "start": 0, "ready": 1})
     return out, errors
 
 

@@ -41,6 +41,7 @@ ApplicationWindow {
         onToast: (text, icon, actionText, action) => toast.show(text, icon, actionText, action)
         onPageChanged: gcTimer.restart()
         onAddFileRequested: path => addSheet.openFile(path)
+        onCloseRequested: Qt.quit()
         onCouchChanged: {
             if (store.couch) {
                 root.showFullScreen();
