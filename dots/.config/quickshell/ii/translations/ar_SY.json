@@ -23229,5 +23229,10 @@
   "History of %1": "سجل %1",
   "%1 was unmounted": "تم فصل %1",
   "A transfer is still using the phone": "لا يزال هناك نقل يستخدم الهاتف",
-  "Could not unmount the phone": "تعذّر فصل الهاتف"
+  "Could not unmount the phone": "تعذّر فصل الهاتف",
+  "Loading directory…": "جارٍ تحميل المجلد…",
+  "Star files or directories for quick access": "ميّز الملفات أو المجلدات بنجمة للوصول السريع",
+  "Home directory": "المجلد الرئيسي",
+  "Unlock with the phone's fingerprint or face": "الفتح ببصمة الهاتف أو بالوجه",
+  "This PC unlocks when the paired phone says it checked you. No password is asked here, so anyone who controls the phone can unlock it": "يُفتح هذا الحاسوب عندما يؤكد الهاتف المقترن أنه تحقق منك. لا تُطلب كلمة مرور هنا، لذا يستطيع فتحه كل من يتحكم بالهاتف"
 }

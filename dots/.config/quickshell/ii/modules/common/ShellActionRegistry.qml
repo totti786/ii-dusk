@@ -15,6 +15,8 @@ Singleton {
         const extras = {
             usage: ["app usage", "usage", "uso", "stats", "statistics", "screen time", "tempo de tela", "daily limits",
                 "app limits", "limites", "battery usage", "battery history", "bateria", "energy", "digital wellbeing"],
+            vitals: ["ii vitals", "vitals", "health", "saude", "saúde", "steps", "passos", "sleep", "sono", "heart rate",
+                "frequencia cardiaca", "frequência cardíaca", "workouts", "treinos", "samsung health", "health connect"],
             modes: ["modes and routines", "modes & routines", "modes", "modos", "routines", "rotinas", "automation",
                 "automacao", "automação", "focus mode", "work mode", "do not disturb"],
             colorPicker: ["color picker", "cor", "hex"], wallpaperSelector: ["wallpaper", "papel de parede"],
@@ -106,11 +108,12 @@ Singleton {
         { id: "gamecenter", name: "Games", icon: "sports_esports", category: "shell", searchable: true, enabled: () => Config.options.gameCenterApp?.enable ?? true },
         { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
         // "fileManager" above opens the same app, so this twin is not listed
-        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => false }
+        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => false },
+        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "filemanager"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "filemanager", "vitals"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -277,6 +280,10 @@ Singleton {
         }
         if (actionId === "filemanager") {
             GlobalStates.openStandaloneFileManagerApp("");
+            return;
+        }
+        if (actionId === "vitals") {
+            GlobalStates.openVitalsApp("");
             return;
         }
         // Opening from search must not close an app that is already open behind it; the

@@ -406,9 +406,25 @@ scripts/filemanager/
 
 ---
 
-### Phase 6 — Transfer Deck & Real Async Copy/Move Queue
+### Phase 6 — Transfer Deck & Real Async Copy/Move Queue — ✅ DONE (2026-11-29)
 
 **Goal:** Replace simulated transfers with a real background file transfer worker and the stacked M3E `TransferDeck` (`Sidebar.tsx:TransferDeck`).
+
+#### Status & Verified Results (2026-11-29)
+- **New Reusable Shell Widgets (`modules/common/widgets/`, zero shell-service dependencies):**
+  - `M3EWavyProgressBar.qml` — Scene-graph `QtQuick.Shapes` wavy progress bar (0 Canvas bitmap RAM); amplitude smoothly flattens to `0` when paused/done and wave sliding animates only while `running && visible && !reducedMotion`.
+  - `M3EWavyProgressRing.qml` — Scene-graph `QtQuick.Shapes` wavy circular progress ring (also wired into `DiskDetails.qml` for the prototype wavy storage ring).
+- **Backend & Service:**
+  - `scripts/filemanager/transfer_worker.py` — Pure Python 3 stdlib chunked (`256 KB`) copy/move worker with instant same-fs atomic `os.rename()` for moves, recursive folder copy, symlink & timestamp preservation, collision-safe unique naming, smoothed EMA speed & ETA JSON streaming, real `pause`/`resume`/`cancel` over `stdin`, partial destination cleanup on cancel, and clean exit on `stdin` EOF/`SIGTERM` (0 orphan processes).
+  - `apps/services/TransferService.qml` — Slim `Singleton` FIFO queue spawning `transfer_worker.py` only while a transfer is active (`0` idle children), emitting `FileManagerService.directoryMutated` + `transferFinished` / `transferFailed`, auto-clearing finished jobs after 6s, and calling `shutdown()` on `onClosing`/`quit()`.
+- **UI & Wiring:**
+  - `apps/filemanager/chrome/TransferDeck.qml` — Mounted in `FileManagerSidebar.qml`; renders collapsed `60×60` `M3EWavyProgressRing` or expanded stacked deck (2 peeking layers when queued items exist, `26px` main card transitioning `surfaceHigh` → `tertiaryContainer` on done, source→dest `ShapeIcon`s, `48px` `t-digits` %, speed + ETA, `M3EWavyProgressBar`, morphing `18px↔12px` Pause/Resume pill + Cancel button, expandable remaining queue list with `36×36` mini wavy rings).
+  - Wired `Paste` (`Ctrl+V`, Toolbar Paste button, FolderView bg & folder `"Paste inside"` context menus, FAB when clipboard active), `"Copy to other pane"`, and cross-pane/cross-drive/Ctrl-copy DnD drops to `TransferService.enqueue()`.
+- **Verification & Metrics:**
+  - `transfer_worker.py` automated tests (8 MB chunked copy + pause/resume + cancel cleanup): **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle (`home`) **150.4 MB PSS** → `/` (`DiskDetails` with `M3EWavyProgressRing`) **171.7 MB PSS** → `~/Downloads` **183.8 MB PSS** | **Children: 0**.
+- **Next Phase:** **Phase 8 — Customizable Home Dashboard (17 Bento Blocks + Edit Mode)**.
 
 #### Deliverables
 1. **New Shared Widgets in `modules/common/widgets/`:**
@@ -481,39 +497,93 @@ scripts/filemanager/
 
 **Goal:** Build the customizable 12-column dense bento `HomeView` (`Home.tsx`) in modular sub-batches, backed 100% by real system data.
 
-#### Phase 8A — Bento Grid Engine, Edit Mode & Core Blocks
-- **`HomeView.qml`:**
-  - 12-column responsive dense grid (`150px` row unit) placing each block according to its `SPANS[id][size]` (`S`/`M`/`L`) with smooth animated reflow on reorder/resize.
-  - **Edit Mode Sticky Banner:** `"Editing home"`, `Reset`, `Done`.
-  - Per-block hover drag handle + Edit Mode dashed outline + floating control pill (`S`/`M`/`L` size pills, `‹`/`›` nudge buttons, Hide eye button).
-  - **Hidden Cards Recovery Bar** at bottom with `+ <CardName>` chips.
-  - Layout persisted in `${Directories.appsState}/filemanager.json`.
-- **Core Blocks (`HomeHeroBlock.qml`, `HomeStorageBlocks.qml`):**
-  1. `Hero`: `cookie12` + `clover8` clipped ornaments, time-of-day greeting with real OS username (`$USER` / GECOS), live date, real summary (free space on internal disks, new phone files, active transfers), global search form (`Ctrl+K`), quick nav pills (Downloads/Pictures/Projects), Customize Home button.
-  2. `Disks`: Grid of `84px` `M3EWavyProgressRing`s for real connected drives/devices (amber >65%, primary otherwise) with free space.
-  3. `Recent`: Clock-digit (`22px` `t-digits`) vertical timeline of real recently modified/used files.
-  4. `Favorites`: Negative-space colored tiles (`22px` → `34px` hover radius morph) for real starred items.
+#### Phase 8A — Bento Grid Engine, Edit Mode & Core Blocks — ✅ DONE (2026-11-29)
+- **Implemented files:**
+  - `apps/filemanager/home/HomeView.qml` — 12-column responsive dense bento grid (`150px` row unit, `12px` gap, collapsing gracefully to 6 cols in narrow split panes) with smooth spatial `x`/`y`/`width`/`height` reflow animations, Edit Mode sticky banner (`Editing home`, `Reset`, `Done`), per-block drag handle with drag-to-reorder, dashed edit outlines, top-right floating control pill (`S`/`M`/`L` size pills, `‹`/`›` nudge, Hide eye), and bottom Hidden Cards Recovery Bar (`M3EChip`s). Hosted inside a lazy `Loader` in `PanesHost.qml` so navigating away from Home unloads 100% of its tree.
+  - `apps/filemanager/FileManagerStore.qml` — Added persisted `setEditHome`, `sizeBlock`, `hideBlock`, `moveBlock`, `nudgeBlock`, and `resetHomeBlocks` mutations saved atomically to `${Directories.appsState}/filemanager.json`.
+  - `apps/filemanager/home/HomeHeroBlock.qml` — `Cookie12Sided` + `Clover8Leaf` ornaments, live date, time-of-day greeting with real OS `$USER`, real free disk space + starred + active transfers summary, working global search form, quick nav pills (`Downloads`/`Pictures`/`Projects`), and `Customize home` button.
+  - `apps/filemanager/home/HomeDisksBlock.qml` — Real connected drives/devices grid with `82×82` `M3EWavyProgressRing`s (`amber` >65%, `primary` otherwise) and free space.
+  - `apps/filemanager/home/HomeRecentBlock.qml` — Real recently used files vertical timeline with `20px` Google Sans Flex clock digits, hue timeline dots, and `FileThumb`s.
+  - `apps/filemanager/home/HomeFavoritesBlock.qml` — Negative-space colored tiles (`22px` → `34px` hover radius morph) for real `starredPaths` with clean empty state.
+- **Verification & Metrics:**
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): `Home(Bento)` **154.7 MB PSS** → `~/Downloads` (Home unloaded) **182.3 MB PSS** → `BackToHome` **187.6 MB PSS** | **Children: 0**.
 
-#### Phase 8B — Media & Phone Blocks (`HomeMediaBlocks.qml`)
-  5. `Gallery`: M3E multi-browse hover-expanding photo carousel (6 recent real images from `Pictures`, smooth `flexGrow`-style width redistribution on hover, bottom gradient caption on focused photo, quantized thumbnails).
-  6. `Phone`: Device bezel frame showing real files received from phone (via `iiLink` / KDE Connect / `Downloads/Received` or MTP device) + live battery/Wi-Fi badge + `Open folder` & `Browse device` buttons (clean disconnected state if no phone paired).
-  7. `Memory`: Full-bleed photo card with `cookie9`-clipped secondary photo from real past-year photos in `Pictures` (matched by EXIF/mtime date; gracefully picks a real album/trip folder if no exact 1-year match exists).
+#### Phase 8B — Media & Phone Blocks (`HomeMediaBlocks.qml`) — ✅ DONE (2026-11-29)
+  5. `Gallery`: M3E multi-browse hover-expanding photo carousel (4–6 recent real images from `Pictures`, smooth `x`/`width` spatial redistribution on hover, bottom gradient caption on focused photo, quantized `320×320` thumbnails).
+  6. `Phone`: Device bezel frame showing real paired/connected phone status & received files (via `org.kde.kdeconnect` DBus, `iiLink` `peers.json`/`incoming`, `Downloads/Received`, `Pictures/Phone`, or GVFS MTP) + live Wi-Fi/battery badge + `Open folder` & `Browse device` (on-demand KDE Connect SFTP mount) buttons (honest offline/disconnected state when unreachable or unpaired).
+  7. `Memory`: Full-bleed photo card with `Cookie9Sided`-clipped secondary photo (`MaskMultiEffect`) from real past-year or album photos in `Pictures` (with honest empty state when `Pictures` has no images).
+- **Implemented files:**
+  - `scripts/filemanager/home_media_helper.py` — One-shot Python helper querying real `XDG_PICTURES_DIR`, KDE Connect DBus, `iiLink` peers/incoming, GVFS MTP mounts, and on-demand SFTP mounting (`0` idle children).
+  - `apps/services/FileManagerService.qml` — Added `loadHomeMedia(cb)` and `mountPhoneSftp(deviceId, cb)` with one-shot `Process` lifecycle (`_homeMediaActive` / `_sftpMountActive` guards).
+  - `apps/filemanager/home/HomeMediaBlocks.qml` — `Gallery`, `Phone`, and `Memory` blocks (lazily mounted per blockId via `Loader`).
+  - `apps/filemanager/home/HomeView.qml` — Enabled `gallery`, `phone`, and `memory` in `implementedIds` and shared a single `loadHomeMedia()` fetch across the three blocks.
+- **Verification & Metrics:**
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): `Home(8A+8B)` **199.1 MB PSS** (`Pss_Anon` **134.8 MB**) → `~/Downloads` **203.0 MB PSS** → `BackToHome` **216.7 MB PSS** | **Children: 0**.
 
-#### Phase 8C — Storage & System Insights (`HomeStorageBlocks.qml`, `HomeUtilityBlocks.qml`)
+#### Phase 8C — Storage & System Insights (`HomeStorageBlocks.qml`) — ✅ DONE (2026-11-29)
   8. `Types`: 60-cell (4×15) waffle chart showing real cached storage breakdown by category (Videos, Images, Documents, Audio, Archives, Code/Apps, Other) with staggered fade-in.
   9. `Activity`: 7-day (`M T W T F S S`) vertical pill bar chart of real file activity counts this week (today highlighted in `primary`).
   10. `Continue`: Real recently opened documents/media (from XDG `recently-used.xbel` / media progress where available) with progress bars.
   11. `Cleanup`: `secondary-container` card with real scannable targets (App cache `~/.cache`, Trash size, optional Duplicates scan) + harmony-colored `StyledSwitch`es + real `Clean now` action with confirmation/toast.
 
-#### Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`)
+- **Implemented files:**
+  - `scripts/filemanager/home_insights_helper.py` — One-shot stdlib backend with `overview` and `clean` actions: bounded home walk (20k files / 7 s, cross-device + dot-dir skip) for real category totals, per-day modified-file counts, verified duplicate groups, real XDG cache/Trash sizes, real `recently-used.xbel` + mpv `watch_later`/`ffprobe` playback positions; 30-min disk cache; duplicate cleanup moves verified copies to XDG Trash (reversible), cache cleanup removes real `~/.cache` entries, trash cleanup empties real XDG Trash.
+  - `apps/services/FileManagerService.qml` — Added `loadHomeInsights(cb, force)` / `cleanHomeInsights(targets, cb)`, cached `homeInsights`, and two one-shot `Process`es (0 idle children).
+  - `apps/filemanager/home/HomeStorageBlocks.qml` — The four blocks, mapped 1:1 to `Home.tsx` (28px radii, 20px padding, 46/52/48px `t-digits`, 4×15 3px-gap waffle with 8ms stagger and content-sized `shrink-0` left column / width-driven `aspect-square` cells / `flex-wrap` legend exactly as `Types()` (responsive in S/M/L), 7 pill bars with 50ms `grow-y`, 40px `FileThumb` rows with 12→20px radius morph, secondary-container switch family, 40px Clean now pill with two-step confirm). No `Repeater` on unbounded data, zero per-delegate `Canvas`/FBO/`OpacityMask`, quantized thumbs.
+  - `apps/filemanager/home/HomeView.qml` — Enabled `types`/`activity`/`continue`/`cleanup` in `implementedIds`, shared one-shot `loadHomeInsights()` fetch, four `Loader`-hosted block components; unloads 100% when leaving Home.
+- **Verification & Metrics:**
+  - Helper isolated-HOME test: real category bytes, 4 files counted on today's weekday, 2 MiB duplicate group detected; `clean ["duplicates"]` freed 2 MiB, moved one verified copy to Trash, kept one, invalidated cache: **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml` + IPC `open ~/Pictures`, `open home`, `quit`): **0 QML warnings, 0 errors**.
+  - RAM (`/proc/<pid>/smaps_rollup`): Idle Home **213.8 MB PSS** (**144.7 MB** anon) → `~/Pictures` **228.8 MB PSS** (**158.7 MB** anon) → back Home **230.2 MB PSS** → shell IPC floating launch **212.3 MB PSS** | **Children: 0** in every state, **0 processes after `quit`**.
+  - Floating (`qs -c ii ipc call filemanager open`): `floating: 1`, `size: 1440,860` — verified; Tiling (direct `qs -p`): `floating: 0` — verified (Phase 0 behavior unchanged).
+  - **Limitation:** per the operator's request, no screenshots were taken during this session, so pixel-level visual parity of the four blocks was verified by 1:1 code mapping against `Home.tsx` rather than by image diff. The `cache` and `trash` clean branches were implemented but **not executed** against the real home (only the reversible `duplicates` branch was exercised in an isolated HOME); they require an explicit user click to run.
+- **Next Phase (completed below):** **Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`: Quick, Cloud, Tags, Clipboard, TrashCard)**.
+
+#### Phase 8D — Utility Blocks (`HomeUtilityBlocks.qml`) — ✅ DONE (2026-11-29)
   12. `Quick`: 6 expressive tiles (`24px` → `40px` hover radius, circular icon → `14px` rounded square) wired to real actions (Scan/Phone, Connect server dialog, Downloads/Extract, Send to phone, Open Terminal, Back up).
-  13. `Cloud`: `blue-container` card wired to real `rclone`/GVFS cloud mount status with pause/resume sync toggle (or setup prompt if no cloud remote configured).
+  13. `Cloud`: `blue-container` card showing the **shell's Google Drive Backup service last state** (rclone via `scripts/gdrive`), read through `googleDriveBackup` IPC `status()` plus the read-only `Config.options.googleDrive` snapshot; every control opens Settings directly at `widgets/GoogleDriveBackupConfig.qml`.
   14. `Tags`: Dashed chips with real per-tag file counts; clicking filters/navigates to tagged files + `New` tag action.
   15. `Clipboard`: Notched ticket card (`amber-container` with semicircular side notches + dashed divider) reflecting real internal/system file clipboard + Clear button.
   16. `TrashCard`: Real trash count (`56px` digits), total size, and direct `Empty` button (`error-container`).
 
-#### Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`)
+- **Implemented files:**
+  - `scripts/filemanager/home_insights_helper.py` — Added `utility` (real XDG Trash size, real rclone sync PIDs with `T`-state pause detection, real `fuse.rclone`/GVFS cloud mounts, real binary capabilities, verified per-tag counts from a real path map) and `cloud-toggle` (real `SIGSTOP`/`SIGCONT` on detected rclone sync PIDs, honest error when none).
+  - `apps/services/FileManagerService.qml` — Added `loadUtilityInfo`, `loadGoogleDriveStatus` (one-shot `qs -c ii ipc call googleDriveBackup status`) and `openGoogleDriveSettings` (`settings openSubPage tasksAccounts widgets/GoogleDriveBackupConfig.qml`), plus `launchScanner`, `openServerDialog`, `openTerminalWithCommand`; all one-shot (0 idle children).
+  - `apps/filemanager/home/HomeUtilityBlocks.qml` — Five blocks mounted one at a time, mapped 1:1 to `Home.tsx` with responsive behavior: Quick shows **6 tiles at ≥672px** (prototype `@2xl` container query) and **4 below**; Cloud display type **24px → 30px at ≥384px** (`@sm`); Tags chips wrap via `Flow`; Clipboard notches + dashed divider; TrashCard 56px digits. All hues/labels bound to `FileManagerStyle`/`Translation.tr`.
+  - `apps/filemanager/home/HomeView.qml` — Enabled `quick`/`cloud`/`tags`/`clipboard`/`trash`, shared `loadUtilityInfo()` and `loadGoogleDriveStatus()` fetches, five lazy `Loader` components.
+  - `apps/modules/common/Config.qml` — Added read-only `googleDrive` section (last sync time/status, usage/quota, enabled) to the app snapshot; no writes from the app.
+  - `apps/filemanager.qml` + `GlobalStates.qml` — Window **width only** widened to `min(1920, 0.96·screenW)`; height stays at the Phase 0 `min(900, 0.84·screenH)`. Shell floating launch rule now `[float; center; size 1800 860]` so the always-open sidebar leaves room for the 12-column bento grid.
+  - **Layout fixes:** TrashCard shrinks its 56px digits to 40px and turns `Empty` into a 40px icon-only pill below 440px card width, with `Layout.minimumWidth: 0` + elided labels — no overlap beside the open sidebar in S. The Cloud and TrashCard page-opening buttons have **transparent hover backgrounds**; their hover feedback is scale-only (`visualScale` 1.02, gated on `reducedMotion`).
+  - `apps/filemanager/FileManagerStore.qml` + `apps/filemanager/views/FolderView.qml` — Real `tag:<name>` virtual location: `isVirtual`, `locationLabel`, and a virtualized list of real tagged paths; New tag writes real tags to `fileTags` via `addTag()`.
+  - `apps/filemanager/FileManagerStyle.qml` — Added harmonized `colOnBlue` pair for the blue-family sync switch.
+- **Verification & Metrics:**
+  - Helper isolated tests: real tag counts from existing paths (stale paths ignored), real trash bytes, real capabilities, honest `cloud-toggle` error with no rclone process: **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml` + IPC `open tag:Work`, `open ~/Pictures`, `quit`): **0 QML warnings, 0 errors**.
+  - RAM: idle Home **219.7 MB PSS** (**160.5 MB** anon) → `~/Pictures` **213.8 MB PSS** (**154.6 MB** anon) | **Children: 0**, clean exit.
+  - Cloud backend verified against the live shell service (`googleDriveBackup status` reported `configured: true, syncing: true, progress: 1`), and `settings openSubPage tasksAccounts widgets/GoogleDriveBackupConfig.qml` opened the real Settings window.
+  - **Limitation:** no screenshots were taken (per operator request), so pixel parity was verified by 1:1 CSS mapping rather than image diff.
+- **Next Phase (completed below):** **Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`)**.
+
+#### Phase 8E — GitHub Contributions Home Block (`HomeContribBlock.qml`) — ✅ DONE (2026-11-30)
   17. `Contributions`: 53-week GitHub-style heatmap (`GH` 5-level intensity scale, responsive week count trimmed to card width, month labels, `Mon/Wed/Fri` row labels, today's cell highlighted + live-incremented on local commits, floating hover tooltip with date & count, `Current streak` / `Longest streak` / `Repositories` stat pills, Less→More legend). Data fetched from real `gh api graphql` contribution calendar (cached on disk for 30 min) with local git commit fallback when offline.
+
+- **Implemented files:**
+  - `scripts/filemanager/contrib_helper.py` — One-shot backend: real `gh api graphql` calendar flattened to 371 days ending today, 30-min `~/.cache/ii-filemanager/gh-contrib-cache.json`, real `git log` fallback across tracked repos (bounded author/date), today's real local commits incrementing cached data, computed total/current/longest streaks, honest empty result when both sources fail.
+  - `apps/services/FileManagerService.qml` — `loadContributions(repos, cb)` + one-shot `Process`, cached `contributions`.
+  - `apps/filemanager/home/HomeContribBlock.qml` — 1:1 `Home.tsx:Contributions`: `LABEL_W=30`, `STEP=clamp(12..19,(w-30)/53)`, `CELL=STEP-(>15?4:3)`, `weeks=clamp(10..53,(w-30)/STEP)`, month labels, Mon/Wed/Fri column, 371-cell grid with 9ms/stagger fade, today's inset ring (soft backing fill, no `border.width`), floating tooltip, `@xl` (576px) stat pills with 16/5 asymmetric radii, Less→More legend, repo navigation from header/footer buttons.
+  - `apps/filemanager/FileManagerStyle.qml` — `ghColors` uses the **exact GitHub data-viz greens** from `Home.tsx:GH[]` (`#0e4429`, `#006d32`, `#26a641`, `#39d353`) for levels 1–4, with level 0 bound to the live theme surface; `ghLevel(count, maxCount)` maps the **real observed maximum** into four equal intensity bands instead of the prototype's fixed 4/7/10 mock thresholds. The helper emits `maxCount` (real 80 on this account: ≤20 → level 1, ≤40 → 2, ≤60 → 3, >60 → 4; measured distribution 113 empty / 214 / 36 / 4 / 4 days).
+  - `apps/filemanager/home/HomeView.qml` — Enabled the 17th/last block, shared `loadContributions()` fetch on Home mount, lazy `Loader` component; Home unloads completely when leaving.
+- **Verification & Metrics:**
+  - Helper live GitHub test: `source=github`, `login=P3DROVFX`, 371 days, total 2942, longest streak 67 — real data.
+  - Runtime fixes: (1) the block originally read `root.contribData` while its own id is `card`, so `root` resolved to the enclosing `HomeView` and every derived property stayed at zero — after switching to `card.contribData`, the mounted block reports `available=true`, `total=2942`, `days=371`; (2) the heatmap container had `bottom`/`topMargin` but **no `anchors.top`**, so it collapsed to the card bottom and the grid was clipped — adding `anchors.top: parent.top` places the grid right under the header (measured: card 312px, heat area y=96, grid y=112); (3) the QML `Grid` used `flow: Grid.LeftToRight`, which fills row-major while the prototype's `grid-flow-col` is column-major — switching to `Grid.TopToBottom` makes delegates fill each 7-day column top-to-bottom (verified positions: indexes 0–6 at x=0,y=0…72, index 7 at x=12,y=0). All verified through a temporary IPC probe, removed afterwards.
+  - Offline/cache tests: `gh` stub failure with empty cache → `source=git-local`, 371 days, total 2200 across 1 real repo; with cache → `source=cache`, total 2942 — **100% PASS**.
+  - Logs (`qs -p apps/filemanager.qml` + IPC `open repos`, `quit`): **0 QML warnings, 0 errors**.
+  - RAM: idle Home **244.7 MB PSS** (**176.4 MB** anon) → `repos` **236.2 MB PSS** (**167.8 MB** anon) | **Children: 0**, clean exit.
+  - **Limitation:** no screenshots were taken (per operator request), so pixel parity was verified by 1:1 CSS mapping rather than image diff.
+- **Phase 8 complete:** all 17 bento blocks render real data, reorder/resize/hide smoothly, persist, and unload completely when navigating away from `Home`.
+- **Next Phase:** **Phase 9 — Git & GitHub Integration**.
 
 **Exit Criteria:** All 17 blocks render with real data, reorder/resize/hide smoothly, persist across restarts, and **unload completely** when navigating away from `Home`.
 
@@ -576,3 +646,48 @@ scripts/filemanager/
    - [ ] Floating (`[float; center]`) and Tiling launch modes work from Launcher, Settings `AppCard`, IPC, and Hyprland shortcut.
    - [ ] `0` QML warnings/errors in console logs across all screens.
    - [ ] Full RAM audit (`/proc/<pid>/smaps_rollup`) across all 6 workloads confirms PSS strictly below **400–500 MB** cap, `0` orphan children, and `0` bytes retained in the shell after `Qt.quit()`.
+
+---
+
+### Phase 11 — Power-User Enhancements, Network Protocols & UX Polish
+
+**Goal:** Elevate the File Manager beyond the prototype with real remote filesystems, Gallery-grade smooth scrolling, richer animations, full session/settings persistence, custom Sidebar ordering, upgraded search, and an in-app Settings page.
+
+#### Deliverables
+1. **Samba (`smb://`) & SFTP (`sftp://`) Support:**
+   - Add a **Connect to Server** sheet/dialog supporting `smb://host/share` and `sftp://user@host[:port]/path` (backed by `gio mount` / GVFS + keyring/credential prompt, with saved recent/bookmarked servers persisted in `filemanager.json`).
+   - Show mounted SMB/SFTP shares in the Sidebar's `Network & cloud` section with live mount/unmount actions and seamless browsing/transfers via `/run/user/$UID/gvfs/`.
+2. **Animation Polish:**
+   - Refine M3E spatial/effects transitions across view switches, tab open/close, split-pane enter/exit, hero card entrances, filter chip transitions, and selection toolbar rise/fall (strictly respecting `Appearance.reducedMotion`).
+3. **Gallery-Grade Smooth Scrolling:**
+   - Replace raw `contentY` wheel steps in `FolderView` (`GridView` & `ListView`) with the same kinetic/animated smooth wheel + touchpad scrolling engine used in `apps/gallery` (`TouchpadScrollHandler` / smooth `NumberAnimation` + `TouchpadKinetic`) while keeping left-click-and-drag flick disabled so marquee selection remains uninterrupted.
+4. **Remember Toggles, Window Size, Sliders & UI State:**
+   - Persist and restore across launches in `${Directories.appsState}/filemanager.json`: window width/height, sidebar collapse & collapsible section open/closed states, details panel mode & wide state, `showHidden`, view mode (`grid`/`list`), tile size slider, sort key/direction, and optionally open tabs/last location.
+5. **In-App Settings Page:**
+   - Dedicated M3E Settings view/sheet accessible from the Sidebar or Toolbar `"More"` menu covering: Appearance & defaults (default view, tile size, smooth scroll, animations), Startup behavior (Home vs restore tabs), Hidden files & thumbnail cache size/clear, Native C++ helper status + **Rebuild C++ Helper** button (`FileManagerService.rebuildHelper()`), and Saved network servers.
+6. **Enhanced Search:**
+   - Instant match highlighting, scoped search chips (`Current folder` / `Subfolders` / `Home` / `All drives`), kind/date/size quick filters, recent search history, optional `fd`/`rg` fast backend acceleration when installed, and keyboard navigation (`Up`/`Down`/`Enter`) directly from the search bar.
+7. **Reorder & Pin Custom Folders in Sidebar:**
+   - Drag-to-reorder folders inside the `Places` section of the Sidebar, pin/unpin any folder (via context menu `"Pin to sidebar"` or dragging a folder onto `Places`), and persist custom order + pinned paths in `filemanager.json`.
+8. **Upgraded Context Menus:**
+   - Richer, context-aware `M3EGroupedMenu` actions: `"Open with..."` (real XDG `.desktop` mime-type app list via `gio mime`), `"Copy path"` / `"Copy name"`, `"Duplicate"`, `"Pin to sidebar"`, `"Change folder icon..."`, `"Extract here"` / `"Compress..."` (for archives/selections), `"Create symlink"`, and `"Open in terminal"` directly on any folder tile/row.
+
+#### Phase 11.3 — Gallery-Grade Smooth Scrolling — ✅ DONE (2026-11-30)
+- **Implemented files:**
+  - `modules/common/widgets/TouchpadScrollHandler.qml` — added opt-in properties with defaults that preserve all existing shell behaviour: `forceEnabled` (ignore the two scrolling settings and `flickable.interactive`), `scrollAllowed` (owner gate, e.g. while a marquee drag is running) and `bounce` (Settings-style recoil at either end). The engine is the same `ScrollWheel` step classification, `NumberAnimation` wheel steps and `TouchpadKinetic` glide used by `apps/gallery`; the recoil reuses `StyledFlickable`'s exact parameters — 0.45 resistance with a 0.1 floor, 30–60 px (12% of viewport) overshoot cap, 90 ms rebound timer and `expressiveDefaultSpatial` over `350 × animMultiplier` ms — and is disabled by "Reduce settings animations" (`settingsPerformanceMode`), like Settings.
+  - `apps/filemanager/views/FolderView.qml` — replaced both raw `WheelHandler` + direct `contentY` writes (GridView and ListView) with `TouchpadScrollHandler` (`forceEnabled: true`, `bounce: true`), kept `interactive: false` so left-drag stays a marquee, gated the handler with `scrollAllowed: !root.marqueePressed && visible`, and call `stop()` on marquee start and on scroll restoration so no glide or recoil moves content under the rubber band or a reload.
+- **Verification & Metrics:**
+  - Synthetic wheel probes on `/usr/bin` (4,046 entries): mouse notch animated `contentY` `0 → 117.09 px` at +70 ms → `120 px` settled (both Grid and List); six touchpad events plus `ScrollEnd` glided `398 → 501 px` at +80 ms → `719 px` at +380 ms. Recoil: a notch up at the top compressed to `-54 px` (target), measured `-41 px` at +70 ms while rebounding, settled at `0`; at the bottom it compressed to `max + 54 px`, measured `+35 px` at +70 ms while rebounding, settled at `max`. Probes removed afterwards.
+  - Logs (`qs -p apps/filemanager.qml`): **0 QML warnings, 0 errors**. IPC `open ~/Pictures`, `openTab /usr/bin`, `quit` all succeeded; window tiling via direct `qs -p` (`floating: 0`), floating via shell IPC (`floating: 1`, `1800×860`), **0 processes after quit**.
+  - RAM (`/proc/<pid>/smaps_rollup`): tiling idle **231.8 MB PSS / 165.5 MB Pss_Anon** → Pictures **227.6 / 160.3 MB** → `/usr/bin` tab **228.6 / 161.1 MB**; shell floating launch **240.9 MB / 177.7 MB** | **Children: 0** in every state.
+#### Phase 11.1 — Samba (`smb://`) & SFTP (`sftp://`) + Disk Subsystem Fixes — ✅ DONE (2026-11-30)
+- **Disk subsystem fixes:**
+  - Decoupled `loadDu` onto its own dedicated `duProc` in `apps/services/FileManagerService.qml` so slow `du` scans on large disks never stall `listDir` in `workerProc` (eliminated ~3s click delay).
+  - Upgraded `cmd_roots()` in `scripts/filemanager/fs_helper.cpp` to combine `lsblk -P` + `/proc/mounts` + `/run/user/$UID/gvfs`: exposes unmounted partitions, removable/USB drives (`RM`/`HOTPLUG`/`TRAN`), real filesystem labels (e.g. `SSD EXTERNO`), and `mount-device` (`udisksctl mount -b`).
+  - Added a 120ms-debounced M3E `M3EWavyProgressBar` loading state in `apps/filemanager/views/FolderView.qml` and 1-click mount-and-open for unmounted drives in `FileManagerSidebar.qml` and `HomeDisksBlock.qml`.
+- **Samba & SFTP (`smb://` / `sftp://`):**
+  - Created `scripts/filemanager/net_mount_helper.py` (one-shot `gio mount` PTY credential helper + GVFS path resolver, 0 idle children) and wired `mountNetwork` / `unmountNetwork` in `FileManagerService.qml`.
+  - Created lazy-loaded M3E side sheet `apps/filemanager/chrome/ConnectServerSheet.qml` (SMB/SFTP toggle, URI/credentials/anonymous/remember, saved servers persisted in `filemanager.json`) and integrated `"Connect to server"` + live Unmount actions in `FileManagerSidebar.qml`'s `Network & cloud` section.
+- **Remaining in Phase 11:** items 2, 4, 5, 6, 7 and 8.
+
+**Exit Criteria:** SMB/SFTP mounting works cleanly, smooth scrolling matches `apps/gallery` without breaking marquee drag, all UI preferences/window geometry restore accurately on restart, Sidebar folders reorder/pin persistently, and PSS stays strictly below **400–500 MB** with `0` warnings.

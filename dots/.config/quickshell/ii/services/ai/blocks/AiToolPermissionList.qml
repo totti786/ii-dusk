@@ -82,6 +82,7 @@ ColumnLayout {
         case "rag": return Translation.tr("Local retrieval");
         case "memory": return Translation.tr("Memory");
         case "games": return Translation.tr("Games");
+        case "vitals": return Translation.tr("Vitals");
         default: return Translation.tr("Other");
         }
     }

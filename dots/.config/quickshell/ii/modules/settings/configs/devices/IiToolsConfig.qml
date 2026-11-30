@@ -524,6 +524,19 @@ fi`]
                         checked: Config.options.iiTools.usage.enable
                         onToggled: value => Config.options.iiTools.usage.enable = value
                     }
+
+                    ColorsFeatureTile {
+                        // Last of ten: alone on its row at three columns, so it takes the row.
+                        width: syncFlow.children.length % syncTilesBox.columns === 1 ? syncTilesBox.width : syncTilesBox.tileWidth
+                        height: 152
+                        symbol: "ecg_heart"
+                        shapeOn: MaterialShape.Shape.Puffy
+                        shapeOff: MaterialShape.Shape.Circle
+                        title: Translation.tr("Vitals")
+                        summary: Translation.tr("Steps, sleep, heart rate and workouts from the phone in ii Vitals")
+                        checked: Config.options.iiTools.vitals.enable
+                        onToggled: value => Config.options.iiTools.vitals.enable = value
+                    }
                 }
             }
 
@@ -1107,6 +1120,16 @@ fi`]
                 description: Translation.tr("The Remote page can power off or restart this PC after asking for confirmation")
                 checked: Config.options.iiTools.remote.power
                 onToggled: value => Config.options.iiTools.remote.power = value
+            }
+
+            AppToggleRow {
+                Layout.topMargin: 4
+                visible: Config.options.iiTools.remote.enable
+                symbol: "fingerprint"
+                title: Translation.tr("Unlock with the phone's fingerprint or face")
+                description: Translation.tr("This PC unlocks when the paired phone says it checked you. No password is asked here, so anyone who controls the phone can unlock it")
+                checked: Config.options.iiTools.remote.biometricUnlock
+                onToggled: value => Config.options.iiTools.remote.biometricUnlock = value
             }
 
             AppToggleRow {

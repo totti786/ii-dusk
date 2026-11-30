@@ -83,6 +83,7 @@ Singleton {
         "workSafety",
         "interactions.touchpadGestures",
         // RAM-for-latency trade-offs (presets_helper.py LOCAL_PREFERENCE_PATHS).
+        "iiTools.remote.biometricUnlock",
         "dynamicIsland.behavior.keepDashboardLoaded",
         "sidebar.keepRightSidebarLoaded",
         "sidebar.keepLeftSidebarLoaded",

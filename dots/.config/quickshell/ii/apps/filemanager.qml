@@ -40,9 +40,20 @@ ApplicationWindow {
     // The helper ends with the process, so closing in the middle of a copy would leave it half done
     property bool quitting: false
 
+    function finish(): void {
+        // The Home page asks the shell to watch the phone's recent photos
+        FileManagerService.releasePhoneGallery();
+        Qt.quit();
+    }
+
+    onActiveChanged: {
+        if (root.active)
+            FileManagerService.loadIiLinkPhones();
+    }
+
     function requestClose(): void {
         if (root.quitting || !FileOps.busy) {
-            Qt.quit();
+            root.finish();
             return;
         }
         root.raise();
@@ -53,7 +64,7 @@ ApplicationWindow {
             input: false, danger: true, confirmText: Translation.tr("Close anyway"),
             accept: () => {
                 root.quitting = true;
-                Qt.quit();
+                root.finish();
             }
         });
     }
@@ -64,7 +75,7 @@ ApplicationWindow {
             root.requestClose();
             return;
         }
-        Qt.quit();
+        root.finish();
     }
 
     readonly property alias fmStore: store
@@ -348,6 +359,13 @@ ApplicationWindow {
                             id: detailsPanel
                             store: root.fmStore
                             onTrashMutated: sidebar.refreshTrashCount()
+                        }
+
+                        // Connect to a server: SMB/SFTP with a login, other addresses by URL
+                        ConnectServerSheet {
+                            id: connectServerSheet
+                            store: root.fmStore
+                            onAddressEntered: uri => fileUi.mountNet(uri)
                         }
                     }
                 }

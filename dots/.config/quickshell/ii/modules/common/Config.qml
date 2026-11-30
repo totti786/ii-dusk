@@ -3133,6 +3133,8 @@ Singleton {
                     property bool enable: true
                     // Shut down or restart the PC from the phone (the app asks first).
                     property bool power: true
+                    // Unlock on the phone's fingerprint or face check, with no password here.
+                    property bool biometricUnlock: false
                 }
                 // The PC's audio from the phone: devices, apps, EasyEffects.
                 property JsonObject audio: JsonObject {
@@ -3331,6 +3333,11 @@ Singleton {
                 // record. Costs nothing until the app shares it (its own toggle and usage access).
                 property JsonObject usage: JsonObject {
                     property bool enable: true
+                }
+                // The phone's health data (Samsung Health, Health Connect) for ii Vitals.
+                // Nothing flows until the app's own "Share with the PC" is on as well.
+                property JsonObject vitals: JsonObject {
+                    property bool enable: false
                 }
             }
 
@@ -4994,6 +5001,13 @@ Singleton {
                         property int widgetSize: 100
                     }
                     property JsonObject wellbeing_bedtime: JsonObject {
+                        property bool enable: false
+                        property string placementStrategy: "free"
+                        property real x: 200
+                        property real y: 200
+                        property int widgetSize: 100
+                    }
+                    property JsonObject wellbeing_vitals: JsonObject {
                         property bool enable: false
                         property string placementStrategy: "free"
                         property real x: 200
@@ -8172,6 +8186,26 @@ Singleton {
                     property bool enable: true
                     // A terminal on the rebuild script when a Qt update is why.
                     property bool openTerminal: true
+                }
+            }
+
+            /**
+             * ii Vitals: the phone's health data, synced over the ii link while
+             * `iiTools.vitals.enable` is on and kept in ~/.local/state/quickshell/user/vitals.
+             */
+            property JsonObject vitals: JsonObject {
+                // Where steps come from: "auto" (Samsung, else Health Connect's top app),
+                // "health" (Health Connect's top app) or "phone" (the phone's own counter).
+                property string stepsFrom: "auto"
+                // Days the PC keeps: 0 (forever), 365 or 90.
+                property int retentionDays: 0
+                property JsonObject bedtime: JsonObject {
+                    // Clock's Bedtime draws the watch's nights before its usage estimate.
+                    property bool enable: true
+                }
+                property JsonObject assistant: JsonObject {
+                    // Read-only vitals tools for the assistant; their answers leave the PC.
+                    property bool enable: false
                 }
             }
 

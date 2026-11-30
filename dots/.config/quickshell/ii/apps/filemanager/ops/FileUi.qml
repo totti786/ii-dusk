@@ -1025,14 +1025,7 @@ Item {
     }
 
     function connectServer(): void {
-        root.openDialog(promptComp, {
-            title: Translation.tr("Connect to server"),
-            message: Translation.tr("An address such as smb://nas/share, sftp://user@host/ or ftp://host/"),
-            label: Translation.tr("Address"), text: "smb://", confirmText: Translation.tr("Connect"), selectBase: false
-        }, dialog => dialog.accepted.connect(uri => {
-            root.closeDialog();
-            root.mountNet(uri);
-        }));
+        root.store.connectServerOpen = true;
     }
 
     function mountNet(uri: string): void {

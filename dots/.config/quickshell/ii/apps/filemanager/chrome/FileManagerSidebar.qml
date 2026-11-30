@@ -220,6 +220,34 @@ Item {
             root.store.navigate("repos");
             return;
         }
+        if (row.iiLinkDev) {
+            const dev = String(row.iiLinkDev);
+            const lbl = String(row.label ?? dev);
+            root.store.showToast(Translation.tr("Connecting to %1…").arg(lbl), "smartphone", "", null);
+            FileManagerService.mountIiLinkPhone(dev, res => {
+                if (res && res.ok && res.mount) {
+                    root.store.navigate(String(res.mount));
+                    root.store.showToast(Translation.tr("Connected to %1").arg(lbl), "smartphone", "", null);
+                } else {
+                    root.store.showToast(String(res?.error ?? Translation.tr("Could not connect to %1").arg(lbl)), "error", "", null);
+                }
+            });
+            return;
+        }
+        if (row.unmountedDevice) {
+            const dev = String(row.unmountedDevice);
+            const lbl = String(row.label ?? dev);
+            root.store.showToast(Translation.tr("Mounting %1…").arg(lbl), "hard_drive", "", null);
+            FileManagerService.mountDevice(dev, res => {
+                if (res && res.ok && res.mount) {
+                    root.store.navigate(String(res.mount));
+                    root.store.showToast(Translation.tr("Mounted %1").arg(lbl), "check_circle", "", null);
+                } else {
+                    root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount %1").arg(lbl)), "error", "", null);
+                }
+            });
+            return;
+        }
         if (row.repoPath) {
             root.store.repoSel = String(row.repoPath);
             root.store.navigate("repos");
@@ -260,7 +288,7 @@ Item {
         const music = FileUtils.trimFileProtocol(Directories.music);
         const videos = FileUtils.trimFileProtocol(Directories.videos);
         return [
-            { key: "home-dir", label: Translation.tr("Home"), icon: "home", loc: home },
+            { key: "home-dir", label: Translation.tr("Home directory"), icon: "home", loc: home },
             { key: "desktop", label: Translation.tr("Desktop"), icon: "desktop_windows", loc: desktop },
             { key: "documents", label: Translation.tr("Documents"), icon: "description", loc: docs },
             { key: "downloads", label: Translation.tr("Downloads"), icon: "download", loc: dl },
@@ -308,6 +336,13 @@ Item {
     readonly property var deviceRows: root._mountedDevices.concat(root._cabledRows, root._unmounted(true))
     readonly property var networkRows: root._mountedNetwork.concat(root._shareRows,
         [{ key: "connect", label: Translation.tr("Connect to server"), icon: "add_link", connect: true, run: () => root.ui.connectServer() }])
+
+    function _isIiPhone(r: var): bool {
+        if (r.iiLinkDev)
+            return true;
+        const mount = String(r.mount ?? "");
+        return (root.ui?.iiPhones ?? []).some(p => String(p.dir ?? "").length > 0 && (mount === p.dir || mount.startsWith(p.dir + "/")));
+    }
 
     readonly property var _mountPaths: (FileManagerService.roots ?? []).map(r => String(r.mount))
 
@@ -379,17 +414,19 @@ Item {
         const out = [];
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
-            if (r.type !== "disk")
+            if (r.type !== "disk" || r.mounted === false)
                 continue;
-            const ratio = r.total > 0 ? (r.used / r.total) : 0;
+            const isMounted = r.mounted !== false && String(r.mount ?? "").length > 0;
+            const ratio = isMounted && r.total > 0 ? (r.used / r.total) : -1;
             out.push({
-                key: r.mount,
-                label: String(r.label ?? r.mount),
+                key: isMounted ? r.mount : String(r.id ?? r.device ?? ""),
+                label: String(r.label ?? r.mount ?? r.device),
                 icon: String(r.icon ?? "hard_drive_2"),
-                loc: String(r.mount),
+                loc: isMounted ? String(r.mount) : "",
+                unmountedDevice: isMounted ? "" : String(r.device ?? ""),
                 usageRatio: ratio,
                 usageColor: ratio > 0.8 ? FileManagerStyle.colAmber : FileManagerStyle.colPrimary,
-                trailingText: `${Math.round(ratio * 100)}%`
+                trailingText: isMounted ? `${Math.round(ratio * 100)}%` : Translation.tr("Mount")
             });
         }
         return out;
@@ -402,19 +439,52 @@ Item {
             const r = list[i];
             if (r.type !== "external" && r.type !== "phone")
                 continue;
+            // Unmounted drives have their own rows (_unmounted), ii tools phones theirs (Phone)
+            if (r.mounted === false || root._isIiPhone(r))
+                continue;
+            const isMounted = r.mounted !== false && String(r.mount ?? "").length > 0;
             const ratio = r.total > 0 ? (r.used / r.total) : -1;
-            out.push({
-                key: r.mount,
-                label: String(r.label ?? r.mount),
-                icon: String(r.icon ?? (r.type === "phone" ? "smartphone" : "usb")),
-                loc: String(r.mount),
-                usageRatio: ratio,
-                usageColor: r.type === "phone" ? FileManagerStyle.colTertiary : FileManagerStyle.colBlue,
-                trailingIcon: "eject",
-                trailingClickable: true,
-                trailingTooltip: Translation.tr("Eject"),
-                ejectMount: String(r.mount)
-            });
+            if (r.type === "phone") {
+                const bat = (r.battery !== undefined && r.battery !== null) ? Number(r.battery) : -1;
+                let batIcon = "";
+                if (bat >= 0) {
+                    if (r.charging) batIcon = "battery_charging_full";
+                    else if (bat >= 90) batIcon = "battery_full";
+                    else if (bat >= 65) batIcon = "battery_5_bar";
+                    else if (bat >= 40) batIcon = "battery_3_bar";
+                    else if (bat >= 20) batIcon = "battery_2_bar";
+                    else batIcon = "battery_1_bar";
+                }
+                out.push({
+                    key: r.iiLinkDev ? ("phone:" + r.iiLinkDev) : (isMounted ? r.mount : String(r.id ?? "")),
+                    label: String(r.label ?? r.mount ?? "Phone"),
+                    icon: String(r.icon ?? "smartphone"),
+                    loc: isMounted ? String(r.mount) : "",
+                    iiLinkDev: isMounted ? "" : String(r.iiLinkDev ?? ""),
+                    usageRatio: ratio,
+                    usageColor: FileManagerStyle.colTertiary,
+                    trailingIcon: isMounted ? batIcon : "",
+                    trailingText: isMounted
+                        ? (bat >= 0 ? `${Math.round(bat)}%` : (ratio >= 0 ? `${Math.round(ratio * 100)}%` : ""))
+                        : (r.mounting ? Translation.tr("Connecting…") : Translation.tr("Mount")),
+                    trailingClickable: false
+                });
+            } else {
+                out.push({
+                    key: isMounted ? r.mount : String(r.id ?? r.device ?? ""),
+                    label: String(r.label ?? r.mount ?? r.device),
+                    icon: String(r.icon ?? "usb"),
+                    loc: isMounted ? String(r.mount) : "",
+                    unmountedDevice: isMounted ? "" : String(r.device ?? ""),
+                    usageRatio: ratio,
+                    usageColor: FileManagerStyle.colBlue,
+                    trailingIcon: isMounted ? "eject" : "",
+                    trailingText: isMounted ? "" : Translation.tr("Mount"),
+                    trailingClickable: isMounted,
+                    trailingTooltip: Translation.tr("Eject"),
+                    ejectMount: isMounted ? String(r.mount) : ""
+                });
+            }
         }
         return out;
     }
@@ -426,15 +496,18 @@ Item {
             const r = list[i];
             if (r.type !== "network" && r.type !== "cloud")
                 continue;
-            // An ii tools phone has its own row, with Unmount, under Phone
-            if ((root.ui?.iiPhones ?? []).some(p => p.dir === r.mount))
+            if (root._isIiPhone(r))
                 continue;
+            const lbl = String(r.label ?? r.mount);
             out.push({
                 key: r.mount,
-                label: String(r.label ?? r.mount),
+                label: lbl,
                 icon: String(r.icon ?? (r.type === "cloud" ? "cloud" : "lan")),
                 loc: String(r.mount),
-                trailingIcon: r.type === "cloud" ? "cloud_done" : "wifi"
+                trailingIcon: "eject",
+                trailingClickable: true,
+                trailingTooltip: Translation.tr("Unmount"),
+                ejectMount: String(r.mount)
             });
         }
         return out;
@@ -543,13 +616,14 @@ Item {
                     width: railFlick.width
                     spacing: 0
 
-                    // Top virtual destinations (Recent / Starred)
+                    // Top virtual destinations (Home / Recent / Starred)
                     M3ERailGroup {
                         Layout.fillWidth: true
                         Layout.topMargin: 4
                         collapsed: root.collapsed
                         currentLoc: root.currentLoc
                         rows: [
+                            { key: "home", label: Translation.tr("Home"), icon: "space_dashboard", loc: "home" },
                             { key: "recent", label: Translation.tr("Recent"), icon: "schedule", loc: "recent" },
                             { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
                         ]
@@ -695,13 +769,6 @@ Item {
                     }
                 }
             }
-        }
-
-        // ── TransferDeck slot (wired in Phase 6) ────────────────────────
-        Item {
-            id: transferDeckSlot
-            Layout.fillWidth: true
-            implicitHeight: 0
         }
 
         // ── Pinned Trash row ────────────────────────────────────────────

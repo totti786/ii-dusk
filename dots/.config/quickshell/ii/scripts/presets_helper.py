@@ -226,6 +226,9 @@ LOCAL_PREFERENCE_PATHS = (
     # RAM-for-latency trade-offs sized to the author's machine. An author who
     # turned one off to save memory handed every importer a cold dashboard whose
     # tiles incubate one by one on the first open.
+    # Lets a paired phone unlock this computer without its password: only its
+    # owner decides that.
+    "iiTools.remote.biometricUnlock",
     "dynamicIsland.behavior.keepDashboardLoaded",
     "sidebar.keepRightSidebarLoaded",
     "sidebar.keepLeftSidebarLoaded",

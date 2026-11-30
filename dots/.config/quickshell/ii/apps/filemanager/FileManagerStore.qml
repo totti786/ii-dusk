@@ -33,6 +33,7 @@ QtObject {
     property var folderIcons: ({})            // { path: { icon: "...", hue: "..." } }
     property var folderViews: ({})            // { path: { view, tile, sort, dir } }
     property bool showFolderSizes: false
+    property var savedServers: []             // [{ uri, label, protocol, username, domain }]
 
     // ── Live session UI state ───────────────────────────────────────────
     property var tabs: []
@@ -43,6 +44,7 @@ QtObject {
     property string repoSel: ""               // selected repo path/id when loc === "repos"
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
+    property bool connectServerOpen: false
 
     // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
     property bool dragActive: false
@@ -231,17 +233,20 @@ QtObject {
     }
 
     function isVirtual(loc: string): bool {
-        return !!store.virtualLocations[String(loc ?? "")];
+        const key = String(loc ?? "");
+        return key.startsWith("tag:") || !!store.virtualLocations[key];
     }
 
     function locationLabel(loc: string): string {
         const key = String(loc ?? "");
+        if (key.startsWith("tag:"))
+            return `${key.slice(4)} · tagged`;
         if (store.virtualLocations[key])
             return store.virtualLocations[key].name;
         if (key === "/" || key.length === 0)
             return "/";
         if (key === store.homePath)
-            return "Home";
+            return "Home directory";
         const trimmed = key.replace(/\/+$/, "");
         const slash = trimmed.lastIndexOf("/");
         return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
@@ -287,9 +292,8 @@ QtObject {
 
     function normalizePath(rawPath: string): string {
         let p = String(rawPath ?? "").trim();
-        // The "home" dashboard is not built yet (upstream phase 8): "home" is the home directory
-        if (p.length === 0 || p === "home")
-            return store.homePath;
+        if (p.length === 0)
+            return "home";
         if (store.isVirtual(p))
             return p;
         if (p.startsWith("file://"))
@@ -345,10 +349,10 @@ QtObject {
     function up(paneIndex): void {
         store._updatePane(p => {
             const cur = p.history[p.idx];
-            if (cur === "/")
+            if (cur === "home")
                 return p;
-            let parent = store.homePath;
-            if (!store.isVirtual(cur)) {
+            let parent = "home";
+            if (!store.isVirtual(cur) && cur !== "/") {
                 const idx = cur.lastIndexOf("/");
                 parent = idx <= 0 ? "/" : cur.slice(0, idx);
             }
@@ -545,6 +549,77 @@ QtObject {
         store.scheduleSave();
     }
 
+    function setEditHome(on: bool): void {
+        store.editHome = !!on;
+    }
+
+    function sizeBlock(blockId: string, newSize: string): void {
+        const list = store.homeBlocks ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const b = list[i];
+            next.push(b.id === blockId ? Object.assign({}, b, { size: newSize }) : b);
+        }
+        store.homeBlocks = next;
+        store.scheduleSave();
+    }
+
+    function hideBlock(blockId: string, hidden: bool): void {
+        const list = store.homeBlocks ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const b = list[i];
+            next.push(b.id === blockId ? Object.assign({}, b, { hidden: !!hidden }) : b);
+        }
+        store.homeBlocks = next;
+        store.scheduleSave();
+    }
+
+    function moveBlock(fromId: string, toId: string): void {
+        if (!fromId || !toId || fromId === toId)
+            return;
+        const list = (store.homeBlocks ?? []).slice();
+        let fi = -1, ti = -1;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === fromId) fi = i;
+            if (list[i].id === toId) ti = i;
+        }
+        if (fi < 0 || ti < 0 || fi === ti)
+            return;
+        const item = list.splice(fi, 1)[0];
+        list.splice(ti, 0, item);
+        store.homeBlocks = list;
+        store.scheduleSave();
+    }
+
+    function nudgeBlock(blockId: string, delta: int): void {
+        const list = (store.homeBlocks ?? []).slice();
+        const visIdx = [];
+        for (let i = 0; i < list.length; i++) {
+            if (!list[i].hidden)
+                visIdx.push(i);
+        }
+        let pos = -1;
+        for (let i = 0; i < visIdx.length; i++) {
+            if (list[visIdx[i]].id === blockId) { pos = i; break; }
+        }
+        const targetPos = pos + delta;
+        if (pos < 0 || targetPos < 0 || targetPos >= visIdx.length)
+            return;
+        const a = visIdx[pos];
+        const b = visIdx[targetPos];
+        const tmp = list[a];
+        list[a] = list[b];
+        list[b] = tmp;
+        store.homeBlocks = list;
+        store.scheduleSave();
+    }
+
+    function resetHomeBlocks(): void {
+        store.homeBlocks = store.defaultHomeBlocks();
+        store.scheduleSave();
+    }
+
     function setShowHidden(show: bool): void {
         if (store.showHidden === show)
             return;
@@ -728,6 +803,8 @@ QtObject {
             store._starsShared = parsed.starsShared;
         if (typeof parsed.showFolderSizes === "boolean")
             store.showFolderSizes = parsed.showFolderSizes;
+        if (Array.isArray(parsed.savedServers))
+            store.savedServers = parsed.savedServers;
         store.prefsLoaded = true;
     }
 
@@ -749,13 +826,46 @@ QtObject {
             folderIcons: store.folderIcons,
             folderViews: store.folderViews,
             showFolderSizes: store.showFolderSizes,
-            starsShared: store._starsShared
+            starsShared: store._starsShared,
+            savedServers: store.savedServers
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
             'mkdir -p "$(dirname "$1")" && printf %s "$2" > "$1.tmp" && mv -f "$1.tmp" "$1"',
             "sh", store.stateFilePath, payload
         ]);
+    }
+
+    function addSavedServer(uri: string, label: string, protocol: string, username: string, domain: string): void {
+        const clean = String(uri ?? "").trim();
+        if (!clean)
+            return;
+        const next = [];
+        next.push({
+            uri: clean,
+            label: String(label || clean),
+            protocol: String(protocol || (clean.startsWith("sftp://") ? "sftp" : "smb")),
+            username: String(username ?? ""),
+            domain: String(domain ?? "")
+        });
+        const cur = store.savedServers ?? [];
+        for (let i = 0; i < cur.length; i++) {
+            if (cur[i] && cur[i].uri !== clean)
+                next.push(cur[i]);
+        }
+        store.savedServers = next.slice(0, 20);
+        store.scheduleSave();
+    }
+
+    function removeSavedServer(uri: string): void {
+        const cur = store.savedServers ?? [];
+        const next = [];
+        for (let i = 0; i < cur.length; i++) {
+            if (cur[i] && cur[i].uri !== uri)
+                next.push(cur[i]);
+        }
+        store.savedServers = next;
+        store.scheduleSave();
     }
 
     // ── Internal children ───────────────────────────────────────────────

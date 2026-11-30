@@ -7,6 +7,7 @@ import qs.modules.common
 import qs.modules.common.widgets
 import ".."
 import "../git"
+import "../home"
 
 /**
  * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.
@@ -262,9 +263,21 @@ Item {
                             }
                         }
 
-                        // Placeholder for Home (upstream phase 8)
+                        // The Home dashboard
+                        Loader {
+                            id: homeLoader
+                            anchors.fill: parent
+                            active: paneBox.loc === "home"
+                            sourceComponent: HomeView {
+                                store: root.store
+                                paneIndex: paneBox.index
+                            }
+                        }
+
+                        // Placeholder for Repos (implemented in Phase 9)
                         ColumnLayout {
-                            visible: !paneBox.isFolderPage && paneBox.loc !== "repos"
+                            // Every location has its own page here
+                            visible: false
                             anchors.centerIn: parent
                             spacing: 14
 

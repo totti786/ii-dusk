@@ -122,6 +122,9 @@ Singleton {
     readonly property bool drawEnabled: root.opts?.draw?.enable ?? true
     readonly property bool presentEnabled: root.opts?.present?.enable ?? true
     readonly property bool usageEnabled: root.opts?.usage?.enable ?? true
+    /// Unlocking on the phone's own fingerprint or face check, with no password on this PC
+    readonly property bool bioUnlockEnabled: root.remoteEnabled && (root.opts?.remote?.biometricUnlock ?? false)
+    readonly property bool vitalsEnabled: root.opts?.vitals?.enable ?? false
     // Touch frames go straight to the helper's input thread; it only needs telling.
     onTouchpadEnabledChanged: root.send({ op: "config", touchpad: root.touchpadEnabled })
     onPresentEnabledChanged: {
@@ -753,6 +756,7 @@ Singleton {
     ]
     readonly property var allowedActions: root.remoteEnabled ? root.actions : []
     readonly property var capabilities: (root.remoteEnabled ? ["remote", "workspaces", "modes", "presets", "unlock"] : [])
+        .concat(root.bioUnlockEnabled ? ["unlockBio"] : [])
         .concat(root.remoteEnabled ? ["display", "modeActions"] : [])
         .concat(root.powerEnabled ? ["power"] : [])
         .concat(root.audioEnabled ? ["audio"] : [])
@@ -784,6 +788,7 @@ Singleton {
         .concat(root.cameraEnabled ? ["camera"] : [])
         .concat(root.micEnabled ? ["mic"] : [])
         .concat(root.usageEnabled ? ["usage"] : [])
+        .concat(root.vitalsEnabled ? ["vitals"] : [])
         .concat(["mirrorRadio", "quiet", "have", "fileLane"])
 
     /// True while at least one wireless scrcpy session is active on the shell.
@@ -2088,6 +2093,19 @@ Singleton {
             at: Date.now()
         };
         root.phonePerf = sample;
+        if (sample.storage && sample.storage.total > 0) {
+            const sc = Object.assign({}, root._phoneStorageCache);
+            sc[dev] = {
+                total: sample.storage.total,
+                free: sample.storage.free,
+                device: sample.device ?? null,
+                shellStorage: sample.shell?.storage ?? null,
+                at: sample.at
+            };
+            root._phoneStorageCache = sc;
+            if (root._storageProbeActive)
+                root._stopStorageProbe();
+        }
         if (sample.ram) {
             const next = root.phonePerfRam.slice(-29);
             next.push(1 - sample.ram.avail / sample.ram.total);
@@ -2413,6 +2431,32 @@ Singleton {
                 root.phoneUsageUpdated(dates, sessions);
             Qt.callLater(root._flushPhoneUsageQueue);
         }
+    }
+
+    // ── Vitals (health data) ────────────────────────────────────────────
+    // VitalsService keeps the store and decides what to ask; this only finds the phone
+    // and carries the messages. Referencing the service here is what creates it.
+
+    readonly property string vitalsDev: {
+        if (!root.vitalsEnabled)
+            return "";
+        for (const id of Object.keys(root.connections)) {
+            if ((root.phoneCaps[id] ?? []).includes("vitals"))
+                return id;
+        }
+        return "";
+    }
+    onVitalsDevChanged: {
+        if (root.vitalsDev !== "")
+            VitalsService.connected();
+    }
+
+    /// Sends a `get` for vitals to the phone that shares them; false when none does.
+    function sendVitals(message): bool {
+        if (root.vitalsDev === "")
+            return false;
+        root.sendTo(root.vitalsDev, message);
+        return true;
     }
 
     // ── Do Not Disturb, both ways ───────────────────────────────────────
@@ -3812,6 +3856,7 @@ Singleton {
 
     readonly property string filesRoot: `${Quickshell.env("XDG_RUNTIME_DIR") || "/tmp"}/ii-tools`
     /// dev → mount point, while mounted.
+    /// dev → { dir, open }, while mounted.
     property var filesMounts: ({})
     property var _filesMountCallbacks: ({})
     property var _filesMounting: ({})
@@ -3839,6 +3884,47 @@ Singleton {
         const next = Object.assign({}, root.filesMounts);
         delete next[dev];
         root.filesMounts = next;
+    }
+
+    /// dev → { total, free, device, shellStorage, at } from one-shot phonePerf probe.
+    property var _phoneStorageCache: ({})
+    property bool _storageProbeActive: false
+
+    Timer {
+        id: storageProbeTimeout
+        interval: 6000
+        repeat: false
+        onTriggered: root._stopStorageProbe()
+    }
+
+    function _probePhoneStorage(dev): bool {
+        const target = dev || root.phonePerfDev;
+        if (!target || root.connections[target] === undefined)
+            return false;
+        if (!(root.phoneCaps[target] ?? []).includes("phonePerf"))
+            return false;
+        if (root._storageProbeActive)
+            return true;
+        root._storageProbeActive = true;
+        root.watchPhonePerf(true);
+        storageProbeTimeout.restart();
+        return true;
+    }
+
+    function _stopStorageProbe(): void {
+        storageProbeTimeout.stop();
+        if (!root._storageProbeActive)
+            return;
+        root._storageProbeActive = false;
+        root.watchPhonePerf(false);
+    }
+
+    // Phones are mounted when asked for, never just because they connected
+    onFilesEnabledChanged: {
+        if (root.filesEnabled)
+            return;
+        for (const dev of Object.keys(root.filesMounts))
+            root._unmountFiles(dev, true);
     }
 
     function _filesDir(dev): string {
@@ -3946,9 +4032,9 @@ Singleton {
         // sshfs would time out waiting for its own prompt.
         filesMount.environment = { IILINK_PW: String(m.password ?? ""), SSH_ASKPASS_REQUIRE: "never" };
         filesMount.command = ["bash", "-c",
-            'set -e; mkdir -p -m 700 -- "$1"; '
+            'set -e; fusermount3 -uz -- "$1" 2>/dev/null || true; '
+            + 'mkdir -p -m 700 -- "$1"; '
             + 'printf "[%s]:%s %s\n" "$2" "$3" "$4" > "$5"; '
-            + 'if mountpoint -q -- "$1"; then fusermount3 -uz -- "$1" || true; fi; '
             + 'printf %s "$IILINK_PW" | sshfs -p "$3" -o password_stdin,reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,'
             + 'UserKnownHostsFile="$5",StrictHostKeyChecking=yes,PubkeyAuthentication=no,idmap=user,'
             + 'uid=$(id -u),gid=$(id -g),follow_symlinks,fsname=ii-tools '
@@ -5071,6 +5157,30 @@ Singleton {
         ctx.tryRemoteUnlock(arg);
     }
 
+    function _runUnlockBio(dev, id): void {
+        if (!root.bioUnlockEnabled) {
+            root.sendTo(dev, { t: "err", id: id, code: "disabled" });
+            return;
+        }
+        if (!GlobalStates.screenLocked) {
+            root.sendTo(dev, { t: "ok", id: id });
+            return;
+        }
+        const ctx = GlobalStates.activeLockContext;
+        if (!ctx) {
+            console.warn("[IiLink] unlockBio: activeLockContext is null");
+            root.sendTo(dev, { t: "err", id: id, code: "unavailable" });
+            return;
+        }
+        if (root._pendingUnlock !== null) {
+            root.sendTo(dev, { t: "err", id: id, code: "busy" });
+            return;
+        }
+        root._pendingUnlock = { dev: dev, id: id };
+        unlockTimeoutTimer.restart();
+        ctx.tryRemoteBiometricUnlock();
+    }
+
     // ── Public API ──────────────────────────────────────────────────────
     function startPairing(): void {
         root.lastPaired = null;
@@ -5230,6 +5340,10 @@ Singleton {
                 root._runUnlock(dev, id, m.arg);
                 return;
             }
+            if (action === "unlockBio") {
+                root._runUnlockBio(dev, id);
+                return;
+            }
             if (action === "live")
                 why = root.pcLiveEnabled ? root._runLive(m.arg) : "disabled";
             else if (action === "focus")
@@ -5353,6 +5467,11 @@ Singleton {
             if (root.usageEnabled)
                 root._savePhoneUsage(dev, m);
             return;
+        case "vitals":
+        case "vitalsRoute":
+            if (dev === root.vitalsDev)
+                VitalsService.handleMessage(m);
+            return;
         case "caps": {
             // Before the caps: assigning them wakes the senders that read it.
             const have = Object.assign({}, root.phoneHave);
@@ -5385,6 +5504,12 @@ Singleton {
             }
             if (dev === root._phonePerfSubDev && next[dev].includes("phonePerf"))
                 root.sendTo(dev, { t: "sub", what: "phonePerf", on: true });
+            // One-shot storage telemetry probe so File Manager shows real phone capacity/usage.
+            if (next[dev].includes("phonePerf")) {
+                const cached = root._phoneStorageCache[dev];
+                if (!cached || (Date.now() - cached.at) > 60000)
+                    root._probePhoneStorage(dev);
+            }
             return;
         }
         case "notifs":
@@ -5739,6 +5864,63 @@ Singleton {
                 have: root.phoneHave,
                 error: root.lastError
             });
+        }
+
+        function phoneFilesStatus(): string {
+            const out = [];
+            const list = root.connectedList ?? [];
+            for (let i = 0; i < list.length; i++) {
+                const c = list[i];
+                const dev = String(c?.id ?? "");
+                if (!dev)
+                    continue;
+                const mnt = root.filesMounts[dev] ?? null;
+                const mountPath = String(mnt?.dir ?? "");
+                const openPath = String(mnt?.open ?? (mountPath.length > 0 ? `${mountPath}/storage/emulated/0` : ""));
+                const caps = root.phoneCaps[dev] ?? [];
+                const st = root.phoneStatuses[dev] ?? (root.phoneStatus && list.length === 1 ? root.phoneStatus : null);
+                const cached = root._phoneStorageCache[dev] ?? null;
+                const perf = (root.phonePerf && root.phonePerf.dev === dev) ? root.phonePerf : null;
+                const storage = perf?.storage ?? (cached ? { total: cached.total, free: cached.free } : null);
+                const devInfo = perf?.device ?? cached?.device ?? null;
+                const shellStorage = perf?.shell?.storage ?? cached?.shellStorage ?? null;
+                out.push({
+                    dev: dev,
+                    name: String(c?.name ?? dev),
+                    model: String(devInfo?.model ?? c?.model ?? ""),
+                    maker: String(devInfo?.maker ?? ""),
+                    android: String(devInfo?.android ?? ""),
+                    addr: String(c?.addr ?? ""),
+                    canFiles: Boolean(root.filesEnabled && caps.includes("files")),
+                    canPerf: Boolean(caps.includes("phonePerf")),
+                    mounted: mountPath.length > 0,
+                    mounting: Boolean(root._filesMounting[dev]),
+                    mountPath: mountPath,
+                    openPath: openPath,
+                    battery: st?.battery ?? perf?.battery ?? null,
+                    net: st?.net ?? null,
+                    storage: storage,
+                    shellStorage: shellStorage
+                });
+            }
+            return JSON.stringify(out);
+        }
+
+        function mountPhone(dev: string): string {
+            if (!dev)
+                return "missing_dev";
+            return root.mountPhoneFiles(dev, null) ? "ok" : "unavailable";
+        }
+
+        function unmountPhone(dev: string): string {
+            if (!dev)
+                return "missing_dev";
+            root.unmountPhoneFiles(dev);
+            return "ok";
+        }
+
+        function refreshPhoneStorage(dev: string): string {
+            return root._probePhoneStorage(dev) ? "ok" : "unavailable";
         }
     }
 

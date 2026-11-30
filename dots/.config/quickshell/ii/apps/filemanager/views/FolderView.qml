@@ -142,6 +142,27 @@ FocusScope {
         return Qt.rect(at.x, at.y, item.width, item.height);
     }
 
+    property bool showLoadingIndicator: false
+
+    Timer {
+        id: loadingDelayTimer
+        interval: 120
+        repeat: false
+        onTriggered: {
+            if (root.loading)
+                root.showLoadingIndicator = true;
+        }
+    }
+
+    onLoadingChanged: {
+        if (root.loading) {
+            loadingDelayTimer.restart();
+        } else {
+            loadingDelayTimer.stop();
+            root.showLoadingIndicator = false;
+        }
+    }
+
     readonly property var selMap: {
         const m = {};
         const list = root.selList ?? [];
@@ -325,6 +346,8 @@ FocusScope {
         root._listing = null;
         root._staleListing = false;
         root.loading = true;
+        if (!keepScroll)
+            root.rawItems = [];
         FileManagerService.cancelPendingThumbs();
         const target = root.loc;
         const hidden = root.store?.showHidden ?? false;
@@ -368,11 +391,32 @@ FocusScope {
             FileManagerService.loadRecent(48, finish);
         } else if (target === "starred") {
             root._listing = FileManagerService.listDir("starred", true, finish);
+        } else if (target.startsWith("tag:")) {
+            root._listTagged(target.slice(4), finish);
         } else if (real) {
             root._listing = FileManagerService.listDir(target, hidden, finish, partial);
         } else {
             root.loading = false;
             root.rawItems = [];
+        }
+    }
+
+    /// The files carrying `tag`, read from the directories they are in so each has its real
+    /// type and size. Ones that are gone are left out.
+    function _listTagged(tag: string, done: var): void {
+        const map = root.store?.fileTags ?? {};
+        const wanted = new Set(Object.keys(map).filter(p => Array.isArray(map[p]) && map[p].indexOf(tag) >= 0));
+        const parents = Array.from(new Set(Array.from(wanted).map(p => FileOps.dirname(p))));
+        let left = parents.length;
+        let found = [];
+        if (left === 0)
+            done({ ok: true, items: found });
+        for (const parent of parents) {
+            FileOps.list(parent, true, res => {
+                found = found.concat(res.items.filter(e => wanted.has(e.path)));
+                if (--left === 0)
+                    done({ ok: true, items: found });
+            }, null);
         }
     }
 
@@ -531,6 +575,9 @@ FocusScope {
     function beginMarquee(hostX: real, hostY: real, mods): void {
         root.forceActiveFocus();
         root.store.focusPane(root.paneIndex);
+        // A wheel glide already in flight must not move content under the rubber band
+        fileGrid.stopScroll();
+        fileList.stopScroll();
         root.marqueePressed = true;
         root.marqueeActive = false;
         root.marqueeStartX = Math.max(0, Math.min(contentHost.width, hostX));
@@ -1153,6 +1200,29 @@ FocusScope {
                         root.endMarquee();
                 }
                 onCanceled: root.endMarquee()
+            }
+
+            // Loading state (shown after 120ms so fast local folders never flicker)
+            ColumnLayout {
+                anchors.centerIn: parent
+                visible: root.showLoadingIndicator && root.visibleItems.length === 0
+                spacing: 12
+                width: 240
+
+                M3EWavyProgressBar {
+                    Layout.fillWidth: true
+                    value: 0.65
+                    running: root.showLoadingIndicator
+                    indicatorColor: FileManagerStyle.colPrimary
+                    trackColor: FileManagerStyle.colSurfaceHighest
+                }
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Translation.tr("Loading directory…")
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    color: FileManagerStyle.colSubtext
+                }
             }
 
             // Empty state

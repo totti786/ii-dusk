@@ -103,6 +103,9 @@ hl.bind("SUPER + ALT + Y", hl.dsp.global("quickshell:modesToggle"), { descriptio
 --##! System apps
 hl.bind("CTRL + ALT + H", hl.dsp.global("quickshell:healthToggle"), { description = "Shell: Toggle System Health" })
 --##! Modules
+--##! Overlays
+hl.bind("SUPER + H", hl.dsp.global("quickshell:vitalsToggle"), { description = "Shell: Toggle ii Vitals" })
+--##! Modules
 --##! Screen & input
 --##! Overlays
 hl.bind("SUPER + ALT + K", hl.dsp.global("quickshell:oskToggle"), { description = "Shell: Toggle on-screen keyboard" })
