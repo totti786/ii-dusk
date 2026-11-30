@@ -126,25 +126,27 @@ Item {
                     Layout.bottomMargin: 4
                     icon: "terminal"
                     title: OskAutoShow.helperOutdated ? Translation.tr("Update the keyboard helper")
-                        : Translation.tr("Compile the keyboard helper")
-                    text: OskAutoShow.helperState === "stale" ? Translation.tr("The helper on this machine was built from an older version of its source. It keeps working as it is — rebuilding takes about a minute and picks up whatever changed, with no restart.")
-                        : (OskAutoShow.helperState === "unknown" ? Translation.tr("The helper was built before the shell started recording what it was built from, so there is no way to tell whether it is current. Rebuilding settles it and takes about a minute.")
-                        : Translation.tr("Wayland tells an input method when a text field is focused, and Quickshell has no binding for that protocol — so a small helper observes it. It only has to be built once, and it starts working straight away — no restart."))
-                    codeSnippet: Directories.rustHelpersScriptPath + " build osk_autoshow"
+                        : Translation.tr("Install the keyboard helper")
+                    text: OskAutoShow.helperState === "stale" ? Translation.tr("The helper on this machine was built from an older version of its source. It keeps working as it is — updating picks up whatever changed, with no restart.")
+                        : (OskAutoShow.helperState === "unknown" ? Translation.tr("The helper was built before the shell started recording what it was built from, so there is no way to tell whether it is current. Updating settles it.")
+                        : Translation.tr("Wayland tells an input method when a text field is focused, and Quickshell has no binding for that protocol — so a small helper observes it. It only has to be installed once, and it starts working straight away — no restart."))
+                    codeSnippet: Directories.rustHelpersScriptPath + " install osk_autoshow"
                     snippetWrapMode: Text.Wrap
 
-                    actionText: OskAutoShow.helperOutdated ? Translation.tr("Rebuild it now") : Translation.tr("Build it now")
-                    actionIcon: "build"
+                    actionText: OskAutoShow.prebuilt ? (OskAutoShow.helperOutdated ? Translation.tr("Update it now") : Translation.tr("Download it now"))
+                        : OskAutoShow.helperOutdated ? Translation.tr("Rebuild it now") : Translation.tr("Build it now")
+                    actionIcon: OskAutoShow.prebuilt ? "download" : "build"
                     actionBusy: OskAutoShow.building
-                    busyText: Translation.tr("Building…")
-                    statusIsError: OskAutoShow.buildResult === "failed" || !OskAutoShow.cargoAvailable
+                    busyText: OskAutoShow.prebuilt ? Translation.tr("Downloading…") : Translation.tr("Building…")
+                    statusIsError: OskAutoShow.buildResult === "failed" || !OskAutoShow.canInstall
                     statusText: {
-                        if (!OskAutoShow.cargoAvailable)
+                        if (!OskAutoShow.canInstall)
                             return Translation.tr("Rust and cargo are not installed, so the build cannot run here.");
                         if (OskAutoShow.building)
-                            return Translation.tr("Compiling — this takes about a minute the first time.");
+                            return OskAutoShow.prebuilt ? Translation.tr("Getting the helper…")
+                                : Translation.tr("Compiling — this takes about a minute the first time.");
                         if (OskAutoShow.buildResult === "failed")
-                            return Translation.tr("The build failed: %1").arg(
+                            return Translation.tr("It could not be installed: %1").arg(
                                 OskAutoShow.buildOutput.split("\n").slice(-3).join(" "));
                         return "";
                     }

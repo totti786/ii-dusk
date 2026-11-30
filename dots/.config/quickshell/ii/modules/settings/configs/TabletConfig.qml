@@ -910,17 +910,17 @@ Item {
                 visible: Config.options.osk.autoShow.enable && !OskAutoShow.binaryExists
                 materialIcon: "build"
                 text: OskAutoShow.building
-                    ? Translation.tr("Building the keyboard helper — this takes about a minute the first time.")
+                    ? Translation.tr("Getting the keyboard helper — building it takes about a minute the first time.")
                     : OskAutoShow.buildResult === "failed"
-                        ? Translation.tr("The keyboard helper failed to build. Open On-screen keyboard below for what went wrong.")
-                        : Translation.tr("The keyboard cannot raise itself yet: its helper has not been built.")
+                        ? Translation.tr("The keyboard helper could not be installed. Open On-screen keyboard below for what went wrong.")
+                        : Translation.tr("The keyboard cannot raise itself yet: its helper is not installed.")
 
                 RippleButtonWithIcon {
-                    visible: OskAutoShow.cargoAvailable && OskAutoShow.buildResult !== "failed"
+                    visible: OskAutoShow.canInstall && OskAutoShow.buildResult !== "failed"
                     buttonRadius: Appearance.rounding.small
-                    materialIcon: OskAutoShow.building ? "hourglass_top" : "build"
-                    mainText: OskAutoShow.building
-                        ? Translation.tr("Building…") : Translation.tr("Build it now")
+                    materialIcon: OskAutoShow.building ? "hourglass_top" : OskAutoShow.prebuilt ? "download" : "build"
+                    mainText: OskAutoShow.building ? Translation.tr("Getting it…")
+                        : OskAutoShow.prebuilt ? Translation.tr("Download it now") : Translation.tr("Build it now")
                     enabled: !OskAutoShow.building
                     onClicked: OskAutoShow.buildHelper()
                 }

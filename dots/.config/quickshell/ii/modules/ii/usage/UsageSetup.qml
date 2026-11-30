@@ -12,8 +12,8 @@ import qs.modules.ii.clock.components
 /**
  * What the app shows when the sampler has never been built.
  *
- * The QML ships with the config but the daemon does not — it is compiled on the
- * machine it runs on — so a fresh install would open on an empty chart with no way of
+ * The QML ships with the config but the daemon does not — it is downloaded or compiled
+ * on the machine it runs on — so a fresh install would open on an empty chart with no way of
  * knowing why. This is that missing answer: the two commands, copyable, with the state
  * of each already checked rather than described.
  *
@@ -45,8 +45,7 @@ Item {
     // Through rust-helpers.sh rather than three lines of cargo: it installs with a
     // rename, which a rebuild over the running sampler needs, and it records what the
     // binary was built from so a later update can tell that it has fallen behind.
-    readonly property string buildCommand: `yay -S --needed rust
-${Directories.rustHelpersScriptPath} build app_stats`
+    readonly property string buildCommand: `${Directories.rustHelpersScriptPath} install app_stats`
 
     // One line rather than the README's continuations: a backslash-wrapped rule is only
     // readable in a file, and this one has to survive a copy out of a label.
@@ -242,8 +241,8 @@ sudo udevadm trigger --subsystem-match=powercap`
             // ── Steps ───────────────────────────────────────────────────
             SetupStep {
                 number: 1
-                heading: Translation.tr("Build the sampler")
-                body: Translation.tr("Rust is the only build requirement. The first build fetches two crates, so it needs network; what comes out is a ~530 KB binary that costs about 3.5 MB of memory to run.")
+                heading: Translation.tr("Install the sampler")
+                body: Translation.tr("This downloads the published build of its source. Where there is none, or Settings says to build here, it is compiled instead, which needs Rust (yay -S --needed rust). It costs about 3.5 MB of memory to run.")
                 snippet: root.buildCommand
                 checkState: AppStats.binaryPresent ? 1 : 0
             }

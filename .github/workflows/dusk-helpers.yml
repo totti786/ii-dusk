@@ -1,0 +1,114 @@
+# Prebuilt Rust helpers of this fork (scripts/rust-helpers.sh, PREBUILT), except
+# ii_link, which rust-helpers.yml publishes. One GitHub release per helper and source
+# hash, so the updater and Settings download exactly the build of the sources they
+# have. Names, tags and source directories come from `rust-helpers.sh published`, the
+# same hash the download looks for. A helper whose release exists is skipped.
+#
+# Assets: <name>-x86_64 and <name>-aarch64 (static musl, any distro) and SHA256SUMS.
+name: Dusk Rust helpers
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "dots/.config/quickshell/ii/scripts/**_src/**"
+      - "dots/.config/quickshell/ii/scripts/rust-helpers.sh"
+      - ".github/workflows/dusk-helpers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Not per ref: two runs for the same sources would race to create one release.
+concurrency:
+  group: dusk-helpers
+  cancel-in-progress: false
+
+env:
+  SCRIPT: dots/.config/quickshell/ii/scripts/rust-helpers.sh
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Helpers without a release
+        id: list
+        run: |
+          items=()
+          while read -r name tag src; do
+            [[ "$name" == ii_link ]] && continue
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "$tag exists"
+              continue
+            fi
+            items+=("$(jq -cn --arg name "$name" --arg tag "$tag" --arg src "${src#"$GITHUB_WORKSPACE/"}" '{name: $name, tag: $tag, src: $src}')")
+          done < <(bash "$SCRIPT" published)
+          matrix="$(printf '%s\n' "${items[@]}" | jq -cs 'map(select(. != null))')"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "To build: $matrix"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        helper: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.helper.name }}
+    env:
+      NAME: ${{ matrix.helper.name }}
+      TAG: ${{ matrix.helper.tag }}
+      SRC: ${{ matrix.helper.src }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          # Zig as the C compiler and linker for both musl targets (some crates have C in them).
+          pip install --user cargo-zigbuild
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          cd "$SRC"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          for pair in x86_64:x86_64-unknown-linux-musl aarch64:aarch64-unknown-linux-musl; do
+            arch="${pair%%:*}" target="${pair#*:}"
+            cargo zigbuild --release --target "$target"
+            cp "target/$target/release/$NAME" "$GITHUB_WORKSPACE/out/$NAME-$arch"
+          done
+          cd "$GITHUB_WORKSPACE/out"
+          sha256sum "$NAME"-* > SHA256SUMS
+          cat SHA256SUMS
+
+      # Static, and for the architecture the name says: a binary that needs a library
+      # or the wrong CPU would only fail on someone's machine.
+      - name: Check the binaries
+        run: |
+          cd out
+          for pair in "x86_64:x86-64" "aarch64:ARM aarch64"; do
+            info="$(file -b "$NAME-${pair%%:*}")"
+            echo "$info"
+            grep -qE 'statically linked|static-pie linked' <<<"$info"
+            grep -q "${pair#*:}" <<<"$info"
+          done
+
+      - name: Publish
+        run: |
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$NAME $TAG" \
+            --notes "Prebuilt $NAME for the sources of this tag (commit $GITHUB_SHA). Downloaded by scripts/rust-helpers.sh; not a shell release." \
+            --prerelease --latest=false \
+            "out/$NAME-x86_64" "out/$NAME-aarch64" out/SHA256SUMS

@@ -631,7 +631,7 @@ Singleton {
                 else
                     root.runInTerminal(cmd);
             } else if (verb === "rebuildHelper") {
-                root.runInTerminal(["bash", Directories.rustHelpersScriptPath, "build", String(d.name ?? "")]);
+                root.runInTerminal(["bash", Directories.rustHelpersScriptPath, "install", String(d.name ?? "")]);
             } else {
                 GlobalStates.openSettingsPage("", "", "");
             }

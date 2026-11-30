@@ -956,7 +956,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("The one running was built before it learned to. Rebuild it; the shell picks the new binary up when this app is next opened.")
+                            text: Translation.tr("The one running was built before it learned to. Update it; the shell picks the new binary up when this app is next opened.")
                             wrapMode: Text.WordWrap
                             font.pixelSize: ClockStyle.textSmall
                             color: ClockStyle.colSubtext
@@ -967,7 +967,7 @@ Item {
                 UsageCodeSnippet {
                     Layout.fillWidth: true
                     snippet: Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")
-                        + " build app_stats"
+                        + " install app_stats"
                 }
             }
         }

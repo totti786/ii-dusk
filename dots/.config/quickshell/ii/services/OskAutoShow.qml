@@ -126,7 +126,9 @@ Singleton {
     readonly property bool building: root.helperBuild.building
     readonly property string buildResult: root.helperBuild.buildResult
     readonly property string buildOutput: root.helperBuild.buildOutput
-    readonly property bool cargoAvailable: root.helperBuild.cargoAvailable
+    /// The helper can be downloaded or built; `prebuilt` says it will be downloaded.
+    readonly property bool canInstall: root.helperBuild.canInstall
+    readonly property bool prebuilt: root.helperBuild.prebuilt
     /// Cargo's own narration, for a build that has to be watched rather than waited out.
     readonly property string buildProgress: root.helperBuild.progressText
     readonly property int buildUnits: root.helperBuild.unitsCompiled
@@ -134,7 +136,7 @@ Singleton {
     readonly property real buildProgressValue: root.helperBuild.progress
 
     function buildHelper() {
-        root.helperBuild.build();
+        root.helperBuild.install();
     }
 
     // Keyboard bounds in 0..1 screen coordinates, published by OnScreenKeyboard.qml.

@@ -264,17 +264,19 @@ Rectangle {
                     first: true
                     symbol: "deployed_code"
                     title: "health_watch"
-                    description: HealthService.helperBuild.building ? (HealthService.helperBuild.progressText || Translation.tr("Building…"))
-                        : HealthService.helperBuild.buildResult === "failed" ? Translation.tr("The build failed: %1").arg(HealthService.helperBuild.failureSummary?.(HealthService.helperBuild.buildOutput.split("\n")) ?? "")
-                        : !HealthService.binaryPresent ? Translation.tr("Not built yet")
-                        : HealthService.helperBuild.outdated ? Translation.tr("Built from older sources; rebuild to get the fixes")
+                    description: HealthService.helperBuild.building ? (HealthService.helperBuild.progressText || Translation.tr("Installing…"))
+                        : HealthService.helperBuild.buildResult === "failed" ? Translation.tr("It could not be installed: %1").arg(HealthService.helperBuild.failureSummary?.(HealthService.helperBuild.buildOutput.split("\n")) ?? "")
+                        : !HealthService.binaryPresent ? Translation.tr("Not installed yet")
+                        : HealthService.helperBuild.outdated ? Translation.tr("Behind its source; update it to get the fixes")
                         : HealthService.running ? Translation.tr("Running") : Translation.tr("Stopped")
                     ClockButton {
-                        visible: HealthService.helperBuild.cargoAvailable && (HealthService.helperBuild.outdated || !HealthService.binaryPresent || HealthService.helperBuild.buildResult === "failed")
+                        visible: HealthService.helperBuild.canInstall && (HealthService.helperBuild.outdated || !HealthService.binaryPresent || HealthService.helperBuild.buildResult === "failed")
                         enabled: !HealthService.helperBuild.building
-                        label: HealthService.binaryPresent ? Translation.tr("Rebuild") : Translation.tr("Build")
-                        symbol: "build"
-                        onClicked: HealthService.helperBuild.build()
+                        label: HealthService.helperBuild.prebuilt
+                            ? (HealthService.binaryPresent ? Translation.tr("Update") : Translation.tr("Download"))
+                            : (HealthService.binaryPresent ? Translation.tr("Rebuild") : Translation.tr("Build"))
+                        symbol: HealthService.helperBuild.prebuilt ? "download" : "build"
+                        onClicked: HealthService.helperBuild.install()
                     }
                 }
                 ClockSettingsRow {

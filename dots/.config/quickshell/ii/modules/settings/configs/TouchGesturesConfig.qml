@@ -108,25 +108,27 @@ Item {
                     Layout.fillWidth: true
                     icon: "terminal"
                     title: TouchGestureService.helperOutdated ? Translation.tr("Update the gesture daemon")
-                        : Translation.tr("Compile Rust Helper Daemon")
-                    text: TouchGestureService.helperState === "stale" ? Translation.tr("The daemon on this machine was built from an older version of its source. Gestures keep working as they are; rebuilding takes about a minute and the daemon restarts itself onto the new binary.")
-                        : (TouchGestureService.helperState === "unknown" ? Translation.tr("The daemon was built before the shell started recording what it was built from, so there is no way to tell whether it is current. Rebuilding settles it.")
-                        : Translation.tr("To compile and install the native touch listener daemon, run this command in your terminal (requires Rust toolchain and cargo), or press the button:"))
-                    codeSnippet: Directories.rustHelpersScriptPath + " build touch_gestures"
+                        : Translation.tr("Install the gesture daemon")
+                    text: TouchGestureService.helperState === "stale" ? Translation.tr("The daemon on this machine was built from an older version of its source. Gestures keep working as they are; once updated, the daemon restarts itself onto the new binary.")
+                        : (TouchGestureService.helperState === "unknown" ? Translation.tr("The daemon was built before the shell started recording what it was built from, so there is no way to tell whether it is current. Updating settles it.")
+                        : Translation.tr("To install the native touch listener daemon, run this command in your terminal, or press the button. Without a published build it is compiled here, which needs Rust and cargo:"))
+                    codeSnippet: Directories.rustHelpersScriptPath + " install touch_gestures"
                     snippetWrapMode: Text.Wrap
 
-                    actionText: TouchGestureService.helperOutdated ? Translation.tr("Rebuild it now") : Translation.tr("Build it now")
-                    actionIcon: "build"
+                    actionText: TouchGestureService.prebuilt ? (TouchGestureService.helperOutdated ? Translation.tr("Update it now") : Translation.tr("Download it now"))
+                        : TouchGestureService.helperOutdated ? Translation.tr("Rebuild it now") : Translation.tr("Build it now")
+                    actionIcon: TouchGestureService.prebuilt ? "download" : "build"
                     actionBusy: TouchGestureService.building
-                    busyText: Translation.tr("Building…")
-                    statusIsError: TouchGestureService.buildResult === "failed" || !TouchGestureService.cargoAvailable
+                    busyText: TouchGestureService.prebuilt ? Translation.tr("Downloading…") : Translation.tr("Building…")
+                    statusIsError: TouchGestureService.buildResult === "failed" || !TouchGestureService.canInstall
                     statusText: {
-                        if (!TouchGestureService.cargoAvailable)
+                        if (!TouchGestureService.canInstall)
                             return Translation.tr("Rust and cargo are not installed, so the build cannot run here.");
                         if (TouchGestureService.building)
-                            return Translation.tr("Compiling — this takes about a minute the first time.");
+                            return TouchGestureService.prebuilt ? Translation.tr("Getting the helper…")
+                                : Translation.tr("Compiling — this takes about a minute the first time.");
                         if (TouchGestureService.buildResult === "failed")
-                            return Translation.tr("The build failed: %1").arg(
+                            return Translation.tr("It could not be installed: %1").arg(
                                 TouchGestureService.buildOutput.split("\n").slice(-3).join(" "));
                         return "";
                     }

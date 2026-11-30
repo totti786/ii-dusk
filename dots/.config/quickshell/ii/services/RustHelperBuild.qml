@@ -6,7 +6,9 @@ import Quickshell.Io
 import qs.modules.common
 
 /**
- * Compiling one of the shell's Rust helpers from inside the shell.
+ * Getting one of the shell's Rust helpers from inside the shell: `install()` downloads the
+ * published build of its sources, or compiles it when there is none (or the user chose to
+ * build here); `build()` always compiles.
  *
  * Both helpers — the on-screen keyboard's `osk_autoshow` and the touch gesture
  * daemon's `touch_gestures` — ship as source and are correctly kept out of git. On a
@@ -38,9 +40,21 @@ QtObject {
     /// Whatever cargo said when it failed. Empty on success: nobody reads a build log
     /// that worked, and keeping it only invites showing it.
     property string buildOutput: ""
-    /// No toolchain, no button. Pointing someone at a build they cannot run is worse
-    /// than telling them what is missing.
+    /// Without it only a published helper can be had.
     property bool cargoAvailable: false
+    /// There is a way to get this helper, so offer the button. Pointing someone at a build
+    /// they cannot run is worse than telling them what is missing.
+    readonly property bool canInstall: root.prebuilt || root.cargoAvailable
+
+    /// The user's choice (Settings > About > Compiled components), handed to the script so
+    /// it applies at once, before config.json is written.
+    readonly property string source: Config.options?.update?.helperSource ?? "download"
+    /// Before the config is loaded the script reads config.json itself.
+    readonly property var _scriptEnvironment: Config.ready ? ({ "II_HELPERS_SOURCE": root.source }) : ({})
+    onSourceChanged: {
+        _prebuiltCheck.running = false;
+        Qt.callLater(() => _prebuiltCheck.running = true);
+    }
 
     // ── Live progress ───────────────────────────────────────────────────────
     /**
@@ -194,7 +208,8 @@ QtObject {
          * lets anything afterwards tell a current helper from a month-old one. The
          * updater needs all three too, so they live in one script instead of two copies.
          */
-        command: [Directories.rustHelpersScriptPath, "build", root.crateName]
+        command: [Directories.rustHelpersScriptPath, root._verb, root.crateName]
+        environment: root._scriptEnvironment
 
         // Parsed line by line rather than collected: cargo's narration is only useful
         // while it is happening, and a collector hands it over after the fact.
@@ -214,9 +229,23 @@ QtObject {
         }
     }
 
+    /// "build" or "install": what the running process was asked for.
+    property string _verb: "build"
+
+    /// Compiles here.
     function build() {
-        if (root.building || root.sourceDir.length === 0)
+        root._run("build");
+    }
+
+    /// Downloads the published build, and compiles here if that cannot be had.
+    function install() {
+        root._run("install");
+    }
+
+    function _run(verb) {
+        if (root.building || root.fetching || root.sourceDir.length === 0)
             return;
+        root._verb = verb;
         root.building = true;
         root.buildResult = "";
         root.buildOutput = "";
@@ -243,6 +272,7 @@ QtObject {
 
     readonly property Process _prebuiltCheck: Process {
         command: [Directories.rustHelpersScriptPath, "prebuilt"]
+        environment: root._scriptEnvironment
         stdout: StdioCollector {
             onStreamFinished: root.prebuilt = text.split("\n").map(s => s.trim()).includes(root.crateName)
         }
@@ -252,6 +282,7 @@ QtObject {
     readonly property Process _fetchProcess: Process {
         id: fetchProcess
         command: [Directories.rustHelpersScriptPath, "fetch", root.crateName]
+        environment: root._scriptEnvironment
         stderr: StdioCollector {
             id: fetchErr
         }

@@ -1616,12 +1616,13 @@ fetch_source_locked() {
 # should be watching a dead panel while cargo runs.
 
 HELPERS_TO_BUILD=()
-# The ones the CI publishes prebuilt (rust-helpers.sh prebuilt): downloaded without a
-# question, built only when the download fails and cargo is here.
+# The ones the CI publishes prebuilt (rust-helpers.sh prebuilt, empty when Settings
+# says to build here): downloaded, and built only when the download fails and cargo is
+# here. An update needs no question; a helper that is not there yet is still offered.
 HELPERS_TO_FETCH=()
 
 # The exception to the `missing` rule below. The others are features to opt into,
-# and compiling one nobody asked for would be a surprise; the tray watcher is a
+# and installing one nobody asked for would be a surprise; the tray watcher is a
 # fix that does nothing at all until it exists, and a shell without it loses its
 # tray icons on every restart. Offered, never forced — the prompt still asks.
 # System Health is on by default and shows only its setup page until its helper
@@ -1647,6 +1648,7 @@ plan_helper_rebuild() {
     local -a names=() reasons=() prebuilt=() fetch_reasons=()
     local name state
     mapfile -t prebuilt < <(bash "$script" prebuilt 2>>"$LOG_FILE")
+    is_prebuilt() { [[ " ${prebuilt[*]} " == *" $1 "* ]]; }
     local reason present=0 kept=0
     while read -r name state; do
         case "$state" in
@@ -1668,12 +1670,12 @@ plan_helper_rebuild() {
         # list above is what that rule does not apply to.
         missing)
             offered_when_missing "$name" || continue
-            reason="not built yet"
+            reason="not installed yet"
             ;;
         *) continue ;;
         esac
-        # A download, not a compile: nothing to ask.
-        if printf '%s\n' "${prebuilt[@]}" | grep -qx "$name"; then
+        # Updating by download, not by compiling: nothing to ask.
+        if [[ "$state" != missing ]] && is_prebuilt "$name"; then
             HELPERS_TO_FETCH+=("$name")
             fetch_reasons+=("$reason")
             continue
@@ -1687,9 +1689,9 @@ plan_helper_rebuild() {
 
     ui_frame_open "Rust helpers"
     if ((pending > 0)); then
-        ui_kv "built here" "$present ($kept kept, $pending to update)"
+        ui_kv "installed" "$present ($kept kept, $pending to update)"
     else
-        ui_kv "built here" "$present ($kept kept, 0 built)"
+        ui_kv "installed" "$present ($kept kept, 0 to update)"
     fi
     local i
     for i in "${!names[@]}"; do ui_kv "${names[$i]}" "${reasons[$i]}"; done
@@ -1698,21 +1700,46 @@ plan_helper_rebuild() {
     done
     ui_frame_close
     ((${#names[@]} > 0)) || return 0
-    ui_note "Compiled here: an update replaces their sources, not the binary."
 
-    if ! have cargo; then
-        ui_warn "Rust is not installed, so they cannot be rebuilt here"
+    # What is left to ask about: helpers to compile, and published ones that are not
+    # installed yet. Only the former need Rust.
+    local -a ask=() blocked=()
+    local compiles=0
+    for name in "${names[@]}"; do
+        if is_prebuilt "$name"; then
+            ask+=("$name")
+        elif have cargo; then
+            ask+=("$name")
+            compiles=$((compiles + 1))
+        else
+            blocked+=("$name")
+        fi
+    done
+    if ((${#blocked[@]} > 0)); then
+        ui_warn "Rust is not installed, so these cannot be built here: ${blocked[*]}"
         ui_note "Install rust, then run:"
-        ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh build-outdated"
-        return 0
+        ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh build ${blocked[*]}"
     fi
-    # Default yes: the reason they are listed is that they are behind, and the
-    # cost of saying yes is a minute of cargo against a helper that stays wrong.
-    local count=${#names[@]}
-    if ui_confirm "Rebuild $count helper$((($count == 1)) || printf 's')? About a minute each." yes; then
-        HELPERS_TO_BUILD=("${names[@]}")
+    local count=${#ask[@]} question
+    ((count > 0)) || return 0
+    if ((compiles > 0)); then
+        ui_note "Compiled here: an update replaces their sources, not the binary."
+        question="Install $count helper$( ((count == 1)) || printf 's')? About a minute for each one compiled here ($compiles)."
     else
-        ui_note "Left as they are. Settings can rebuild them later."
+        question="Download $count helper$( ((count == 1)) || printf 's')? Built here only if a download fails."
+    fi
+    # Default yes: the reason they are listed is that they are behind or wanted, and
+    # saying yes costs little against a helper that stays wrong.
+    if ui_confirm "$question" yes; then
+        for name in "${ask[@]}"; do
+            if is_prebuilt "$name"; then
+                HELPERS_TO_FETCH+=("$name")
+            else
+                HELPERS_TO_BUILD+=("$name")
+            fi
+        done
+    else
+        ui_note "Left as they are. Settings can install them later."
     fi
     return 0
 }
@@ -1792,16 +1819,19 @@ run_helper_rebuild() {
     ui_section "Rebuild"
     # Prebuilt first: a download of the CI's build of these exact sources. One that
     # cannot be had (offline, a fork, no release yet) is built here when cargo can.
-    local fetched
+    local fetched fetched_dir
     for fetched in "${HELPERS_TO_FETCH[@]}"; do
         ui_step "Downloading $fetched"
         if bash "$script" fetch "$fetched" >>"$LOG_FILE" 2>&1; then
-            ui_ok "$fetched" "updated (prebuilt)"
+            ui_ok "$fetched" "installed (prebuilt)"
+            if [[ "$fetched" == health_watch ]] && fetched_dir="$(bash "$script" dir "$fetched" 2>>"$LOG_FILE")"; then
+                offer_crash_access "$fetched_dir"
+            fi
         elif have cargo; then
             ui_info "$fetched" "no prebuilt for these sources, building it here"
             HELPERS_TO_BUILD+=("$fetched")
         else
-            ui_fail "$fetched" "download failed — Settings → ii tools can retry or rebuild"
+            ui_fail "$fetched" "download failed — Settings → About → Compiled components can retry"
         fi
     done
     ((${#HELPERS_TO_BUILD[@]} > 0)) || return 0

@@ -34,14 +34,14 @@ Singleton {
         label: "Mediator"
         sourceDir: Quickshell.shellPath("scripts/mediatorRs/mediator-rs_src")
         crateName: "mediator-rs"
-        onCargoAvailableChanged: root.ensureBackend()
+        onCanInstallChanged: root.ensureBackend()
     }
     Process {
         id: backendCheck
         command: ["bash", "-c", 'test -x "$1" || test -x "$2"', "check", Quickshell.shellPath("scripts/mediatorRs/mediator-rs"), Quickshell.shellPath("vendor/mediator-rs")]
         onExited: code => {
-            if (code !== 0 && root.backendBuild.cargoAvailable && !root.backendBuild.building && root.backendBuild.buildResult !== "failed" && String(Config.options?.mediator?.binary ?? "").trim() === "")
-                root.backendBuild.build();
+            if (code !== 0 && root.backendBuild.canInstall && !root.backendBuild.building && root.backendBuild.buildResult !== "failed" && String(Config.options?.mediator?.binary ?? "").trim() === "")
+                root.backendBuild.install();
         }
     }
     function ensureBackend(): void { backendCheck.running = true; }

@@ -52,7 +52,8 @@ ${Directories.rustHelpersScriptPath} build health_watch`
         StyledText {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: Translation.tr("Build the System Health helper")
+            text: root.build.prebuilt ? Translation.tr("Get the System Health helper")
+                : Translation.tr("Build the System Health helper")
             font.family: ClockStyle.fontTitle
             font.variableAxes: ClockStyle.axesTitle
             font.pixelSize: ClockStyle.textTitle
@@ -62,7 +63,9 @@ ${Directories.rustHelpersScriptPath} build health_watch`
         StyledText {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
-            text: Translation.tr("A small program watches services, crashes, the journal, drives and firmware as you, without root. It is compiled here from its source, once, in about a minute.")
+            text: root.build.prebuilt
+                ? Translation.tr("A small program watches services, crashes, the journal, drives and firmware as you, without root. The published build of its source is downloaded, or compiled here if that fails.")
+                : Translation.tr("A small program watches services, crashes, the journal, drives and firmware as you, without root. It is compiled here from its source, once, in about a minute.")
             wrapMode: Text.Wrap
             font.pixelSize: ClockStyle.textNormal + 1
             color: ClockStyle.colSubtext
@@ -70,12 +73,13 @@ ${Directories.rustHelpersScriptPath} build health_watch`
 
         ClockButton {
             Layout.alignment: Qt.AlignHCenter
-            visible: root.build.cargoAvailable
+            visible: root.build.canInstall
             enabled: !root.build.building
             variant: "filled"
-            symbol: "build"
-            label: root.build.building ? Translation.tr("Building…") : Translation.tr("Build now")
-            onClicked: root.build.build()
+            symbol: root.build.prebuilt ? "download" : "build"
+            label: root.build.building ? Translation.tr("Installing…")
+                : root.build.prebuilt ? Translation.tr("Download now") : Translation.tr("Build now")
+            onClicked: root.build.install()
         }
 
         StyledProgressBar {
@@ -88,7 +92,7 @@ ${Directories.rustHelpersScriptPath} build health_watch`
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
             visible: root.build.building || root.build.buildResult === "failed"
-            text: root.build.building ? root.build.progressText : Translation.tr("The build failed. The last lines cargo printed:")
+            text: root.build.building ? root.build.progressText : Translation.tr("It could not be installed. The last lines printed:")
             wrapMode: Text.Wrap
             font.pixelSize: ClockStyle.textSmall
             color: root.build.buildResult === "failed" ? ClockStyle.colError : ClockStyle.colSubtext
@@ -102,7 +106,7 @@ ${Directories.rustHelpersScriptPath} build health_watch`
         // Without cargo: the commands, copyable.
         ColumnLayout {
             Layout.fillWidth: true
-            visible: !root.build.cargoAvailable
+            visible: !root.build.canInstall
             spacing: ClockStyle.gapSmall
 
             StyledText {

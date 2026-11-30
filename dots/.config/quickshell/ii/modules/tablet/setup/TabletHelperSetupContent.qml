@@ -28,8 +28,9 @@ ColumnLayout {
 
     readonly property bool anyBuilding: OskAutoShow.building || TouchGestureService.building
     readonly property bool bothMissing: root.oskMissing && root.gesturesMissing
-    readonly property bool cargoAvailable: OskAutoShow.cargoAvailable
-    /// Every helper this window is about is now built.
+    readonly property bool canInstall: OskAutoShow.canInstall
+    readonly property bool prebuilt: OskAutoShow.prebuilt
+    /// Every helper this window is about is now installed.
     readonly property bool allDone: !root.anyBuilding
         && !root.oskMissing && !root.gesturesMissing
     readonly property bool anyFailed: OskAutoShow.buildResult === "failed"
@@ -57,12 +58,12 @@ ColumnLayout {
             if (root.allDone)
                 return Translation.tr("Ready to use");
             if (root.anyBuilding)
-                return Translation.tr("Building…");
+                return Translation.tr("Installing…");
             // Counts what is actually missing right now, not what the window tracks: a
             // second row that has already been built must not be counted as work left.
             return root.bothMissing
-                ? Translation.tr("Two helpers still to build")
-                : Translation.tr("One helper still to build");
+                ? Translation.tr("Two helpers still to install")
+                : Translation.tr("One helper still to install");
         }
         horizontalAlignment: Text.AlignHCenter
         font.pixelSize: Appearance.font.pixelSize.title
@@ -79,7 +80,7 @@ ColumnLayout {
         Layout.rightMargin: 12
         text: root.allDone
             ? Translation.tr("Tapping a text field now raises the keyboard, and edge swipes now work. Nothing else to do — this window will not come back.")
-            : Translation.tr("Touch and pen support run on small native helpers that ship as source. Until they are compiled, tapping a text field will not raise the keyboard and edge gestures will not fire — with nothing on screen saying why.")
+            : Translation.tr("Touch and pen support run on small native helpers. Until they are installed, tapping a text field will not raise the keyboard and edge gestures will not fire — with nothing on screen saying why.")
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         font.pixelSize: Appearance.font.pixelSize.small
@@ -99,6 +100,7 @@ ColumnLayout {
             description: Translation.tr("Raises the keyboard when a finger or pen taps a text field.")
             built: OskAutoShow.binaryExists
             building: OskAutoShow.building
+            prebuilt: OskAutoShow.prebuilt
             failed: OskAutoShow.buildResult === "failed"
             failureText: OskAutoShow.buildOutput
             progressText: OskAutoShow.buildProgress
@@ -116,6 +118,7 @@ ColumnLayout {
             description: Translation.tr("Edge swipes for the shade, the app drawer, Back and Recents.")
             built: TouchGestureService.binaryExists
             building: TouchGestureService.building
+            prebuilt: TouchGestureService.prebuilt
             failed: TouchGestureService.buildResult === "failed"
             failureText: TouchGestureService.buildOutput
             progressText: TouchGestureService.buildProgress
@@ -131,7 +134,7 @@ ColumnLayout {
     NoticeBox {
         Layout.fillWidth: true
         Layout.topMargin: 12
-        visible: !root.cargoAvailable
+        visible: !root.canInstall
         materialIcon: "info"
         text: Translation.tr("Rust and cargo are not installed, so these cannot be built here. Install the Rust toolchain, then open this again from Settings › Tablet.")
     }
@@ -142,7 +145,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.bottomMargin: 12
         visible: root.anyBuilding
-        text: Translation.tr("This takes about a minute the first time. You can close this window — the helper starts on its own when it finishes.")
+        text: root.prebuilt ? Translation.tr("You can close this window — the helper starts on its own when it finishes.")
+            : Translation.tr("This takes about a minute the first time. You can close this window — the helper starts on its own when it finishes.")
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         font.pixelSize: Appearance.font.pixelSize.smaller
@@ -179,11 +183,11 @@ ColumnLayout {
         }
 
         RippleButtonWithIcon {
-            visible: !root.allDone && root.cargoAvailable && root.bothMissing
+            visible: !root.allDone && root.canInstall && root.bothMissing
             buttonRadius: Appearance.rounding.small
-            materialIcon: root.anyBuilding ? "hourglass_top" : "build"
-            mainText: root.anyBuilding
-                ? Translation.tr("Building…") : Translation.tr("Build both")
+            materialIcon: root.anyBuilding ? "hourglass_top" : root.prebuilt ? "download" : "build"
+            mainText: root.anyBuilding ? Translation.tr("Installing…")
+                : root.prebuilt ? Translation.tr("Download both") : Translation.tr("Build both")
             enabled: !root.anyBuilding
             colBackground: Appearance.colors.colPrimary
             colText: Appearance.m3colors.m3onPrimary

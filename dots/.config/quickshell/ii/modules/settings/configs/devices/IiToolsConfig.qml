@@ -1940,11 +1940,11 @@ fi`]
             if (helperCard.hb.fetching)
                 return Translation.tr("Downloading the prebuilt helper…");
             if (helperCard.hb.building)
-                return Translation.tr("Compiling · %1 · %2 s").arg(helperCard.hb.progressText).arg(helperCard.hb.elapsedSeconds);
+                return Translation.tr("%1 · %2 s").arg(helperCard.hb.progressText).arg(helperCard.hb.elapsedSeconds);
             if (helperCard.hb.fetchResult === "failed" && helperCard.hb.buildResult !== "ok")
                 return Translation.tr("Download failed: %1").arg(helperCard.hb.fetchOutput || Translation.tr("no connection"));
             if (helperCard.hb.buildResult === "failed")
-                return Translation.tr("Build failed: %1").arg(helperCard.hb.failureSummary(2));
+                return Translation.tr("It could not be installed: %1").arg(helperCard.hb.failureSummary(2));
             if (!IiLinkService.binaryPresent)
                 return Translation.tr("Not installed");
             switch (helperCard.hb.state) {

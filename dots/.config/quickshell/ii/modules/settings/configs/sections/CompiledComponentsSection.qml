@@ -12,16 +12,16 @@ import qs.modules.common.widgets
  * Everything on this machine that was compiled from source (or bundled) rather than being
  * plain QML: what it is, what uses it, and whether it still matches the source beside it.
  *
- * The shell ships these helpers as source and builds them where they run. An update replaces
- * the `*_src` folder and leaves the old binary alone, so a helper can quietly keep running last
- * month's code; the state here is `scripts/rust-helpers.sh status`, which compares a hash of
+ * The shell ships these helpers as source; each is either downloaded as the published build of
+ * exactly that source or built where it runs. An update replaces the `*_src` directory and
+ * leaves the old binary alone, so a helper can quietly keep running last month's code; the state here is `scripts/rust-helpers.sh status`, which compares a hash of
  * the sources against the stamp written at build time.
  *
  *   Up to date   the binary matches its sources
- *   Needs rebuild  built from sources that have since changed
+ *   Behind its source  made from sources that have since changed
  *   Unverified   a binary with no stamp (built by hand, or before stamps existed)
- *   Not built    never compiled here. Nothing builds it behind your back, except a
- *                feature you turn on that needs it (Quick Share does)
+ *   Not installed  never fetched or compiled here. Nothing does it behind your back,
+ *                except a feature you turn on that needs it (Quick Share does)
  *
  * A stale helper keeps running. It only lacks the newest fixes, so this is a prompt, not a gate.
  */
@@ -30,7 +30,7 @@ ContentSection {
 
     icon: "construction"
     title: Translation.tr("Compiled components")
-    tooltip: Translation.tr("Small programs the shell runs next to its QML. They are built from the source in the ii folder, on this computer, and are never downloaded as binaries.")
+    tooltip: Translation.tr("Small programs the shell runs next to its QML, from the source in the ii directory. Published builds of that source can be downloaded; the rest are built on this computer.")
 
     // name, folder under scripts/, title, what uses it. The binary is <folder>/<name>, the
     // source <folder>/<name>_src: the same table rust-helpers.sh keeps.
@@ -75,7 +75,7 @@ ContentSection {
         const q = [];
         for (let i = 0; i < rows.count; i++) {
             const row = rows.itemAt(i);
-            if (row && row.build.outdated && row.build.cargoAvailable)
+            if (row && row.build.outdated && row.build.canInstall)
                 q.push(i);
         }
         root.queue = q;
@@ -91,7 +91,7 @@ ContentSection {
         root.queue = root.queue.slice(1);
         const row = rows.itemAt(index);
         if (row)
-            row.build.build();
+            row.build.install();
         else
             root.next();
     }
@@ -109,7 +109,27 @@ ContentSection {
         isFirst: true
         isLast: true
         materialIcon: "info"
-        text: Translation.tr("These are compiled here from the source in the ii folder, so they match your CPU and stay readable. An update replaces the source but not the program built from it, so check here after updating. A program that is behind keeps working; it just lacks the newest fixes.")
+        text: Translation.tr("An update replaces the source but not the program made from it, so check here after updating. A program that is behind keeps working; it just lacks the newest fixes.")
+    }
+
+    // ── Download or build ───────────────────────────────────────────────────
+    ContentSubsection {
+        Layout.fillWidth: true
+        title: Translation.tr("Published helpers")
+        icon: "cloud_download"
+        tooltip: Translation.tr("Most helpers are published already built, one download per version of their source, checked against its checksum. Quick Share and network usage are always built here, as is anything whose source you changed.")
+
+        ConfigSelectionArray {
+            currentValue: Config.options.update.helperSource
+            onSelected: newValue => {
+                if (Config.ready)
+                    Config.options.update.helperSource = newValue;
+            }
+            options: [
+                { value: "download", icon: "download", displayName: Translation.tr("Download when available") },
+                { value: "build", icon: "build", displayName: Translation.tr("Always build here") }
+            ]
+        }
     }
 
     // ── Overview ────────────────────────────────────────────────────────────────
@@ -119,9 +139,9 @@ ContentSection {
 
         StyledText {
             Layout.fillWidth: true
-            text: root.queueRunning ? Translation.tr("Rebuilding one at a time…")
+            text: root.queueRunning ? Translation.tr("Updating one at a time…")
                 : root.outdatedCount > 0 ? Translation.tr("%1 behind their source").arg(root.outdatedCount)
-                : Translation.tr("Everything built matches its source")
+                : Translation.tr("Everything installed matches its source")
             color: root.outdatedCount > 0 ? Appearance.colors.colTertiary : Appearance.colors.colSubtext
             font.pixelSize: Appearance.font.pixelSize.normal
             elide: Text.ElideRight
@@ -130,7 +150,7 @@ ContentSection {
             visible: root.outdatedCount > 0 || root.queueRunning
             enabled: !root.queueRunning
             materialIcon: "build"
-            mainText: Translation.tr("Rebuild outdated")
+            mainText: Translation.tr("Update outdated")
             onClicked: root.rebuildOutdated()
         }
         RippleButtonWithIcon {
@@ -157,9 +177,9 @@ ContentSection {
                 readonly property RustHelperBuild build: helperBuild
                 readonly property string state: helperBuild.state
                 readonly property string stateLabel: row.state === "ok" ? Translation.tr("Up to date")
-                    : row.state === "stale" ? Translation.tr("Needs rebuild")
+                    : row.state === "stale" ? Translation.tr("Behind its source")
                     : row.state === "unknown" ? Translation.tr("Unverified")
-                    : row.state === "missing" ? Translation.tr("Not built")
+                    : row.state === "missing" ? Translation.tr("Not installed")
                     : Translation.tr("Checking…")
                 readonly property color stateColor: row.state === "ok" ? Appearance.colors.colPrimary
                     : row.state === "stale" || row.state === "unknown" ? Appearance.colors.colTertiary
@@ -234,13 +254,15 @@ ContentSection {
                         }
 
                         RippleButtonWithIcon {
-                            visible: !helperBuild.building && helperBuild.cargoAvailable
+                            visible: !helperBuild.building && helperBuild.canInstall
                                 && (row.state === "missing" || row.state === "stale" || row.state === "unknown")
-                            materialIcon: row.state === "missing" ? "build" : "refresh"
-                            mainText: row.state === "missing" ? Translation.tr("Build") : Translation.tr("Rebuild")
+                            materialIcon: helperBuild.prebuilt ? "download" : row.state === "missing" ? "build" : "refresh"
+                            mainText: helperBuild.prebuilt
+                                ? (row.state === "missing" ? Translation.tr("Download") : Translation.tr("Update"))
+                                : (row.state === "missing" ? Translation.tr("Build") : Translation.tr("Rebuild"))
                             colBackground: row.state === "stale" ? Appearance.colors.colTertiary : Appearance.colors.colLayer3
                             colText: row.state === "stale" ? Appearance.colors.colOnTertiary : Appearance.colors.colOnLayer2
-                            onClicked: helperBuild.build()
+                            onClicked: helperBuild.install()
                         }
                         MaterialLoadingIndicator {
                             visible: helperBuild.building
@@ -259,7 +281,7 @@ ContentSection {
                         Layout.fillWidth: true
                         visible: helperBuild.buildResult === "failed"
                         icon: "error"
-                        title: Translation.tr("The build failed")
+                        title: Translation.tr("It could not be installed")
                         codeSnippet: helperBuild.buildOutput.split("\n").slice(-10).join("\n")
                         snippetWrapMode: Text.WrapAnywhere
                     }
@@ -274,7 +296,7 @@ ContentSection {
         visible: rows.count > 0 && rows.itemAt(0) && !rows.itemAt(0).build.cargoAvailable
         icon: "terminal"
         title: Translation.tr("Rust is not installed")
-        text: Translation.tr("Building needs the Rust toolchain. Install it, then press Check:")
+        text: Translation.tr("Helpers without a download are built here, which needs the Rust toolchain. Install it, then press Check:")
         codeSnippet: "yay -S --needed rust"
         snippetWrapMode: Text.WrapAnywhere
     }
@@ -284,7 +306,7 @@ ContentSection {
         Layout.fillWidth: true
         title: Translation.tr("Bundled")
         icon: "inventory_2"
-        tooltip: Translation.tr("Programs shipped inside the ii folder whose source lives elsewhere. They are rebuilt by hand with the command shown.")
+        tooltip: Translation.tr("Programs shipped inside the ii directory whose source lives elsewhere. They are rebuilt by hand with the command shown.")
 
         Repeater {
             model: root.bundles

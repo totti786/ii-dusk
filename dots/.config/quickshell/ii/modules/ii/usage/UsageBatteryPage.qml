@@ -1215,7 +1215,7 @@ Item {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: Translation.tr("The sampler records the pack alongside the apps, but only if it was built with that in it. Rebuild it, then reopen this page.")
+                            text: Translation.tr("The sampler records the pack alongside the apps, but only if it was built with that in it. Update it, then reopen this page.")
                             wrapMode: Text.WordWrap
                             font.pixelSize: ClockStyle.textSmall
                             color: ClockStyle.colSubtext
@@ -1226,7 +1226,7 @@ Item {
                 UsageCodeSnippet {
                     Layout.fillWidth: true
                     snippet: Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")
-                        + " build app_stats"
+                        + " install app_stats"
                 }
             }
         }

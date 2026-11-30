@@ -25,6 +25,8 @@ Rectangle {
     property string description: ""
     property bool built: false
     property bool building: false
+    /// There is a published build to download.
+    property bool prebuilt: false
     property bool failed: false
     property string failureText: ""
     /// Cargo's narration: "Compiling wayland-backend".
@@ -126,8 +128,9 @@ Rectangle {
                 Layout.alignment: Qt.AlignVCenter
                 visible: !root.built && !root.building
                 buttonRadius: Appearance.rounding.small
-                materialIcon: root.failed ? "refresh" : "build"
-                mainText: root.failed ? Translation.tr("Retry") : Translation.tr("Build")
+                materialIcon: root.failed ? "refresh" : root.prebuilt ? "download" : "build"
+                mainText: root.failed ? Translation.tr("Retry")
+                    : root.prebuilt ? Translation.tr("Download") : Translation.tr("Build")
                 onClicked: root.buildRequested()
             }
 

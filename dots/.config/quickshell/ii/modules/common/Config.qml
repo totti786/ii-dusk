@@ -8497,6 +8497,9 @@ Singleton {
                 // dots/.config/hypr onto ~/.config/hypr (passes --hypr/--no-hypr
                 // to setup-ii-dusk.sh). See AboutConfig.qml.
                 property bool replaceHyprConfig: true
+                // Rust helpers: "download" the published build of their sources when there
+                // is one, or always "build" here. Read by scripts/rust-helpers.sh.
+                property string helperSource: "download"
                 // How often ShellUpdates probes the fork's remote for new
                 // commits: "disabled" | "10min" | "hourly" | "daily" | "weekly".
                 property string autoCheckInterval: "daily"
