@@ -20,14 +20,17 @@ import qs.modules.common.functions
  * ii's own package (quickshell-ii-git) is rebuilt here in the background by
  * qs-build.sh; without a terminal it installs through pkexec, so the password is
  * asked once, by the shell's polkit prompt. The build's progress stays on the
- * island as a progress job, or updates the notification without it. Any other package goes to qs-rebuild.sh
- * in a terminal, which knows the AUR and repository cases.
+ * island as a progress job, or updates the notification without it. The Dusk
+ * fork's quickshell-dusk-git, from the AUR, is rebuilt the same way by
+ * qs-dusk-rebuild.sh. Any other package goes to qs-rebuild.sh in a terminal, which
+ * knows the AUR and repository cases.
  */
 Singleton {
     id: root
 
     readonly property string guardDir: `${Directories.scriptPath}/quickshell-guard`
     readonly property string builder: `${Directories.scriptPath}/quickshell-build/qs-build.sh`
+    readonly property string duskBuilder: `${Directories.scriptPath}/quickshell-build/qs-dusk-rebuild.sh`
     readonly property string logPath: `${FileUtils.trimFileProtocol(Directories.state)}/rebuild.log`
 
     property bool building: false
@@ -35,6 +38,8 @@ Singleton {
     property int noticeId: 0
     /** quickshell-ii-git, which qs-build.sh rebuilds. */
     property bool ours: false
+    /** quickshell-dusk-git, which qs-dusk-rebuild.sh rebuilds. */
+    property bool dusk: false
     /** "", "build" or "install": the builder's phase, from its step records. */
     property string phase: ""
     property bool waitingForLock: false
@@ -156,7 +161,8 @@ Singleton {
     Process {
         id: check
         command: ["bash", "-c", 'out="$(qs --private-check-compat 2>&1)" && exit 0; '
-            + 'printf "%s\\n" "$out"; printf "owner %s\\n" "$(bash "$1" check 2>/dev/null)"; exit 1',
+            + 'printf "%s\\n" "$out"; printf "owner %s\\n" "$(bash "$1" check 2>/dev/null)"; '
+            + 'printf "package %s\\n" "$(pacman -Qqo /usr/bin/quickshell 2>/dev/null)"; exit 1',
             "qs-rebuild-check", root.builder]
         stdout: StdioCollector {
             id: checkOutput
@@ -175,12 +181,14 @@ Singleton {
             const built = out.match(/built against Qt ([0-9.]+)/)?.[1] ?? "";
             const installed = out.match(/updated to Qt ([0-9.]+)/)?.[1] ?? "";
             root.ours = /^owner (current|outdated)$/m.test(out);
+            root.dusk = /^package quickshell-dusk-git$/m.test(out);
             const what = built && installed
                 ? Translation.tr("Qt %1 is installed now, and Quickshell was built for Qt %2.").arg(installed).arg(built)
                 : Translation.tr("Quickshell no longer matches the installed Qt.");
             root._notice(Translation.tr("Quickshell needs a rebuild"),
                 what + " " + Translation.tr("The shell keeps running until it restarts; rebuild it before you log out or reboot."),
-                [root.ours ? { identifier: "__qs_qtrebuild_build", text: Translation.tr("Rebuild") }
+                [root.dusk ? { identifier: "__qs_qtrebuild_build", text: Translation.tr("Rebuild quickshell-dusk") }
+                    : root.ours ? { identifier: "__qs_qtrebuild_build", text: Translation.tr("Rebuild") }
                     : { identifier: "__qs_qtrebuild_terminal", text: Translation.tr("Rebuild in a terminal") }],
                 30000);
         }
@@ -192,7 +200,7 @@ Singleton {
         id: build
         command: ["bash", "-c", 'set -o pipefail; mkdir -p "$(dirname "$2")"; '
             + 'QS_BUILD_RECORDS=1 bash "$1" rebuild --yes 2>&1 | tee "$2"',
-            "qs-rebuild", root.builder, root.logPath]
+            "qs-rebuild", root.dusk ? root.duskBuilder : root.builder, root.logPath]
         stdout: SplitParser {
             onRead: line => {
                 const [kind, text] = line.split("\t");

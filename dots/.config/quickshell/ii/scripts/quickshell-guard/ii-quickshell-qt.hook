@@ -11,6 +11,7 @@ Target = qt6-svg
 Target = quickshell
 Target = quickshell-git
 Target = quickshell-ii-git
+Target = quickshell-dusk-git
 
 [Action]
 Description = Checking that Quickshell matches the installed Qt...
