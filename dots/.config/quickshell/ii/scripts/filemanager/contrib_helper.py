@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""One-shot GitHub contributions helper for the ii File Manager Home dashboard.
+"""The one GitHub helper, for the cheatsheet's GitHub tab and the File Manager's Home heatmap.
 
-Backs Phase 8E's 53-week heatmap with **real** data only:
+  contrib_helper.py [--repos-json JSON]    the heatmap: 371 days ending today, total, streaks
+  contrib_helper.py --dashboard            fetch, save and print everything the cheatsheet shows
+  contrib_helper.py --dashboard --cached   print the saved copy (or {}) without touching the network
 
-* ``gh api graphql`` contribution calendar (30-minute on-disk cache), and
-* a local ``git log`` fallback across the app's tracked repositories when the
-  GitHub CLI is unavailable or offline, plus today's real local commits so the
-  current square increments live.
-
-Emits one compact JSON line and exits (0 idle child processes).
+Both read the same saved copy, ~/.cache/github-dash/data.json, so they show the same numbers. The
+heatmap asks GitHub only when that copy is older than TTL, falls back to it however old it is, and
+without one counts the commits in the File Manager's tracked repositories. The token never passes
+through this script: `gh` does the authenticating.
 """
 
 from __future__ import annotations
@@ -16,16 +16,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 DAYS = 53 * 7
-TTL = 1800
-QUERY = ("query { viewer { contributionsCollection { contributionCalendar { "
-         "totalContributions weeks { contributionDays { date contributionCount } } } } } }")
+TTL = 300
+HERE = Path(__file__).resolve().parent
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "github-dash" / "data.json"
 
 
 def emit(obj: dict, rc: int = 0) -> int:
@@ -35,62 +37,170 @@ def emit(obj: dict, rc: int = 0) -> int:
     return rc
 
 
-def cache_path() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(base) / "ii-filemanager" / "gh-contrib-cache.json"
+def gh(*args, timeout=40):
+    out = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+    if out.returncode != 0:
+        raise RuntimeError((out.stderr or "gh failed").strip().splitlines()[-1][:200])
+    return json.loads(out.stdout or "null")
 
 
-def today_iso() -> str:
-    return date.today().isoformat()
+def streaks(counts: list[int]) -> tuple[int, int]:
+    """(current, longest) runs in daily counts ending today. Today without one does not break a run."""
+    longest = run = 0
+    for value in counts:
+        run = run + 1 if value > 0 else 0
+        longest = max(longest, run)
+    current = 0
+    for value in reversed(counts if counts and counts[-1] > 0 else counts[:-1]):
+        if value <= 0:
+            break
+        current += 1
+    return current, longest
 
 
-def normalize_days(raw: list[int]) -> list[int]:
-    out = [max(0, int(v)) for v in raw]
-    if len(out) > DAYS:
-        out = out[-DAYS:]
-    while len(out) < DAYS:
-        out.insert(0, 0)
-    return out
+def describe(ev):
+    p = ev.get("payload") or {}
+    t = ev["type"]
+    if t == "PushEvent":
+        n = p.get("size") or len(p.get("commits") or []) or 1
+        msg = ((p.get("commits") or [{}])[-1].get("message") or "").splitlines()[:1]
+        return "commit", f"Pushed {n} commit{'s' if n != 1 else ''}", (msg[0] if msg else "")
+    if t == "CreateEvent":
+        return "add_circle", f"Created {p.get('ref_type', 'repository')}", p.get("ref") or ""
+    if t == "DeleteEvent":
+        return "delete", f"Deleted {p.get('ref_type', 'branch')}", p.get("ref") or ""
+    if t == "WatchEvent":
+        return "star", "Starred", ""
+    if t == "ForkEvent":
+        return "fork_right", "Forked", ""
+    if t == "PullRequestEvent":
+        pr = p.get("pull_request") or {}
+        verb = "Merged" if pr.get("merged") else p.get("action", "updated").capitalize()
+        return "merge", f"{verb} pull request", pr.get("title") or ""
+    if t == "IssuesEvent":
+        return "adjust", f"{p.get('action', 'updated').capitalize()} issue", (p.get("issue") or {}).get("title") or ""
+    if t in ("IssueCommentEvent", "CommitCommentEvent", "PullRequestReviewCommentEvent"):
+        return "chat", "Commented", ""
+    if t == "PullRequestReviewEvent":
+        return "rate_review", "Reviewed a pull request", ""
+    if t == "ReleaseEvent":
+        return "sell", "Released", (p.get("release") or {}).get("tag_name") or ""
+    if t == "PublicEvent":
+        return "public", "Made public", ""
+    return "code", t.replace("Event", ""), ""
 
 
-def github_calendar() -> list[int] | None:
+def fetch():
+    query = (HERE / "viewer.graphql").read_text()
+    with ThreadPoolExecutor(2) as pool:
+        f_main = pool.submit(gh, "api", "graphql", "-f", f"query={query}")
+        f_notes = pool.submit(gh, "api", "notifications?per_page=15")
+        main = f_main.result()
+        try:
+            notes = f_notes.result()
+        except RuntimeError:
+            notes = []
+    v = main["data"]["viewer"]
     try:
-        proc = subprocess.run(["gh", "api", "graphql", "-f", f"query={QUERY}"],
-                              capture_output=True, text=True, timeout=20)
-        if proc.returncode != 0:
-            return None
-        payload = json.loads(proc.stdout)
-        cal = payload["data"]["viewer"]["contributionsCollection"]["contributionCalendar"]
-        days = [d for week in cal["weeks"] for d in week["contributionDays"]]
-        today = today_iso()
-        counts = [int(d["contributionCount"]) for d in days if str(d["date"]) <= today]
-        return normalize_days(counts)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        events = gh("api", f"users/{v['login']}/events?per_page=30")
+    except RuntimeError:
+        events = []
+
+    cal = v["contributionsCollection"]["contributionCalendar"]
+    weeks = [[d["contributionCount"] for d in w["contributionDays"]] for w in cal["weeks"]]
+    dates = [[d["date"] for d in w["contributionDays"]] for w in cal["weeks"]]
+    flat = [d for w in cal["weeks"] for d in w["contributionDays"]]
+    today = date.today().isoformat()
+    cur, longest = streaks([d["contributionCount"] for d in flat if d["date"] <= today])
+    busiest = max(flat, key=lambda d: d["contributionCount"]) if flat else {"date": "", "contributionCount": 0}
+
+    langs = {}
+    repos = []
+    for r in v["repos"]["nodes"]:
+        lang = r.get("primaryLanguage") or {}
+        if lang:
+            langs.setdefault(lang["name"], {"name": lang["name"], "color": lang.get("color") or "#888", "repos": 0})["repos"] += 1
+        head = ((r.get("defaultBranchRef") or {}).get("target")) or {}
+        repos.append({
+            "name": r["name"], "full": r["nameWithOwner"], "desc": r.get("description") or "", "url": r["url"],
+            "private": r["isPrivate"], "archived": r["isArchived"], "stars": r["stargazerCount"], "forks": r["forkCount"],
+            "pushed": r["pushedAt"], "lang": lang.get("name", ""), "langColor": lang.get("color") or "",
+            "commit": head.get("messageHeadline", ""), "ci": (head.get("statusCheckRollup") or {}).get("state", ""),
+        })
+
+    def pr(n):
+        roll = ((n.get("commits") or {}).get("nodes") or [{}])[0].get("commit", {}) if n.get("commits") else {}
+        return {"title": n["title"], "url": n["url"], "number": n["number"], "repo": n["repository"]["nameWithOwner"],
+                "updated": n["updatedAt"], "draft": n.get("isDraft", False), "review": n.get("reviewDecision") or "",
+                "ci": ((roll or {}).get("statusCheckRollup") or {}).get("state", "")}
+
+    notifications = [{"title": n["subject"]["title"], "type": n["subject"]["type"], "repo": n["repository"]["full_name"],
+                      "reason": n["reason"].replace("_", " "), "updated": n["updated_at"], "unread": n["unread"]} for n in notes]
+    feed = []
+    for e in events:
+        icon, title, detail = describe(e)
+        feed.append({"icon": icon, "title": title, "detail": detail, "repo": e["repo"]["name"], "time": e["created_at"]})
+
+    total = sum(1 for _ in v["allStars"]["nodes"])
+    stars = sum(n["stargazerCount"] for n in v["allStars"]["nodes"])
+    return {
+        "ok": True, "fetched": datetime.now(timezone.utc).isoformat(),
+        "user": {"login": v["login"], "name": v.get("name") or v["login"], "bio": v.get("bio") or "", "location": v.get("location") or "",
+                 "company": v.get("company") or "", "url": v["url"], "avatar": v["avatarUrl"], "since": v["createdAt"],
+                 "followers": v["followers"]["totalCount"], "following": v["following"]["totalCount"],
+                 "publicRepos": v["repositories"]["totalCount"], "starred": v["starredRepositories"]["totalCount"]},
+        "contrib": {"total": cal["totalContributions"], "weeks": weeks, "dates": dates, "current": cur, "longest": longest,
+                    "busiest": busiest["date"], "busiestCount": busiest["contributionCount"],
+                    "commits": v["contributionsCollection"]["totalCommitContributions"],
+                    "prs": v["contributionsCollection"]["totalPullRequestContributions"],
+                    "issues": v["contributionsCollection"]["totalIssueContributions"],
+                    "reviews": v["contributionsCollection"]["totalPullRequestReviewContributions"],
+                    "private": v["contributionsCollection"]["restrictedContributionsCount"]},
+        "stars": stars, "repoCount": total,
+        "languages": sorted(langs.values(), key=lambda l: -l["repos"]),
+        "repos": repos,
+        "pullRequests": {"count": v["pullRequests"]["totalCount"], "items": [pr(n) for n in v["pullRequests"]["nodes"]]},
+        "issues": {"count": v["issues"]["totalCount"], "items": [
+            {"title": n["title"], "url": n["url"], "number": n["number"], "repo": n["repository"]["nameWithOwner"],
+             "updated": n["updatedAt"], "comments": n["comments"]["totalCount"]} for n in v["issues"]["nodes"]]},
+        "reviews": {"count": main["data"]["reviews"]["issueCount"], "items": [
+            {"title": n["title"], "url": n["url"], "number": n["number"], "repo": n["repository"]["nameWithOwner"],
+             "updated": n["updatedAt"], "author": (n.get("author") or {}).get("login", "")} for n in main["data"]["reviews"]["nodes"] if n]},
+        "notifications": notifications, "feed": feed[:20],
+    }
+
+
+def load_cache() -> dict | None:
+    try:
+        data = json.loads(CACHE.read_text(encoding="utf-8"))
+        return data if "contrib" in data and "user" in data else None
+    except (OSError, ValueError, TypeError):
         return None
 
 
-def cached_calendar() -> list[int] | None:
+def save_cache(data: dict) -> None:
+    # Named per process: the cheatsheet and the File Manager can fetch at the same moment
+    tmp = CACHE.with_name(f"{CACHE.name}.{os.getpid()}.tmp")
     try:
-        p = cache_path()
-        if not p.is_file() or time.time() - p.stat().st_mtime > TTL:
-            return None
-        obj = json.loads(p.read_text(encoding="utf-8"))
-        days = obj.get("days")
-        if isinstance(days, list) and len(days) == DAYS:
-            return normalize_days(days)
-    except (OSError, ValueError, TypeError):
-        pass
-    return None
-
-
-def save_cache(days: list[int], login: str) -> None:
-    try:
-        p = cache_path()
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps({"days": days, "login": login, "cachedAt": time.time()},
-                                separators=(",", ":")), encoding="utf-8")
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, CACHE)
     except OSError:
-        pass
+        tmp.unlink(missing_ok=True)
+
+
+def refresh() -> tuple[dict | None, dict | None]:
+    """(document, None) when fetched and saved, or (None, error)."""
+    if not shutil.which("gh"):
+        return None, {"ok": False, "error": "The GitHub CLI (gh) is not installed", "kind": "missing"}
+    try:
+        data = fetch()
+    except (OSError, RuntimeError, subprocess.SubprocessError, KeyError, TypeError, json.JSONDecodeError) as e:
+        msg = str(e)
+        kind = "auth" if any(w in msg.lower() for w in ("auth", "login", "token", "401")) else "network"
+        return None, {"ok": False, "error": msg or "The request failed", "kind": kind}
+    save_cache(data)
+    return data, None
 
 
 def git_login() -> str:
@@ -109,8 +219,7 @@ def git_login() -> str:
 def local_calendar(repos: list[str]) -> tuple[list[int], int]:
     """Real per-day commit counts from the app's tracked repositories."""
     counts = [0] * DAYS
-    today = date.today()
-    start = today - timedelta(days=DAYS - 1)
+    start = date.today() - timedelta(days=DAYS - 1)
     since = start.isoformat() + "T00:00:00"
     email = ""
     try:
@@ -141,68 +250,73 @@ def local_calendar(repos: list[str]) -> tuple[list[int], int]:
     return counts, scanned
 
 
-def gh_login() -> str:
+def calendar_days(contrib: dict) -> list[int]:
+    """The saved calendar laid out by date, so an old copy still lands on the right squares."""
+    counts = {}
+    for dates, values in zip(contrib["dates"], contrib["weeks"]):
+        counts.update(zip(dates, values))
+    first = date.today() - timedelta(days=DAYS - 1)
+    return [max(0, int(counts.get((first + timedelta(days=i)).isoformat(), 0))) for i in range(DAYS)]
+
+
+def heatmap(repos: list[str]) -> dict:
+    data = load_cache()
+    source = "cache"
     try:
-        proc = subprocess.run(["gh", "api", "user", "--jq", ".login"],
-                              capture_output=True, text=True, timeout=10)
-        return proc.stdout.strip() if proc.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
+        stale = data is None or time.time() - CACHE.stat().st_mtime > TTL
+    except OSError:
+        stale = True
+    if stale:
+        fresh, _ = refresh()
+        if fresh is not None:
+            data, source = fresh, "github"
+
+    scanned = 0
+    if data is not None:
+        contrib = data["contrib"]
+        days = calendar_days(contrib)
+        total, current, longest = contrib["total"], contrib["current"], contrib["longest"]
+        login = data["user"]["login"]
+    else:
+        source = "git-local"
+        days, scanned = local_calendar(repos)
+        total = sum(days[-365:])
+        current, longest = streaks(days)
+        login = git_login()
+    return {
+        "ok": True,
+        "backend": "python",
+        "source": source,
+        "login": login,
+        "days": days,
+        "total": total,
+        "maxCount": max(days),
+        "currentStreak": current,
+        "longestStreak": longest,
+        "repositories": scanned,
+        "cached": source == "cache",
+        "generated": int(time.time()),
+    }
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Real GitHub contribution calendar for the ii File Manager")
+    parser = argparse.ArgumentParser(description="GitHub data for the cheatsheet and the ii File Manager")
+    parser.add_argument("--dashboard", action="store_true")
+    parser.add_argument("--cached", action="store_true")
     parser.add_argument("--repos-json", default="[]")
     args = parser.parse_args()
+    if args.dashboard:
+        if args.cached:
+            return emit(load_cache() or {})
+        data, error = refresh()
+        return emit(data or error)
     try:
         repos = json.loads(args.repos_json)
         if not isinstance(repos, list):
             repos = []
     except ValueError:
         repos = []
-
-    local, scanned = local_calendar(repos)
-    today_local = local[-1]
-    cached = cached_calendar() is not None
-    days = github_calendar()
-    source = "github"
-    login = ""
-    if days is None:
-        days = cached_calendar()
-        source = "cache" if days is not None else "git-local"
-        if days is None:
-            days = local
-            login = git_login()
-        else:
-            login = ""
-            days[-1] += today_local  # live increment from real local commits
-    else:
-        save_cache(days, gh_login())
-
-    days = normalize_days(days)
-    current = 0
-    for i in range(len(days) - 1, -1, -1):
-        if days[i] <= 0:
-            break
-        current += 1
-    longest = run = 0
-    for value in days:
-        run = run + 1 if value > 0 else 0
-        longest = max(longest, run)
-    return emit({
-        "ok": True,
-        "backend": "python",
-        "source": source,
-        "login": login or gh_login(),
-        "days": days,
-        "total": sum(days[-365:]),
-        "maxCount": max(days) if days else 0,
-        "currentStreak": current,
-        "longestStreak": longest,
-        "repositories": scanned,
-        "cached": cached,
-        "generated": int(time.time()),
-    })
+    return emit(heatmap(repos))
 
 
 if __name__ == "__main__":

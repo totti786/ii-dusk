@@ -8,14 +8,15 @@ import qs.modules.common
 import qs.modules.common.functions
 
 /**
- * The GitHub tab's data, read through `gh` by scripts/github/github_dash.py (the token never
- * leaves gh). The last answer is on disk, so the tab opens filled and then refreshes; while
- * something holds the service it refreshes every few minutes.
+ * The GitHub tab's data, read through `gh` by scripts/filemanager/contrib_helper.py, which the
+ * File Manager's Home heatmap shares (the token never leaves gh). The last answer is on disk, so
+ * the tab opens filled and then refreshes; while something holds the service it refreshes every
+ * few minutes.
  */
 Singleton {
     id: root
 
-    readonly property string script: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/github/github_dash.py`
+    readonly property string script: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/contrib_helper.py`
 
     property var data: ({})
     property bool loaded: false
@@ -80,7 +81,7 @@ Singleton {
 
     Process {
         id: cacheProc
-        command: ["python3", "-I", root.script, "--cached"]
+        command: ["python3", "-I", root.script, "--dashboard", "--cached"]
         stdout: StdioCollector {
             onStreamFinished: {
                 root.apply(text, true);
@@ -92,7 +93,7 @@ Singleton {
 
     Process {
         id: fetchProc
-        command: ["python3", "-I", root.script]
+        command: ["python3", "-I", root.script, "--dashboard"]
         stdout: StdioCollector {
             onStreamFinished: root.apply(text, false)
         }
