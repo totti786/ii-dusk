@@ -212,6 +212,10 @@ PROTECTED_PATTERNS=(
     "scripts/tray/sni_watcher"
     "scripts/health/health_watch"
     "scripts/iiLink/ii_link"
+    "scripts/quickshare/ii-quickshare"
+    "scripts/mediatorRs/mediator-rs"
+    # Built from the user's own books-cli checkout; nothing in this repo can bring it back.
+    "vendor/books-rs"
     # What each of those was built from. Carried for the same reason the binaries
     # are: without it every helper reads as "never verified" after every update,
     # and a warning that fires every time is one nobody reads.
