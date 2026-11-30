@@ -543,12 +543,12 @@ FocusScope {
         }
     }
 
-    // Starting an episode from the Streaming tab hands the screen to the player, so the
-    // overlay steps aside instead of sitting in front of it
+    // Once a stream is accepted the overlay steps aside: the bubble shows it opening, and the
+    // outcome arrives as an on-screen message or a notification
     Connections {
         target: MediatorService
-        function onProviderStreamStarted() {
-            if (root.overlay && root.streaming)
+        function onProviderStreamRequested() {
+            if (root.overlay)
                 root.closeRequested();
         }
     }

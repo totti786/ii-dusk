@@ -265,7 +265,8 @@ MouseArea {
         RippleButton {
             id: playArea
             animationsEnabled: !Appearance.reducedMotion
-            visible: root.hasState
+            // Not while a torrent is being offered: play would start the last thing that did play
+            visible: root.hasState && MediatorService.directFailed === null
             Layout.preferredWidth: root.pillHeight
             Layout.preferredHeight: root.pillHeight
             buttonRadius: Appearance.rounding.full

@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import qs
 import qs.modules.common
 import qs.services
 
@@ -17,6 +18,8 @@ Singleton {
     id: root
 
     signal providerStreamStarted()
+    /// A stream was accepted and is being resolved: whatever asked for it can step aside
+    signal providerStreamRequested()
 
     // The shipped shell carries its own backend: scripts/mediator launches the Rust binary
     // scripts/mediatorRs/mediator-rs, compiled on demand from the source beside it. Packagers
@@ -278,9 +281,26 @@ Singleton {
         }
     }
     onNativeWorkerActiveChanged: if (root.nativeWorkerActive) root.lastWasLocal = false
-    readonly property bool _showLastLocal: root._localState === null && root.lastWasLocal && root.lastLocal !== null
-    readonly property var displayState: root._localState ?? (root._showLastLocal ? root.lastLocal : root.nativeState)
-    readonly property bool displayHasState: root.localPlaying || root._showLastLocal || root.nativeHasState
+    // Not while a stream is opening: the pill and bubble show what is on its way
+    readonly property bool _showLastLocal: root._localState === null && !root.streamResolving
+        && root.lastWasLocal && root.lastLocal !== null
+    /// A start whose direct stream failed. The saved state falls back to the last thing that did
+    /// play, but the pill and card are asking about a torrent for this one, so they show this one.
+    readonly property var _failedState: {
+        const p = root.directFailed?.payload;
+        if (!p)
+            return null;
+        return {
+            show_id: String(p.showId), episode_id: String(p.episodeId),
+            title: String(p.title ?? ""), poster: String(p.poster ?? ""),
+            episode_number: root.episodeCode(p.episodeId),
+            episode_title: "", episodes: []
+        };
+    }
+    readonly property var displayState: root._failedState
+        ?? root._localState ?? (root._showLastLocal ? root.lastLocal : root.nativeState)
+    readonly property bool displayHasState: root._failedState !== null
+        || root.localPlaying || root._showLastLocal || root.nativeHasState
     readonly property bool nativeBuffering: root.nativeSession?.buffering === true
     /// mpv has the stream open but nothing to show yet (a torrent still finding peers): its
     /// player reports "playing" and a clock that keeps running, so go by the missing length
@@ -466,6 +486,7 @@ Singleton {
             root.streamError = "";
             root.loadNativeState();
             root.loadStreamHistory();
+            root._announceStarted();
             root.providerStreamStarted();
         }
         // Not inline: it rewrites nativeMatchedMprisBusName, which this very property depends on
@@ -911,6 +932,56 @@ Singleton {
         };
     }
 
+    /// "tt0903747:1:2" -> "S01E02"; movies and anime ids carry no code
+    function episodeCode(episodeId): string {
+        const m = String(episodeId ?? "").match(/^tt\d+:(\d+):(\d+)$/);
+        return m ? "S" + m[1].padStart(2, "0") + "E" + m[2].padStart(2, "0") : "";
+    }
+
+    // ── Telling the user how a start went ───────────────────────────────────
+    // The browser steps aside as soon as a stream is accepted, so the outcome is announced here.
+    property int streamNoticeId: 0
+
+    function _dropStreamNotice(): void {
+        if (root.streamNoticeId !== 0)
+            Notifications.discardNotification(root.streamNoticeId);
+        root.streamNoticeId = 0;
+    }
+
+    function _launchName(): string {
+        const code = root.episodeCode(root._lastLaunch?.episodeId);
+        return String(root._lastLaunch?.title ?? "") + (code !== "" ? " " + code : "");
+    }
+
+    function _announceStarted(): void {
+        GlobalStates.osdPillRequested("play_circle", Translation.tr("Playing %1").arg(root._launchName()), "");
+    }
+
+    function _announceFailed(problem: string): void {
+        root._dropStreamNotice();
+        const torrent = root.directFailed !== null;
+        root.streamNoticeId = Notifications.publishInternalNotification({
+            appName: "Mediator",
+            appIcon: "movie",
+            summary: Translation.tr("Couldn't play %1").arg(root._launchName()),
+            body: torrent ? Translation.tr("The direct stream isn't working. A torrent starts slower but usually works.") : problem,
+            actions: torrent ? [{ identifier: "__qs_mediator_torrent", text: Translation.tr("Play torrent") }] : [],
+            actionPayload: { episodeId: String(root._lastLaunch?.episodeId ?? "") }
+        }) ?? 0;
+    }
+
+    // Answered from the card or dismissed: the notification has nothing left to offer
+    onDirectFailedChanged: if (root.directFailed === null) root._dropStreamNotice()
+
+    Connections {
+        target: Notifications
+        function onInternalActionInvoked(identifier, notificationId, payload) {
+            if (identifier === "__qs_mediator_torrent"
+                    && String(root.directFailed?.payload?.episodeId ?? "") === String(payload?.episodeId ?? ""))
+                root.useTorrentInstead();
+        }
+    }
+
     function _launchProviderEpisode(payload: var): void {
         if (!payload || String(payload.showId ?? "").trim() === ""
                 || String(payload.episodeId ?? "").trim() === "") {
@@ -920,6 +991,7 @@ Singleton {
             return;
         }
         root.directFailed = null;
+        root._dropStreamNotice();
         root._lastLaunch = payload;
         root.streamBusy = true;
         root.streamResolving = true;
@@ -929,7 +1001,7 @@ Singleton {
         root.nativeState = ({
             "show_id": String(payload.showId), "episode_id": String(payload.episodeId),
             "title": String(payload.title ?? ""), "poster": String(payload.poster ?? ""),
-            "episode_number": "", "episode_title": "", "episodes": [],
+            "episode_number": root.episodeCode(payload.episodeId), "episode_title": "", "episodes": [],
             "position": 0, "duration": 0, "watched": false, "dub": Boolean(payload.dub),
             "quality": String(payload.quality ?? "best")
         });
@@ -977,6 +1049,8 @@ Singleton {
             root.retain();
         }
         providerPlayProc.running = true;
+        // Deferred: the caller is often a button in the window this closes
+        Qt.callLater(() => root.providerStreamRequested());
     }
 
     function useTorrentInstead(): void {
@@ -1086,6 +1160,7 @@ Singleton {
                 nativeStopProc.running = true;
             }
             nativeStopWatchdog.restart();
+            Qt.callLater(() => root.providerStreamRequested());
             return;
         }
         root.nativePendingLaunch = null;
@@ -2056,6 +2131,7 @@ Singleton {
                     root.streamError = "";
                     root.loadNativeState();
                     root.loadStreamHistory();
+                    root._announceStarted();
                     root.providerStreamStarted();
                 }
             }
@@ -2105,9 +2181,12 @@ Singleton {
                 // not an error: the banner asks whether a torrent should play instead
                 root.streamError = "";
                 root.streamMessage = "";
+                root._announceFailed("");
             } else {
                 root.streamMessage = "";
                 root.streamError = detail || `Could not start anime stream (exit ${code}).`;
+                if (!started)
+                    root._announceFailed(root.streamError);
             }
         }
     }
