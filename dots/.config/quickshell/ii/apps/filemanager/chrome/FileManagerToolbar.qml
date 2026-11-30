@@ -264,12 +264,61 @@ Rectangle {
             }
 
             readonly property var allSegs: root.breadcrumbSegments()
-            // A narrow bar keeps the start and the current directory
+            // The path is shortened only when it does not fit: long names are cut first,
+            // then the directories after the start are folded away, nearest the start first
             readonly property bool tight: width < 420
-            readonly property bool hasOverflow: allSegs.length > (tight ? 2 : 4)
-            readonly property var shownSegs: !hasOverflow ? allSegs
-                : [allSegs[0], { overflow: true }].concat(allSegs.slice(tight ? -1 : -2))
-            readonly property var hiddenSegs: hasOverflow ? allSegs.slice(1, tight ? -1 : -2) : []
+            /// What the path may take: beside the empty space and the copy button, with a little
+            /// slack for the estimate below
+            readonly property real room: Math.max(80, width - 80)
+            readonly property real fullNameWidth: 320
+            readonly property real cutNameWidth: tight ? 108 : 136
+            readonly property bool fitsFull: pathWidth(allSegs, 0, fullNameWidth) <= room
+            readonly property real nameWidth: fitsFull ? fullNameWidth : cutNameWidth
+            readonly property int hiddenCount: {
+                const count = allSegs.length;
+                if (count < 3 || fitsFull || pathWidth(allSegs, 0, cutNameWidth) <= room)
+                    return 0;
+                let hidden = 1;
+                while (hidden < count - 2 && pathWidth(allSegs, hidden, cutNameWidth) > room)
+                    hidden++;
+                return hidden;
+            }
+            readonly property var shownSegs: hiddenCount === 0 ? allSegs
+                : [allSegs[0], { overflow: true }].concat(allSegs.slice(1 + hiddenCount))
+            readonly property var hiddenSegs: allSegs.slice(1, 1 + hiddenCount)
+            // With nothing left to fold, the current directory's name gives way
+            readonly property real lastNameWidth: Math.max(40, nameWidth - Math.max(0, pathWidth(allSegs, hiddenCount, nameWidth) - room))
+
+            /// The width of the path with `hidden` directories after the start folded into one button
+            function pathWidth(segs: var, hidden: int, nameLimit: real): real {
+                const chevron = 16;
+                let total = hidden > 0 ? chevron + 30 : 0;
+                for (let i = 0; i < segs.length; i++) {
+                    if (i > 0 && i <= hidden)
+                        continue;
+                    const iconOnly = tight && i === 0 && segs.length > 1;
+                    const metrics = i === segs.length - 1 ? lastCrumbMetrics : crumbMetrics;
+                    const name = iconOnly ? 0 : Math.min(Math.ceil(metrics.advanceWidth(String(segs[i].name ?? ""))) + 1, nameLimit);
+                    // The start has an icon before its name
+                    total += i === 0 ? 12 + 32 + (name > 0 ? 6 + name : 0) : chevron + 16 + name;
+                }
+                return total;
+            }
+
+            // The two styles the names are drawn in
+            FontMetrics {
+                id: crumbMetrics
+                font.family: FileManagerStyle.fontMain
+                font.pixelSize: 14
+                font.weight: Font.Medium
+            }
+            FontMetrics {
+                id: lastCrumbMetrics
+                font.family: FileManagerStyle.fontMain
+                font.pixelSize: 14
+                font.weight: Font.Bold
+                font.variableAxes: FileManagerStyle.axesRound
+            }
             readonly property var activeRoot: root.matchedRoot()
 
             RowLayout {
@@ -360,7 +409,7 @@ Rectangle {
                     visible: !root.breadcrumbEditing && !root.isVirtual
                     // A nested layout fills by default, which spread the segments across the bar
                     Layout.fillWidth: false
-                    Layout.maximumWidth: Math.max(80, breadcrumbBox.width - 52)
+                    Layout.maximumWidth: breadcrumbBox.room
                     spacing: 0
                     clip: true
 
@@ -412,7 +461,7 @@ Rectangle {
                                 visible: !segDelegate.modelData.overflow
                                 anchors.verticalCenter: parent.verticalCenter
                                 implicitHeight: 36
-                                implicitWidth: Math.min(180, segRow.implicitWidth + (segDelegate.modelData.isRoot ? 12 : 16))
+                                implicitWidth: segRow.implicitWidth + (segDelegate.modelData.isRoot ? 12 : 16)
                                 buttonRadius: 18
                                 padding: 0
                                 colBackground: "transparent"
@@ -468,7 +517,7 @@ Rectangle {
                                         StyledText {
                                             anchors.verticalCenter: parent.verticalCenter
                                             visible: !(breadcrumbBox.tight && segDelegate.modelData.isRoot && !segDelegate.isLast)
-                                            width: Math.min(implicitWidth, breadcrumbBox.tight ? 108 : 136)
+                                            width: Math.min(Math.ceil(implicitWidth), segDelegate.isLast ? breadcrumbBox.lastNameWidth : breadcrumbBox.nameWidth)
                                             text: String(segDelegate.modelData.name ?? "")
                                             elide: Text.ElideRight
                                             font.pixelSize: 14
