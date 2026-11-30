@@ -810,7 +810,7 @@ Singleton {
             return;
         }
         if (String(identifier).startsWith("__qs_calendar_") || String(identifier).startsWith("__qs_reminder_")
-                || String(identifier).startsWith("__qs_health_")) {
+                || String(identifier).startsWith("__qs_health_") || String(identifier).startsWith("__qs_qtrebuild_")) {
             root.internalActionInvoked(identifier, notifObj?.notificationId ?? 0, notifObj?.internalActionPayload ?? ({}));
             return;
         }
