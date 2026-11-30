@@ -405,7 +405,19 @@ Item {
 
             MaterialTextArea {
                 Layout.fillWidth: true
-                placeholderText: Translation.tr("Download folder (empty: ~/Downloads)")
+                placeholderText: Translation.tr("Device name (empty: this computer's name)")
+                text: Config.options.quickShare.deviceName
+                wrapMode: TextEdit.Wrap
+                enabled: Config.options.quickShare.enable
+                onTextChanged: {
+                    if (Config.options.quickShare.deviceName !== text)
+                        Config.options.quickShare.deviceName = text;
+                }
+            }
+
+            MaterialTextArea {
+                Layout.fillWidth: true
+                placeholderText: Translation.tr("Download directory (empty: ~/Downloads)")
                 text: Config.options.quickShare.downloadDir
                 wrapMode: TextEdit.Wrap
                 enabled: Config.options.quickShare.enable

@@ -35,4 +35,6 @@ pub struct ChannelMessage {
     pub rtype: Option<TransferType>,
     pub state: Option<State>,
     pub meta: Option<TransferMetadata>,
+    /// Why a transfer ended badly: a short code the front end turns into words.
+    pub error: Option<String>,
 }

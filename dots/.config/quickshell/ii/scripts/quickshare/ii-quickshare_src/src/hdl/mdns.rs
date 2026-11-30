@@ -1,14 +1,14 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use mdns_sd::{AddrType, ServiceDaemon, ServiceInfo};
+use mdns_sd::{IfKind, ServiceDaemon, ServiceInfo};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::utils::{gen_mdns_endpoint_info, gen_mdns_name, DeviceType};
+use crate::utils::{gen_mdns_endpoint_info, gen_mdns_name, truncate_utf8, DeviceType};
 
 const INNER_NAME: &str = "MDnsServer";
 /// How long "temporarily" stays visible; the shell's tile says ten minutes.
@@ -147,9 +147,8 @@ impl MDnsServer {
                     }
                     // Android can miss an mDNS service that was running BEFORE its
                     // Discovery phase began, so announce again.
-                    if let Err(e) = self.daemon.register_resend(self.service_info.get_fullname()) {
-                        warn!("{INNER_NAME}: re-announce failed: {e}");
-                    }
+                    // Registering again sends the announcement again.
+                    self.register();
                 },
                 _ = temp_sleep => {
                     temp_deadline = None;
@@ -166,6 +165,9 @@ impl MDnsServer {
         if registered {
             self.unregister();
         }
+        if let Ok(done) = self.daemon.shutdown() {
+            let _ = done.recv_async().await;
+        }
 
         Ok(())
     }
@@ -176,20 +178,26 @@ impl MDnsServer {
         device_type: DeviceType,
     ) -> Result<ServiceInfo, anyhow::Error> {
         let name = gen_mdns_name(endpoint_id);
+        // A host record of our own: publishing the machine's own name here would
+        // compete with the system's mDNS service for it.
         let hostname = crate::utils::hostname()?;
-        info!("Broadcasting with: {hostname}");
-        let endpoint_info = gen_mdns_endpoint_info(device_type as u8, &hostname);
+        let label = hostname.split('.').next().unwrap_or("linux");
+        let host_record = format!("{}-quickshare.local.", truncate_utf8(label, 50));
+        let display_name = crate::utils::device_name()?;
+        info!("Broadcasting with: {display_name}");
+        let endpoint_info = gen_mdns_endpoint_info(device_type as u8, &display_name);
 
         let properties = [("n", endpoint_info)];
-        let si = ServiceInfo::new(
+        let mut si = ServiceInfo::new(
             "_FC9F5ED42C8A._tcp.local.",
             &name,
-            &hostname,
+            &host_record,
             "",
             service_port,
             &properties[..],
         )?
-        .enable_addr_auto(AddrType::V4);
+        .enable_addr_auto();
+        si.set_interfaces(vec![IfKind::IPv4]);
 
         Ok(si)
     }

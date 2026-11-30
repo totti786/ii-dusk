@@ -121,7 +121,8 @@ Singleton {
     function reject(id: string): void { root.send({ cmd: "reject", id: id }); }
     function cancel(id: string): void { root.send({ cmd: "cancel", id: id }); }
     function sendFiles(endpoint: var, files: var): void {
-        root.send({ cmd: "send", name: endpoint.name ?? "", addr: endpoint.id, files: files });
+        root.send({ cmd: "send", name: endpoint.name ?? "", addr: endpoint.id, files: files,
+            asText: root.isClipboardText(files) });
         root.remember(endpoint.name ?? "");
         root.wantName = "";
         wantTimer.stop();
@@ -206,12 +207,21 @@ Singleton {
     // The clipboard (an image, or text as a .txt) and the newest screenshot become files in a
     // private cache folder, then wait for a device like any other.
     readonly property string stash: `${Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")}/quickshare-out`
+    // Text from the clipboard reaches the other device as text or a link, not as a .txt file.
+    function isClipboardText(files: var): bool {
+        if (files.length !== 1)
+            return false;
+        const f = String(files[0]);
+        return f.startsWith(`${root.stash}/clipboard-`) && f.endsWith(".txt");
+    }
     function shareClipboard(): void { clipProc.running = true; }
     function shareLastScreenshot(): void { shotProc.running = true; }
 
     Process {
         id: clipProc
-        command: ["sh", "-c", `d='${root.stash}'; mkdir -p "$d"; t=$(wl-paste --list-types 2>/dev/null); ` +
+        // Private, and copies older than a day are cleared away.
+        command: ["sh", "-c", `umask 077; d='${root.stash}'; mkdir -p "$d"; chmod 700 "$d"; ` +
+            `find "$d" -maxdepth 1 -type f -name 'clipboard-*' -mmin +1440 -delete; t=$(wl-paste --list-types 2>/dev/null); ` +
             `if printf '%s' "$t" | grep -q '^image/png'; then f="$d/clipboard-$(date +%H%M%S).png"; wl-paste --type image/png > "$f"; ` +
             `elif [ -n "$t" ]; then f="$d/clipboard-$(date +%H%M%S).txt"; wl-paste --no-newline > "$f"; fi; [ -s "$f" ] && printf '%s' "$f"`]
         stdout: StdioCollector { id: clipOut }
@@ -233,20 +243,42 @@ Singleton {
     }
 
     // ── State ────────────────────────────────────────────────────────────────
-    function applyTransfer(ev: var): void {
+    // Names come from other devices and end up in labels that would read markup.
+    function label(s: var): string {
+        return String(s ?? "").replace(/</g, "\u2039").replace(/>/g, "\u203a").replace(/[\r\n]+/g, " ");
+    }
+    function cleanTransfer(t: var): var {
+        const m = t.meta;
+        if (m?.source)
+            m.source.name = root.label(m.source.name);
+        if (m?.text_description) {
+            if (m.text_type === "Wifi")
+                m.ssid = m.text_description;
+            m.text_description = root.label(m.text_description);
+        }
+        return t;
+    }
+    function cleanEndpoint(e: var): var {
+        if (e.name)
+            e.name = root.label(e.name);
+        return e;
+    }
+    function applyTransfer(raw: var): void {
+        const ev = root.cleanTransfer(raw);
+        const before = root.transfers.find(t => t.id === ev.id)?.state ?? "";
         const rest = root.transfers.filter(t => t.id !== ev.id);
         if (ev.done && !(ev.id in root.seen))
-            root.finished(ev);
+            root.finished(ev, before);
         root.transfers = [ev].concat(rest).sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0));
     }
     property var seen: ({})
-    signal finished(var ev)
+    signal finished(var ev, string before)
 
     function applySnapshot(s: var): void {
         root.visibility = s.visibility ?? "invisible";
         root.discovering = s.discovering === true;
-        root.transfers = s.transfers ?? [];
-        root.endpoints = s.endpoints ?? [];
+        root.transfers = (s.transfers ?? []).map(t => root.cleanTransfer(t));
+        root.endpoints = (s.endpoints ?? []).map(e => root.cleanEndpoint(e));
         root.port = s.port ?? 0;
         root.checkWanted();
         for (const t of root.transfers)
@@ -260,7 +292,7 @@ Singleton {
 
     function applyEndpoint(ev: var): void {
         const rest = root.endpoints.filter(e => e.id !== ev.id);
-        root.endpoints = ev.present ? rest.concat([ev]) : rest;
+        root.endpoints = ev.present ? rest.concat([root.cleanEndpoint(ev)]) : rest;
         root.checkWanted();
     }
 
@@ -320,7 +352,9 @@ Singleton {
         }
         const dir = root.downloadDir;
         const port = Number(Config.options?.quickShare?.port ?? 0);
+        const name = root.deviceName;
         const args = (dir !== "" ? ` --download-dir '${dir.replace(/'/g, "'\\''")}'` : "")
+            + (name !== "" ? ` --name '${name.replace(/'/g, "'\\''")}'` : "")
             + (port > 0 ? ` --port ${port}` : "");
         startProc.command = ["sh", "-c",
             `pgrep -x ii-quickshare >/dev/null && exit 0; rm -f "$XDG_RUNTIME_DIR/ii-quickshare.sock"; ` +
@@ -346,17 +380,26 @@ Singleton {
 
     // Disabled means gone: ask it to quit, and end any that is still there (one left from before
     // a shell restart, or one the shell was not attached to).
+    // It waits for the daemon to be gone: starting the next one sooner would find the old one
+    // still shutting down and start nothing.
     Process {
         id: killProc
-        command: ["pkill", "-x", "ii-quickshare"]
+        command: ["sh", "-c", "pkill -x ii-quickshare; " +
+            "for i in $(seq 40); do pgrep -x ii-quickshare >/dev/null || exit 0; sleep 0.1; done; " +
+            "pkill -KILL -x ii-quickshare; exit 0"]
         // Also the "restart" half of a changed option: once it is gone, bring it back.
         onExited: if (root.enabled) root.ensureRunning()
     }
 
-    // The daemon reads the download folder once at startup, so a change restarts it, but never
-    // under a transfer in flight; that waits until it is idle.
+    // The daemon reads the download directory and the device name once at startup, so a change
+    // restarts it, but never under a transfer in flight; that waits until it is idle.
+    // The values the service starts with, and those arriving as the config first loads, are not
+    // changes: a daemon left running across a shell restart is kept.
+    property bool settled: false
     readonly property string downloadDir: String(Config.options?.quickShare?.downloadDir ?? "").trim()
-    onDownloadDirChanged: restartDebounce.restart()
+    onDownloadDirChanged: if (root.settled && Config.ready) restartDebounce.restart()
+    readonly property string deviceName: String(Config.options?.quickShare?.deviceName ?? "").trim()
+    onDeviceNameChanged: if (root.settled && Config.ready) restartDebounce.restart()
     Timer {
         id: restartDebounce
         interval: 1500
@@ -378,6 +421,7 @@ Singleton {
         killProc.running = true;
     }
     Component.onCompleted: {
+        root.settled = true;
         if (root.enabled)
             root.checkBinary(false);
         else
@@ -456,20 +500,67 @@ Singleton {
         }
     }
 
+    // What a transfer is about, in a few words.
     function describe(t: var): string {
         const m = t.meta ?? {};
+        if (m.text_type === "Wifi")
+            return Translation.tr("Wi-Fi network %1").arg(m.text_description ?? "");
+        if (m.text_type === "Url")
+            return m.text_description || Translation.tr("A link");
+        if (m.text_type === "Text")
+            return m.text_description || Translation.tr("Text");
         if (m.files && m.files.length > 0)
-            return m.files.length === 1 ? m.files[0] : `${m.files.length} files`;
+            return m.files.length === 1 ? root.label(String(m.files[0]).split("/").pop()) : Translation.tr("%1 files").arg(m.files.length);
         return m.text_description ?? "";
     }
 
+    // The same for a notification, which stays in the history: text and links are not quoted.
+    function headline(t: var): string {
+        const type = t.meta?.text_type;
+        if (type === "Url")
+            return Translation.tr("A link");
+        if (type === "Text")
+            return Translation.tr("Text");
+        return root.describe(t);
+    }
+
+    // The daemon says why with a short code.
+    function reason(code: var): string {
+        switch (code) {
+        case "unreachable": return Translation.tr("Couldn't reach it. Check that it's still receiving and on the same network.");
+        case "timeout": return Translation.tr("It stopped responding.");
+        case "stalled": return Translation.tr("It stopped receiving.");
+        case "no_space": return Translation.tr("It doesn't have enough free space.");
+        case "unsupported": return Translation.tr("It can't receive this.");
+        case "refused": return Translation.tr("It didn't accept the transfer.");
+        case "missing": return Translation.tr("A file no longer exists.");
+        case "directory": return Translation.tr("Directories can't be sent.");
+        case "unreadable": return Translation.tr("A file couldn't be read.");
+        case "file_changed": return Translation.tr("A file changed while it was being sent.");
+        case "no_files": return Translation.tr("There was nothing to send.");
+        case "save_failed": return Translation.tr("Couldn't save here. Check the download directory.");
+        case "incomplete": return Translation.tr("A file arrived incomplete.");
+        case "peer_cancelled": return Translation.tr("The other device cancelled.");
+        default: return Translation.tr("The connection was lost.");
+        }
+    }
+
+    // Notification bodies are read as markup, and names come from other devices.
+    function plain(s: string): string {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function notify(icon: string, summary: string, body: string): void {
+        Quickshell.execDetached(["notify-send", "-a", "Quick Share", "-i", icon, "--", summary, root.plain(body)]);
+    }
+
     function prompt(t: var): void {
-        const who = t.meta?.source?.name ?? "A nearby device";
+        const who = t.meta?.source?.name || Translation.tr("A nearby device");
         const pin = t.meta?.pin_code ? ` · PIN ${t.meta.pin_code}` : "";
         const p = promptComponent.createObject(root, {
             transferId: t.id,
-            summary: `${who} wants to share${pin}`,
-            body: root.describe(t),
+            summary: `${Translation.tr("%1 wants to share").arg(who)}${pin}`,
+            body: root.plain(root.headline(t)),
         });
         p.running = true;
     }
@@ -482,7 +573,7 @@ Singleton {
             property string summary: ""
             property string body: ""
             command: ["notify-send", "-a", "Quick Share", "-i", "send_to_mobile", "-u", "critical",
-                "-A", "accept=Accept", "-A", "reject=Decline", "-t", "60000", p.summary, p.body]
+                "-A", `accept=${Translation.tr("Accept")}`, "-A", `reject=${Translation.tr("Decline")}`, "-t", "60000", "--", p.summary, p.body]
             stdout: StdioCollector { id: out }
             onExited: {
                 const key = out.text.trim();
@@ -495,19 +586,133 @@ Singleton {
         }
     }
 
-    // Finished transfers get a quiet notification.
-    onFinished: ev => {
+    // ── How a transfer ended ─────────────────────────────────────────────────
+    // Reasons after which the same files are worth offering again.
+    readonly property var retryable: ["unreachable", "timeout", "lost", "stalled", "refused", "no_space"]
+
+    onFinished: (ev, before) => {
         root.seen[ev.id] = true;
-        if (ev.state !== "Finished")
-            return;
         const m = ev.meta ?? {};
-        const what = root.describe(ev);
-        const text = ev.rtype === "inbound"
-            ? (m.destination ? `Saved to ${m.destination}` : what)
-            : `Sent ${what}`;
-        doneNotify.command = ["notify-send", "-a", "Quick Share", "-i", "check_circle",
-            ev.rtype === "inbound" ? `Received ${what}` : "Sent", text];
-        doneNotify.running = true;
+        const inbound = ev.rtype === "inbound";
+        const who = m.source?.name || Translation.tr("A nearby device");
+        const what = root.headline(ev);
+
+        if (ev.state === "Finished") {
+            if (inbound && m.text_type)
+                root.offerText(ev);
+            else if (inbound)
+                root.notify("check_circle", Translation.tr("Received %1").arg(what),
+                    m.destination ? Translation.tr("Saved to %1").arg(m.destination) : what);
+            else
+                root.notify("check_circle", Translation.tr("Sent"), what);
+            return;
+        }
+        // Your own cancel or decline needs no telling.
+        if (ev.state === "Rejected") {
+            if (!inbound)
+                root.notify("block", Translation.tr("%1 declined").arg(who), what);
+            return;
+        }
+        if (ev.state === "Cancelled") {
+            if (ev.error === "peer_cancelled")
+                root.notify("cancel", Translation.tr("%1 cancelled").arg(who), what);
+            return;
+        }
+        if (inbound) {
+            // A request that vanished before it was accepted is not news.
+            if (before === "ReceivingFiles")
+                root.notify("error", Translation.tr("Couldn't receive from %1").arg(who), root.reason(ev.error));
+            return;
+        }
+        root.notify("error", Translation.tr("Couldn't send to %1").arg(who), root.reason(ev.error));
+        // Keep the files ready for another try, unless something else is waiting already.
+        if (root.retryable.includes(ev.error) && root.pending.length === 0 && (m.files?.length ?? 0) > 0)
+            root.pending = m.files;
     }
-    Process { id: doneNotify }
+
+    // ── Received text, links and Wi-Fi details ───────────────────────────────
+    // The content stays out of the notification (and its history); the buttons act on it.
+    function offerText(ev: var): void {
+        const m = ev.meta ?? {};
+        const who = m.source?.name || Translation.tr("A nearby device");
+        const text = String(m.text_payload ?? "");
+        const wifi = m.text_type === "Wifi";
+        // Only a bare web address is ever opened.
+        const link = m.text_type === "Url" && /^https?:\/\/\S+$/i.test(text.trim()) ? text.trim() : "";
+        const actions = [];
+        if (link !== "")
+            actions.push(`open=${Translation.tr("Open")}`);
+        if (text !== "")
+            actions.push(`copy=${wifi ? Translation.tr("Copy password") : Translation.tr("Copy")}`);
+        // Not offered for a network already saved: connecting would replace its password.
+        const ssid = m.ssid ?? m.text_description ?? "";
+        if (wifi && m.wifi_security === "wpa" && text !== "" && NetworkState.wifiInterface !== ""
+                && Network.savedProfileFor(ssid) === "")
+            actions.push(`join=${Translation.tr("Join")}`);
+
+        const summary = wifi ? Translation.tr("%1 shared a Wi-Fi network").arg(who)
+            : link !== "" ? Translation.tr("%1 sent a link").arg(who) : Translation.tr("%1 sent text").arg(who);
+        // For a link, where it leads; never the whole of it.
+        const body = wifi ? (m.text_description ?? "") : link !== "" ? link.split("/")[2] : "";
+        const p = textComponent.createObject(root, {
+            actions: actions, summary: summary, body: root.plain(body), content: text,
+            link: link, ssid: ssid, hidden: m.wifi_hidden === true, secret: wifi,
+        });
+        p.running = true;
+    }
+
+    Component {
+        id: textComponent
+        Process {
+            id: offer
+            property var actions: []
+            property string summary: ""
+            property string body: ""
+            property string content: ""
+            property string link: ""
+            property string ssid: ""
+            property bool hidden: false
+            property bool secret: false
+            // No timeout of its own: the popup shows, then it stays in the history with its
+            // buttons until dealt with.
+            command: ["notify-send", "-a", "Quick Share", "-i", "content_paste"]
+                .concat(...offer.actions.map(a => ["-A", a]), ["--", offer.summary, offer.body])
+            stdout: StdioCollector { id: chosen }
+            onExited: {
+                const key = chosen.text.trim();
+                if (key === "open" && offer.link !== "") {
+                    Quickshell.execDetached(["xdg-open", offer.link]);
+                } else if (key === "copy") {
+                    root.copy(offer.content, offer.secret);
+                } else if (key === "join") {
+                    Network.connectWithPassword(offer.ssid, offer.content, "", offer.hidden);
+                }
+                offer.destroy();
+            }
+        }
+    }
+
+    // Through standard input, so the content never shows in a process list. A password is
+    // marked sensitive, which clipboard history tools can honour.
+    function copy(text: string, secret: bool): void {
+        const p = copyComponent.createObject(root, {
+            content: text,
+            command: secret ? ["wl-copy", "--sensitive"] : ["wl-copy"],
+        });
+        p.running = true;
+    }
+
+    Component {
+        id: copyComponent
+        Process {
+            id: copier
+            property string content: ""
+            stdinEnabled: true
+            onStarted: {
+                copier.write(copier.content);
+                copier.stdinEnabled = false;
+            }
+            onExited: copier.destroy()
+        }
+    }
 }

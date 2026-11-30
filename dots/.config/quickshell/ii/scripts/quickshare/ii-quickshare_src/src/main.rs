@@ -3,7 +3,7 @@
 //! JSON lines over $XDG_RUNTIME_DIR/ii-quickshare.sock.
 //!   client -> daemon: {"cmd":"snapshot"} | {"cmd":"visibility","value":"visible|invisible|temporarily"}
 //!     | {"cmd":"accept|reject|cancel","id":..} | {"cmd":"discover","on":bool}
-//!     | {"cmd":"send","id":..,"name":..,"addr":"ip:port","files":[..]}
+//!     | {"cmd":"send","name":..,"addr":"ip:port","files":[..],"asText":bool}
 //!   daemon -> client: {"ev":"snapshot",..} | {"ev":"transfer",..} | {"ev":"endpoint",..} | {"ev":"visibility",..}
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -28,6 +28,7 @@ struct Shared {
     rqs: Mutex<RQS>,
     send_tx: mpsc::Sender<SendInfo>,
     out: broadcast::Sender<Value>,
+    commands: broadcast::Sender<ChannelMessage>,
     transfers: Mutex<HashMap<String, Value>>,
     endpoints: Mutex<HashMap<String, Value>>,
     visibility: Mutex<Visibility>,
@@ -98,6 +99,7 @@ async fn pump_transfers(sh: Arc<Shared>, mut rx: broadcast::Receiver<ChannelMess
             "state": format!("{:?}", state),
             "done": terminal(&state),
             "meta": meta,
+            "error": m.error,
         });
         if terminal(&state) {
             // Keep it briefly so a late client still sees the outcome, then drop.
@@ -147,16 +149,12 @@ async fn pump_endpoints(sh: Arc<Shared>, mut rx: broadcast::Receiver<EndpointInf
 async fn handle_cmd(sh: &Arc<Shared>, v: &Value) -> Option<Value> {
     let id = v["id"].as_str().unwrap_or("").to_string();
     let act = |a: ChannelAction| {
-        let rqs = sh.clone();
-        let id = id.clone();
-        async move {
-            let _ = rqs.rqs.lock().await.message_sender.send(ChannelMessage {
-                id,
-                direction: ChannelDirection::FrontToLib,
-                action: Some(a),
-                ..Default::default()
-            });
-        }
+        let _ = sh.commands.send(ChannelMessage {
+            id: id.clone(),
+            direction: ChannelDirection::FrontToLib,
+            action: Some(a),
+            ..Default::default()
+        });
     };
     match v["cmd"].as_str()? {
         "snapshot" => return Some(sh.snapshot().await),
@@ -174,9 +172,9 @@ async fn handle_cmd(sh: &Arc<Shared>, v: &Value) -> Option<Value> {
             // Leave through the normal path so the mDNS record is withdrawn.
             sh.quit.notify_one();
         }
-        "accept" => act(ChannelAction::AcceptTransfer).await,
-        "reject" => act(ChannelAction::RejectTransfer).await,
-        "cancel" => act(ChannelAction::CancelTransfer).await,
+        "accept" => act(ChannelAction::AcceptTransfer),
+        "reject" => act(ChannelAction::RejectTransfer),
+        "cancel" => act(ChannelAction::CancelTransfer),
         "discover" => {
             let on = v["on"].as_bool().unwrap_or(true);
             let mut cur = sh.discovering.lock().await;
@@ -202,17 +200,38 @@ async fn handle_cmd(sh: &Arc<Shared>, v: &Value) -> Option<Value> {
             if files.is_empty() {
                 return Some(json!({"ev":"error","error":"no files"}));
             }
+            // "asText": send what one text file says (the clipboard), not the file.
+            let text = match (v["asText"].as_bool(), files.as_slice()) {
+                (Some(true), [file]) => read_text(file).map(|text| OutboundPayload::Text {
+                    text,
+                    file: Some(file.clone()),
+                }),
+                _ => None,
+            };
             let si = SendInfo {
-                id: v["addr"].as_str()?.to_string(),
+                id: format!("out-{:016x}", rand::random::<u64>()),
                 name: v["name"].as_str().unwrap_or("").to_string(),
                 addr: v["addr"].as_str()?.to_string(),
-                ob: OutboundPayload::Files(files),
+                ob: text.unwrap_or(OutboundPayload::Files(files)),
             };
             let _ = sh.send_tx.send(si).await;
         }
         _ => return Some(json!({"ev":"error","error":"unknown cmd"})),
     }
     None
+}
+
+/// Longest text sent as a message; anything longer goes as a file.
+const MAX_TEXT: u64 = 256 * 1024;
+
+/// What a file says, if it is short, plain text.
+fn read_text(path: &str) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_TEXT {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(text).filter(|t| !t.is_empty() && !t.contains('\0'))
 }
 
 async fn client(sh: Arc<Shared>, s: UnixStream) {
@@ -260,13 +279,15 @@ async fn main() -> Result<(), anyhow::Error> {
 
     let mut download: Option<PathBuf> = None;
     let mut port: Option<u32> = None;
+    let mut name: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--download-dir" => download = args.next().map(PathBuf::from),
             "--port" => port = args.next().and_then(|p| p.parse().ok()),
+            "--name" => name = args.next(),
             "--help" | "-h" => {
-                println!("ii-quickshare [--download-dir DIR] [--port N]\nQuick Share daemon; JSON lines on $XDG_RUNTIME_DIR/ii-quickshare.sock");
+                println!("ii-quickshare [--download-dir DIR] [--port N] [--name NAME]\nQuick Share daemon; JSON lines on $XDG_RUNTIME_DIR/ii-quickshare.sock");
                 return Ok(());
             }
             other => {
@@ -284,16 +305,19 @@ async fn main() -> Result<(), anyhow::Error> {
     }
 
     let mut rqs = RQS::new(Visibility::Invisible, port, download);
+    rqs.set_device_name(name);
     let message_rx = rqs.message_sender.subscribe();
     let (send_tx, _ble) = rqs.run().await?;
     let bound_port = rqs.bound_port();
     let (ep_tx, ep_rx) = broadcast::channel(32);
     let (out, _) = broadcast::channel(256);
+    let commands = rqs.command_sender.clone();
 
     let sh = Arc::new(Shared {
         rqs: Mutex::new(rqs),
         send_tx,
         out,
+        commands,
         transfers: Mutex::new(HashMap::new()),
         endpoints: Mutex::new(HashMap::new()),
         visibility: Mutex::new(Visibility::Invisible),

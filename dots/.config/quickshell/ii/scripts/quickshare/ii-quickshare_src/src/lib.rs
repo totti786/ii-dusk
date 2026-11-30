@@ -26,7 +26,7 @@ mod hdl;
 mod manager;
 mod utils;
 
-pub use hdl::{EndpointInfo, OutboundPayload, State, Visibility};
+pub use hdl::{EndpointInfo, OutboundPayload, State, TextPayloadType, Visibility};
 pub use manager::SendInfo;
 pub use utils::DeviceType;
 
@@ -47,6 +47,8 @@ pub mod location_nearby_connections {
 }
 
 static CUSTOM_DOWNLOAD: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
+/// The device name the user chose; `None` means the host name.
+static CUSTOM_DEVICE_NAME: Lazy<RwLock<Option<String>>> = Lazy::new(|| RwLock::new(None));
 
 #[derive(Debug)]
 pub struct RQS {
@@ -66,7 +68,11 @@ pub struct RQS {
     port_number: Option<u32>,
     bound_port: u16,
 
+    /// Transfer updates, library to front end.
     pub message_sender: broadcast::Sender<ChannelMessage>,
+    /// Accept, reject and cancel, front end to library. Kept apart from the updates so a
+    /// burst of progress can never push a cancel out of the queue.
+    pub command_sender: broadcast::Sender<ChannelMessage>,
 }
 
 impl Default for RQS {
@@ -84,7 +90,8 @@ impl RQS {
         let mut guard = CUSTOM_DOWNLOAD.write().unwrap();
         *guard = download_path;
 
-        let (message_sender, _) = broadcast::channel(50);
+        let (message_sender, _) = broadcast::channel(512);
+        let (command_sender, _) = broadcast::channel(64);
         let (ble_sender, _) = broadcast::channel(5);
 
         // Define default visibility as per the args inside the new()
@@ -101,6 +108,7 @@ impl RQS {
             port_number,
             bound_port: 0,
             message_sender,
+            command_sender,
         }
     }
 
@@ -140,6 +148,7 @@ impl RQS {
             endpoint_id[..4].try_into()?,
             tcp_listener,
             self.message_sender.clone(),
+            self.command_sender.clone(),
             send_channel.1,
             self.visibility_receiver.clone(),
         )?;
@@ -205,7 +214,11 @@ impl RQS {
             let ctk_blea = ctk.clone();
             tracker.spawn(async move {
                 let blea = match BleAdvertiser::new().await {
-                    Ok(b) => b,
+                    Ok(Some(b)) => b,
+                    Ok(None) => {
+                        info!("Bluetooth is off, not advertising");
+                        return;
+                    }
                     Err(e) => {
                         error!("Couldn't init BleAdvertiser: {}", e);
                         return;
@@ -257,6 +270,13 @@ impl RQS {
 
         self.ctoken = None;
         self.tracker = None;
+    }
+
+    /// The name shown to other devices. Set it before `run`; blank means the host name.
+    pub fn set_device_name(&self, name: Option<String>) {
+        if let Ok(mut guard) = CUSTOM_DEVICE_NAME.write() {
+            *guard = name;
+        }
     }
 
     // Setting None here will resume the default settings

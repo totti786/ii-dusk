@@ -11,6 +11,8 @@ use crate::utils::RemoteDeviceInfo;
 mod blea;
 #[cfg(all(feature = "ble", target_os = "linux"))]
 pub use blea::*;
+pub(crate) mod frame_reader;
+pub(crate) mod link;
 mod inbound;
 pub use inbound::*;
 pub(crate) mod info;
@@ -77,6 +79,44 @@ pub struct InnerState {
     // pub text_is_url: bool,
     // pub wifi_ssid: Option<String>,
     pub payload_buffers: HashMap<i64, Vec<u8>>,
+
+    /// Files in the order they were offered.
+    pub file_order: Vec<i64>,
+    /// Why the transfer ended badly, if it did.
+    pub error: Option<&'static str>,
+    /// Both sides have switched to the encrypted channel and may send sharing frames.
+    pub secured: bool,
+    pub last_progress: Option<std::time::Instant>,
+}
+
+impl State {
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            State::Finished | State::Rejected | State::Cancelled | State::Disconnected
+        )
+    }
+}
+
+/// Progress is reported at most this often, apart from the last byte.
+const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
+
+impl InnerState {
+    /// Whether it is worth telling the front end how far the transfer has come.
+    pub fn progress_due(&mut self) -> bool {
+        let done = self
+            .transfer_metadata
+            .as_ref()
+            .is_some_and(|m| m.ack_bytes >= m.total_bytes);
+        let due = done
+            || self
+                .last_progress
+                .is_none_or(|t| t.elapsed() >= PROGRESS_INTERVAL);
+        if due {
+            self.last_progress = Some(std::time::Instant::now());
+        }
+        due
+    }
 }
 
 #[derive(Debug, Clone)]

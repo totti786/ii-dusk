@@ -4,13 +4,14 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::broadcast::Sender;
+use tokio::sync::broadcast::{self, Sender};
 use tokio::sync::mpsc::Receiver;
 use tokio::sync::{watch, Semaphore};
 use tokio_util::sync::CancellationToken;
 
-use crate::channel::{ChannelDirection, ChannelMessage};
+use crate::channel::{ChannelDirection, ChannelMessage, TransferType};
 use crate::errors::AppError;
+use crate::hdl::info::TransferMetadata;
 use crate::hdl::{InboundRequest, OutboundPayload, OutboundRequest, State, Visibility};
 use crate::utils::RemoteDeviceInfo;
 
@@ -18,8 +19,6 @@ const INNER_NAME: &str = "TcpServer";
 
 /// Inbound connections served at once; the rest are dropped at accept.
 const MAX_INBOUND: usize = 16;
-/// A peer that connects and never starts the handshake is cut after this long.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Quick Share is a LAN protocol: refuse peers that are not on a local network.
 fn is_local_peer(ip: IpAddr) -> bool {
@@ -47,6 +46,7 @@ pub struct TcpServer {
     endpoint_id: [u8; 4],
     tcp_listener: TcpListener,
     sender: Sender<ChannelMessage>,
+    commands: Sender<ChannelMessage>,
     connect_receiver: Receiver<SendInfo>,
     visibility: watch::Receiver<Visibility>,
     inbound_slots: Arc<Semaphore>,
@@ -57,6 +57,7 @@ impl TcpServer {
         endpoint_id: [u8; 4],
         tcp_listener: TcpListener,
         sender: Sender<ChannelMessage>,
+        commands: Sender<ChannelMessage>,
         connect_receiver: Receiver<SendInfo>,
         visibility: watch::Receiver<Visibility>,
     ) -> Result<Self, anyhow::Error> {
@@ -64,6 +65,7 @@ impl TcpServer {
             endpoint_id,
             tcp_listener,
             sender,
+            commands,
             connect_receiver,
             visibility,
             inbound_slots: Arc::new(Semaphore::new(MAX_INBOUND)),
@@ -83,13 +85,10 @@ impl TcpServer {
                 Some(i) = self.connect_receiver.recv() => {
                     // Each send is its own task: a long transfer must not stop the
                     // listener from accepting, nor the next send from starting.
-                    info!("{INNER_NAME}: connect_receiver: got {:?}", i);
+                    info!("{INNER_NAME}: sending: {}", i.id);
                     let (eid, sender, cctk) = (self.endpoint_id, self.sender.clone(), ctk.clone());
-                    tokio::spawn(async move {
-                        if let Err(e) = Self::connect(eid, sender, cctk, i).await {
-                            error!("{INNER_NAME}: error sending: {}", e);
-                        }
-                    });
+                    let commands = self.commands.subscribe();
+                    tokio::spawn(Self::connect(eid, sender, commands, cctk, i));
                 }
                 r = self.tcp_listener.accept() => {
                     match r {
@@ -107,10 +106,12 @@ impl TcpServer {
                                 warn!("{INNER_NAME}: too many inbound connections, dropped {remote_addr}");
                                 continue;
                             };
+                            debug!("{INNER_NAME}: connection from {remote_addr}");
                             let csender = self.sender.clone();
+                            let commands = self.commands.subscribe();
                             tokio::spawn(async move {
                                 let _permit = permit;
-                                Self::serve_inbound(socket, remote_addr.to_string(), csender).await;
+                                Self::serve_inbound(socket, csender, commands).await;
                             });
                         },
                         Err(err) => {
@@ -133,107 +134,138 @@ impl TcpServer {
         Ok(())
     }
 
-    async fn serve_inbound(socket: TcpStream, remote: String, csender: Sender<ChannelMessage>) {
-        let mut ir = InboundRequest::new(socket, remote.clone(), csender.clone());
+    async fn serve_inbound(
+        socket: TcpStream,
+        csender: Sender<ChannelMessage>,
+        commands: broadcast::Receiver<ChannelMessage>,
+    ) {
+        // A new name for every transfer, so nothing said about an earlier one applies.
+        let id = format!("in-{:016x}", rand::random::<u64>());
+        let mut ir = InboundRequest::new(socket, id.clone(), csender, commands);
 
         loop {
-            let res = if ir.state.state == State::Initial {
-                match tokio::time::timeout(HANDSHAKE_TIMEOUT, ir.handle()).await {
-                    Ok(r) => r,
-                    Err(_) => {
-                        debug!("{INNER_NAME}: {remote} sent nothing for {HANDSHAKE_TIMEOUT:?}, closing");
-                        break;
-                    }
-                }
-            } else {
-                ir.handle().await
-            };
-
-            match res {
-                Ok(_) => {}
-                Err(e) => match e.downcast_ref() {
-                    Some(AppError::NotAnError) => break,
-                    None => {
-                        if ir.state.state == State::Initial {
-                            break;
+            let limit = ir.idle_limit();
+            let failure = match tokio::time::timeout(limit, ir.handle()).await {
+                Ok(Ok(())) => continue,
+                Ok(Err(e)) => match failure_code(&e) {
+                    Some(code) => {
+                        if ir.state.state != State::Initial && !ir.state.state.is_terminal() {
+                            error!("{INNER_NAME}: {id}: {e} ({:?})", ir.state.state);
                         }
-
-                        if ir.state.state != State::Finished {
-                            let _ = csender.send(ChannelMessage {
-                                id: remote.clone(),
-                                direction: ChannelDirection::LibToFront,
-                                state: Some(State::Disconnected),
-                                ..Default::default()
-                            });
-                        }
-                        error!("{INNER_NAME}: error while handling client: {e} ({:?})", ir.state.state);
-                        break;
+                        code
                     }
+                    None => break,
                 },
-            }
+                Err(_) => "timeout",
+            };
+            ir.fail(failure).await;
+            break;
         }
     }
 
     pub async fn connect(
         endpoint_id: [u8; 4],
         sender: Sender<ChannelMessage>,
+        commands: broadcast::Receiver<ChannelMessage>,
         ctk: CancellationToken,
         si: SendInfo,
-    ) -> Result<(), anyhow::Error> {
-        debug!("{INNER_NAME}: Connecting to: {}", si.addr);
-        let socket = tokio::time::timeout(Duration::from_secs(15), TcpStream::connect(si.addr.clone()))
-            .await
-            .map_err(|_| anyhow::anyhow!("connecting to {} timed out", si.addr))??;
+    ) {
+        let remote = RemoteDeviceInfo {
+            device_type: crate::DeviceType::Unknown,
+            name: si.name,
+        };
+        let socket = match si.ob.check() {
+            Err(code) => Err(code),
+            Ok(()) => {
+                match tokio::time::timeout(Duration::from_secs(15), TcpStream::connect(&si.addr))
+                    .await
+                {
+                    Ok(Ok(socket)) => Ok(socket),
+                    Ok(Err(e)) => {
+                        error!("{INNER_NAME}: {}: cannot connect: {e}", si.id);
+                        Err("unreachable")
+                    }
+                    Err(_) => Err("unreachable"),
+                }
+            }
+        };
+        let socket = match socket {
+            Ok(socket) => socket,
+            Err(code) => {
+                // Nothing has started, so say so here.
+                let _ = sender.send(ChannelMessage {
+                    id: si.id.clone(),
+                    direction: ChannelDirection::LibToFront,
+                    rtype: Some(TransferType::Outbound),
+                    state: Some(State::Disconnected),
+                    meta: Some(TransferMetadata {
+                        id: si.id,
+                        source: Some(remote),
+                        files: Some(si.ob.files()),
+                        ..Default::default()
+                    }),
+                    error: Some(code.to_owned()),
+                    ..Default::default()
+                });
+                return;
+            }
+        };
 
         let mut or = OutboundRequest::new(
             endpoint_id,
             socket,
-            si.id,
-            sender.clone(),
+            si.id.clone(),
+            sender,
+            commands,
             si.ob,
-            RemoteDeviceInfo {
-                device_type: crate::DeviceType::Unknown,
-                name: si.name,
-            },
+            remote,
         );
 
-        // Send connection request
-        or.send_connection_request().await?;
-        // Send UKEY init
-        or.send_ukey2_client_init().await?;
+        // Send connection request, then UKEY init
+        let opened = async {
+            or.send_connection_request().await?;
+            or.send_ukey2_client_init().await
+        }
+        .await;
+        if let Err(e) = opened {
+            error!("{INNER_NAME}: {}: {e}", si.id);
+            or.fail("lost").await;
+            return;
+        }
 
         loop {
-            tokio::select! {
+            let limit = or.idle_limit();
+            let step = tokio::select! {
                 _ = ctk.cancelled() => {
                     info!("{INNER_NAME}: tracker cancelled, breaking");
                     break;
                 },
-                r = or.handle() => {
-                    if let Err(e) = r {
-                        match e.downcast_ref() {
-                            Some(AppError::NotAnError) => break,
-                            None => {
-                                if or.state.state == State::Initial {
-                                    break;
-                                }
-
-                                if or.state.state != State::Finished && or.state.state != State::Cancelled {
-                                    let _ = sender.send(ChannelMessage {
-                                        id: si.addr,
-                                        direction: ChannelDirection::LibToFront,
-                                        state: Some(State::Disconnected),
-                                        ..Default::default()
-                                    });
-                                }
-                                error!("{INNER_NAME}: error while handling client: {e} ({:?})", or.state.state);
-                                break;
-                            }
+                step = tokio::time::timeout(limit, or.handle()) => step,
+            };
+            let failure = match step {
+                Ok(Ok(())) => continue,
+                Ok(Err(e)) => match failure_code(&e) {
+                    Some(code) => {
+                        if !or.state.state.is_terminal() {
+                            error!("{INNER_NAME}: {}: {e} ({:?})", si.id, or.state.state);
                         }
+                        code
                     }
-                }
-            }
+                    None => break,
+                },
+                Err(_) => "timeout",
+            };
+            or.fail(failure).await;
+            break;
         }
+    }
+}
 
-        Ok(())
+/// The reason to report for an error, or `None` when the session simply ended.
+fn failure_code(e: &anyhow::Error) -> Option<&'static str> {
+    match e.downcast_ref::<AppError>() {
+        Some(AppError::NotAnError) => None,
+        Some(AppError::Failed(code)) => Some(code),
+        None => Some("lost"),
     }
 }

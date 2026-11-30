@@ -1,11 +1,9 @@
-use std::fs::File;
 use std::os::unix::fs::FileExt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::anyhow;
 use bytes::Bytes;
-use hmac::{Hmac, Mac};
-use libaes::{Cipher, AES_256_KEY_LEN};
 use p256::ecdh::diffie_hellman;
 use p256::elliptic_curve::sec1::{FromEncodedPoint, ToEncodedPoint};
 use p256::{EncodedPoint, PublicKey};
@@ -13,11 +11,16 @@ use prost::Message;
 use rand::Rng;
 use sha2::{Digest, Sha256, Sha512};
 use tokio::io::AsyncWriteExt;
+use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::TcpStream;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::broadcast::{Receiver, Sender};
+use tokio::sync::mpsc;
 
-use super::{InnerState, State};
+use super::frame_reader::{spawn_frame_reader, RawFrame};
+use super::{link, InnerState, State};
 use crate::channel::{ChannelAction, ChannelDirection, ChannelMessage};
+use crate::errors::AppError;
 use crate::hdl::info::{InternalFileInfo, TransferMetadata};
 use crate::hdl::{TextPayloadInfo, TextPayloadType};
 use crate::location_nearby_connections::payload_transfer_frame::{
@@ -26,128 +29,111 @@ use crate::location_nearby_connections::payload_transfer_frame::{
 use crate::location_nearby_connections::{KeepAliveFrame, OfflineFrame, PayloadTransferFrame};
 use crate::securegcm::ukey2_alert::AlertType;
 use crate::securegcm::{
-    ukey2_message, DeviceToDeviceMessage, GcmMetadata, Type, Ukey2Alert, Ukey2ClientFinished,
-    Ukey2ClientInit, Ukey2HandshakeCipher, Ukey2Message, Ukey2ServerInit,
+    ukey2_message, Ukey2Alert, Ukey2ClientFinished, Ukey2ClientInit, Ukey2HandshakeCipher,
+    Ukey2Message, Ukey2ServerInit,
 };
-use crate::securemessage::{
-    EcP256PublicKey, EncScheme, GenericPublicKey, Header, HeaderAndBody, PublicKeyType,
-    SecureMessage, SigScheme,
-};
-use crate::sharing_nearby::{paired_key_result_frame, text_metadata};
+use crate::securemessage::{EcP256PublicKey, GenericPublicKey, PublicKeyType, SecureMessage};
+use crate::sharing_nearby::{paired_key_result_frame, text_metadata, wifi_credentials_metadata};
 use crate::utils::{
-    encode_point, gen_ecdsa_keypair, gen_random, get_download_dir, hkdf_extract_expand,
-    stream_read_exact, to_four_digit_string, DeviceType, RemoteDeviceInfo,
+    create_unique_file, decode_point, encode_point, gen_ecdsa_keypair, gen_random,
+    get_download_dir, hkdf_extract_expand, parse_endpoint_info, to_four_digit_string, PartialFile,
+    RemoteDeviceInfo,
 };
 use crate::{location_nearby_connections, sharing_nearby};
 
-type HmacSha256 = Hmac<Sha256>;
-
-const SANE_FRAME_LENGTH: i32 = 5 * 1024 * 1024;
-const SANITY_DURATION: Duration = Duration::from_micros(10);
+/// A peer that stops reading for this long ends the transfer.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a peer gets to read our goodbye and close.
+const LINGER: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
 pub struct InboundRequest {
-    socket: TcpStream,
+    writer: OwnedWriteHalf,
+    frames: mpsc::Receiver<RawFrame>,
     pub state: InnerState,
     sender: Sender<ChannelMessage>,
-    receiver: Receiver<ChannelMessage>,
+    commands: Receiver<ChannelMessage>,
 }
 
 impl InboundRequest {
-    pub fn new(socket: TcpStream, id: String, sender: Sender<ChannelMessage>) -> Self {
-        let receiver = sender.subscribe();
+    pub fn new(
+        socket: TcpStream,
+        id: String,
+        sender: Sender<ChannelMessage>,
+        commands: Receiver<ChannelMessage>,
+    ) -> Self {
+        let (reader, writer) = socket.into_split();
 
         Self {
-            socket,
+            writer,
+            frames: spawn_frame_reader(reader),
             state: InnerState {
                 id,
                 server_seq: 0,
                 client_seq: 0,
                 state: State::Initial,
-                encryption_done: true,
+                encryption_done: false,
                 ..Default::default()
             },
             sender,
-            receiver,
+            commands,
         }
     }
 
+    /// How long the peer may stay silent in the current state.
+    pub fn idle_limit(&self) -> Duration {
+        match self.state.state {
+            State::WaitingForUserConsent => Duration::from_secs(300),
+            State::ReceivingFiles => Duration::from_secs(120),
+            _ => Duration::from_secs(30),
+        }
+    }
+
+    /// Handle one command from the user or one frame from the peer.
     pub async fn handle(&mut self) -> Result<(), anyhow::Error> {
-        // Buffer for the 4-byte length
-        let mut length_buf = [0u8; 4];
-
         tokio::select! {
-            i = self.receiver.recv() => {
-                match i {
-                    Ok(channel_msg) => {
-                        if channel_msg.direction == ChannelDirection::LibToFront {
-                            return Ok(());
-                        }
-
-                        if channel_msg.id != self.state.id {
-                            return Ok(());
-                        }
-
-                        debug!("inbound: got: {:?}", channel_msg);
-                        match channel_msg.action {
-                            Some(ChannelAction::AcceptTransfer) => {
-                                self.accept_transfer().await?;
-                            },
-                            Some(ChannelAction::RejectTransfer) => {
-                                self.update_state(
-                                    |e| {
-                                        e.state = State::Rejected;
-                                    },
-                                    true,
-                                ).await;
-
-                                self.reject_transfer(Some(
-                                    sharing_nearby::connection_response_frame::Status::Reject
-                                )).await?;
-                                return Err(anyhow!(crate::errors::AppError::NotAnError));
-                            },
-                            Some(ChannelAction::CancelTransfer) => {
-                                self.update_state(
-                                    |e| {
-                                        e.state = State::Cancelled;
-                                    },
-                                    true,
-                                ).await;
-                                self.disconnection().await?;
-                                return Err(anyhow!(crate::errors::AppError::NotAnError));
-                            },
-                            None => {
-                                trace!("inbound: nothing to do")
-                            },
-                        }
-                    }
-                    Err(e) => {
-                        error!("inbound: channel error: {}", e);
-                    }
+            biased;
+            command = self.commands.recv() => {
+                let command = match command {
+                    Ok(c) => c,
+                    Err(RecvError::Lagged(_)) => return Ok(()),
+                    Err(RecvError::Closed) => return Err(anyhow!(AppError::NotAnError)),
+                };
+                if command.id != self.state.id {
+                    return Ok(());
                 }
-            },
-            h = stream_read_exact(&mut self.socket, &mut length_buf) => {
-                h?;
 
-                self._handle(length_buf).await?
+                debug!("inbound: got: {:?}", command.action);
+                let waiting = self.state.state == State::WaitingForUserConsent;
+                match command.action {
+                    Some(ChannelAction::AcceptTransfer) if waiting => {
+                        self.accept_transfer().await?;
+                    }
+                    Some(ChannelAction::RejectTransfer) if waiting => {
+                        self.update_state(|e| e.state = State::Rejected, true).await;
+                        self.reject_transfer(Some(
+                            sharing_nearby::connection_response_frame::Status::Reject,
+                        ))
+                        .await?;
+                        self.linger().await;
+                        return Err(anyhow!(AppError::NotAnError));
+                    }
+                    Some(ChannelAction::CancelTransfer) => return self.cancel().await,
+                    _ => trace!("inbound: nothing to do"),
+                }
+            }
+            frame = self.frames.recv() => {
+                let Some(frame) = frame else {
+                    return self.peer_gone().await;
+                };
+                self._handle(frame).await?
             }
         }
 
         Ok(())
     }
 
-    pub async fn _handle(&mut self, length_buf: [u8; 4]) -> Result<(), anyhow::Error> {
-        let msg_length = u32::from_be_bytes(length_buf) as usize;
-        // Ensure the message length is not unreasonably big to avoid allocation attacks
-        if msg_length > SANE_FRAME_LENGTH as usize {
-            error!("Message length too big");
-            return Err(anyhow!("value"));
-        }
-
-        // Allocate buffer for the actual message and read it
-        let mut frame_data = vec![0u8; msg_length];
-        stream_read_exact(&mut self.socket, &mut frame_data).await?;
-
+    pub async fn _handle(&mut self, frame_data: Vec<u8>) -> Result<(), anyhow::Error> {
         let current_state = &self.state;
         // Now determine what will be the request type based on current state
         match current_state.state {
@@ -244,29 +230,11 @@ impl InboundRequest {
             .as_ref()
             .ok_or_else(|| anyhow!("Missing endpoint info"))?;
 
-        // Check if endpoint info length is greater than 17
-        if endpoint_info.len() <= 17 {
-            return Err(anyhow!("Endpoint info too short"));
-        }
-
-        let device_name_length = endpoint_info[17] as usize;
-        // Validate length including device name
-        if endpoint_info.len() < device_name_length + 18 {
-            return Err(anyhow!(
-                "Endpoint info too short to contain the device name"
-            ));
-        }
-
-        // Extract and validate device name based on length
-        let device_name = std::str::from_utf8(&endpoint_info[18..(18 + device_name_length)])
-            .map_err(|_| anyhow!("Device name is not valid UTF-8"))?;
-
-        // Parsing the device type
-        let raw_device_type = (endpoint_info[0] & 7) >> 1_usize;
+        let (device_type, name) = parse_endpoint_info(endpoint_info)?;
 
         Ok(RemoteDeviceInfo {
-            name: device_name.to_string(),
-            device_type: DeviceType::from_raw_value(raw_device_type),
+            name: name.unwrap_or_default(),
+            device_type,
         })
     }
 
@@ -384,7 +352,7 @@ impl InboundRequest {
         }
 
         let sha512 = Sha512::digest(frame_data);
-        if self.state.cipher_commitment.as_ref().unwrap().commitment() != sha512.as_slice() {
+        if self.state.cipher_commitment.as_ref().unwrap().commitment() != &sha512[..] {
             error!("cipher_commitment isn't equals to sha512(frame_data)");
             return Err(anyhow!("UKey2: cipher_commitment != sha512"));
         }
@@ -468,27 +436,11 @@ impl InboundRequest {
         &mut self,
         smsg: &SecureMessage,
     ) -> Result<(), anyhow::Error> {
-        let mut hmac = HmacSha256::new_from_slice(self.state.recv_hmac_key.as_ref().unwrap())?;
-        hmac.update(&smsg.header_and_body);
-        if !hmac
-            .finalize()
-            .into_bytes()
-            .as_slice()
-            .eq(smsg.signature.as_slice())
-        {
-            return Err(anyhow!("hmac!=signature"));
-        }
-
-        let header_and_body = HeaderAndBody::decode(&*smsg.header_and_body)?;
-
-        let msg_data = header_and_body.body;
-        let key = self.state.decrypt_key.as_ref().unwrap();
-
-        let mut cipher = Cipher::new_256(key[..AES_256_KEY_LEN].try_into()?);
-        cipher.set_auto_padding(true);
-        let decrypted = cipher.cbc_decrypt(header_and_body.header.iv(), &msg_data);
-
-        let d2d_msg = DeviceToDeviceMessage::decode(&*decrypted)?;
+        let d2d_msg = link::open(
+            smsg,
+            self.state.decrypt_key.as_ref(),
+            self.state.recv_hmac_key.as_ref(),
+        )?;
 
         let seq = self.get_client_seq_inc().await;
         if d2d_msg.sequence_number() != seq {
@@ -523,109 +475,39 @@ impl InboundRequest {
 
                 match header.r#type() {
                     payload_header::PayloadType::Bytes => {
-                        info!("Processing PayloadType::Bytes");
+                        debug!("Processing PayloadType::Bytes");
                         let payload_id = header.id();
+                        let Some(buffer) = link::push_payload(
+                            &mut self.state.payload_buffers,
+                            payload_id,
+                            header.total_size(),
+                            chunk.offset(),
+                            chunk.body.as_deref(),
+                            (chunk.flags() & 1) == 1,
+                        )?
+                        else {
+                            return Ok(());
+                        };
 
-                        if header.total_size() > SANE_FRAME_LENGTH.into() {
-                            self.state.payload_buffers.remove(&payload_id);
-                            return Err(anyhow!(
-                                "Payload too large: {} bytes",
-                                header.total_size()
-                            ));
-                        }
-
-                        self.state
-                            .payload_buffers
-                            .entry(payload_id)
-                            .or_insert_with(|| Vec::with_capacity(header.total_size() as usize));
-
-                        // Get the current length of the buffer, if it exists, without holding a mutable borrow.
-                        let buffer_len = self.state.payload_buffers.get(&payload_id).unwrap().len();
-                        if chunk.offset() != buffer_len as i64 {
-                            self.state.payload_buffers.remove(&payload_id);
-                            return Err(anyhow!(
-                                "Unexpected chunk offset: {}, expected: {}",
-                                chunk.offset(),
-                                buffer_len
-                            ));
-                        }
-
-                        let buffer = self.state.payload_buffers.get_mut(&payload_id).unwrap();
-                        if let Some(body) = &chunk.body {
-                            buffer.extend(body);
-                        }
-
-                        if (chunk.flags() & 1) == 1 {
-                            debug!("Chunk flags & 1 == 1 ?? End of data ??");
-
-                            if self.state.text_payload.is_some()
-                                && self.state.text_payload.as_ref().unwrap().get_i64_value()
-                                    == payload_id
-                            {
-                                info!("Transfer finished");
-                                let end_index =
-                                    buffer.iter().position(|&b| b == 16).unwrap_or(buffer.len());
-                                let payload = std::str::from_utf8(&buffer[..end_index])?.to_owned();
-
-                                match self.state.text_payload.clone().unwrap() {
-                                    TextPayloadInfo::Url(_) => {
-                                        self.update_state(
-                                            |e| {
-                                                if let Some(tmd) = e.transfer_metadata.as_mut() {
-                                                    tmd.text_payload = Some(payload);
-                                                    tmd.text_type = Some(TextPayloadType::Url);
-                                                }
-                                            },
-                                            false,
-                                        )
-                                        .await;
-                                    }
-                                    TextPayloadInfo::Text(_) => {
-                                        self.update_state(
-                                            |e| {
-                                                if let Some(tmd) = e.transfer_metadata.as_mut() {
-                                                    tmd.text_payload = Some(payload);
-                                                    tmd.text_type = Some(TextPayloadType::Text);
-                                                }
-                                            },
-                                            false,
-                                        )
-                                        .await;
-                                    }
-                                    TextPayloadInfo::Wifi((_, ssid)) => {
-                                        self.update_state(
-                                            |e| {
-                                                if let Some(tmd) = e.transfer_metadata.as_mut() {
-                                                    tmd.text_payload =
-                                                        Some(format!("{ssid}: {}", payload.trim()));
-                                                    tmd.text_type = Some(TextPayloadType::Wifi);
-                                                }
-                                            },
-                                            false,
-                                        )
-                                        .await;
-                                    }
-                                }
-
-                                self.update_state(
-                                    |e| {
-                                        e.state = State::Finished;
-                                    },
-                                    true,
-                                )
-                                .await;
-                                self.disconnection().await?;
-                                return Err(anyhow!(crate::errors::AppError::NotAnError));
-                            } else {
-                                let innner_frame =
-                                    sharing_nearby::Frame::decode(buffer.as_slice())?;
-                                self.process_transfer_setup(&innner_frame).await?;
+                        let text_id = self.state.text_payload.as_ref().map(|t| t.get_i64_value());
+                        if text_id == Some(payload_id) {
+                            // The text is only taken once the user has said yes.
+                            if self.state.state != State::ReceivingFiles {
+                                warn!("Dropped text that arrived before it was accepted");
+                                return Ok(());
                             }
+                            return self.receive_text(&buffer).await;
                         }
+
+                        let inner_frame = sharing_nearby::Frame::decode(buffer.as_slice())?;
+                        self.process_transfer_setup(&inner_frame).await?;
                     }
                     payload_header::PayloadType::File => {
-                        info!("Processing PayloadType::File");
+                        debug!("Processing PayloadType::File");
                         let payload_id = header.id();
+                        if self.state.state != State::ReceivingFiles {
+                            return Err(anyhow!("File data before the transfer was accepted"));
+                        }
 
                         let file_internal = self
                             .state
@@ -645,9 +527,10 @@ impl InboundRequest {
                         }
 
                         let chunk_size = chunk.body().len();
-                        if current_offset + chunk_size as i64 > file_internal.total_size {
+                        if chunk_size as i64 > file_internal.total_size - current_offset {
                             return Err(anyhow!(
-                                "Transferred file size exceeds previously specified value: {} vs {}", current_offset + chunk_size as i64, file_internal.total_size
+                                "Transferred file size exceeds previously specified value: {}",
+                                file_internal.total_size
                             ));
                         }
 
@@ -655,32 +538,36 @@ impl InboundRequest {
                             file_internal
                                 .file
                                 .as_ref()
-                                .unwrap()
-                                .write_all_at(chunk.body(), current_offset as u64)?;
+                                .ok_or_else(|| anyhow!("File is not open"))?
+                                .write_all_at(chunk.body(), current_offset as u64)
+                                .map_err(|e| {
+                                    error!("Could not write a received file: {e}");
+                                    AppError::Failed("save_failed")
+                                })?;
                             file_internal.bytes_transferred += chunk_size as i64;
 
-                            self.update_state(
-                                |e| {
-                                    if let Some(tmd) = e.transfer_metadata.as_mut() {
-                                        tmd.ack_bytes += chunk_size as u64;
-                                    }
-                                },
-                                true,
-                            )
-                            .await;
-                        } else if (chunk.flags() & 1) == 1 {
-                            self.state.transferred_files.remove(&payload_id);
+                            if let Some(tmd) = self.state.transfer_metadata.as_mut() {
+                                tmd.ack_bytes += chunk_size as u64;
+                            }
+                            if self.state.progress_due() {
+                                self.inform().await;
+                            }
+                        }
+
+                        if (chunk.flags() & 1) == 1 {
+                            // Dropping `done` while it is short removes the file.
+                            let Some(done) = self.state.transferred_files.remove(&payload_id) else {
+                                return Ok(());
+                            };
+                            if done.bytes_transferred != done.total_size {
+                                return Err(anyhow!(AppError::Failed("incomplete")));
+                            }
+                            if let Some(partial) = done.partial {
+                                partial.keep();
+                            }
                             if self.state.transferred_files.is_empty() {
                                 info!("Transfer finished");
-                                self.update_state(
-                                    |e| {
-                                        e.state = State::Finished;
-                                    },
-                                    true,
-                                )
-                                .await;
-                                self.disconnection().await?;
-                                return Err(anyhow!(crate::errors::AppError::NotAnError));
+                                return self.finish().await;
                             }
                         }
                     }
@@ -696,11 +583,17 @@ impl InboundRequest {
                 }
             }
             location_nearby_connections::v1_frame::FrameType::KeepAlive => {
-                trace!("Sending keepalive");
-                self.send_keepalive(true).await?;
+                // Answer questions, not answers.
+                if !v1_frame.keep_alive.as_ref().is_some_and(|k| k.ack()) {
+                    trace!("Sending keepalive");
+                    self.send_keepalive(true).await?;
+                }
+            }
+            location_nearby_connections::v1_frame::FrameType::Disconnection => {
+                return self.peer_gone().await;
             }
             _ => {
-                error!("Unhandled offline frame encrypted: {:?}", offline);
+                warn!("Unhandled offline frame: {:?}", v1_frame.r#type());
             }
         }
 
@@ -721,12 +614,14 @@ impl InboundRequest {
             self.update_state(
                 |e| {
                     e.state = State::Cancelled;
+                    e.error = Some("peer_cancelled");
                 },
                 true,
             )
             .await;
-            self.disconnection().await?;
-            return Err(anyhow!(crate::errors::AppError::NotAnError));
+            let _ = self.disconnection().await;
+            self.linger().await;
+            return Err(anyhow!(AppError::NotAnError));
         }
 
         match self.state.state {
@@ -736,6 +631,7 @@ impl InboundRequest {
                 self.update_state(
                     |e| {
                         e.state = State::SentPairedKeyResult;
+                        e.secured = true;
                     },
                     false,
                 )
@@ -826,156 +722,229 @@ impl InboundRequest {
             let mut total_bytes: u64 = 0;
 
             for file in &introduction.file_metadata {
-                info!("File name: {}", file.name());
-
                 let safe_name = crate::utils::safe_file_name(file.name());
-                let mut dest = get_download_dir();
-                dest.push(&safe_name);
+                let size = u64::try_from(file.size())
+                    .map_err(|_| anyhow!("Negative file size"))?;
+                total_bytes = total_bytes
+                    .checked_add(size)
+                    .ok_or_else(|| anyhow!("File sizes overflow"))?;
 
-                info!("Destination: {:?}", dest);
-                if dest.exists() {
-                    let mut counter = 1;
-                    dest.pop();
-
-                    loop {
-                        dest.push(format!("{}_{}", counter, safe_name));
-                        if !dest.exists() {
-                            break;
-                        }
-                        dest.pop();
-                        counter += 1;
-                    }
-
-                    info!("New destination: {:?}", dest);
-                }
-
+                // Nothing is created until the user accepts.
                 let info = InternalFileInfo {
-                    payload_id: file.payload_id(),
-                    file_url: dest,
+                    file_url: PathBuf::from(&safe_name),
                     bytes_transferred: 0,
                     total_size: file.size(),
                     file: None,
+                    partial: None,
                 };
-                total_bytes += info.total_size as u64;
-                self.state.transferred_files.insert(file.payload_id(), info);
-                files_name.push(safe_name.clone());
+                if self
+                    .state
+                    .transferred_files
+                    .insert(file.payload_id(), info)
+                    .is_some()
+                {
+                    return Err(anyhow!("Two files share a payload id"));
+                }
+                self.state.file_order.push(file.payload_id());
+                files_name.push(safe_name);
             }
 
             let metadata = TransferMetadata {
-                id: self.state.id.clone(),
-                destination: Some(
-                    get_download_dir()
-                        .into_os_string()
-                        .into_string()
-                        .map_err(|_| anyhow!("failed to convert PathBuf to String"))?,
-                ),
-                source: self.state.remote_device_info.clone(),
+                destination: Some(get_download_dir().to_string_lossy().into_owned()),
                 files: Some(files_name),
-                pin_code: self.state.pin_code.clone(),
-                text_description: None,
                 total_bytes,
-                ..Default::default()
+                ..self.new_metadata()
             };
 
-            info!("Asking for user consent: {:?}", metadata);
-            self.update_state(
-                |e| {
-                    e.transfer_metadata = Some(metadata);
-                },
-                true,
-            )
-            .await;
+            self.ask_consent(metadata, None).await;
         } else if introduction.text_metadata.len() == 1 {
             trace!("process_introduction: handling text_metadata");
             let meta = introduction.text_metadata.first().unwrap();
 
-            match meta.r#type() {
-                text_metadata::Type::Url => {
-                    let metadata = TransferMetadata {
-                        id: self.state.id.clone(),
-                        destination: None,
-                        source: self.state.remote_device_info.clone(),
-                        files: None,
-                        pin_code: self.state.pin_code.clone(),
-                        text_description: meta.text_title.clone(),
-                        ..Default::default()
-                    };
-
-                    info!("Asking for user consent: {:?}", metadata);
-                    self.update_state(
-                        |e| {
-                            e.text_payload = Some(TextPayloadInfo::Url(meta.payload_id()));
-                            e.transfer_metadata = Some(metadata);
-                        },
-                        true,
-                    )
-                    .await;
-                }
+            let (kind, payload) = match meta.r#type() {
+                text_metadata::Type::Url => (
+                    TextPayloadType::Url,
+                    TextPayloadInfo::Url(meta.payload_id()),
+                ),
                 text_metadata::Type::PhoneNumber
                 | text_metadata::Type::Address
-                | text_metadata::Type::Text => {
-                    let metadata = TransferMetadata {
-                        id: self.state.id.clone(),
-                        destination: None,
-                        source: self.state.remote_device_info.clone(),
-                        files: None,
-                        pin_code: self.state.pin_code.clone(),
-                        text_description: meta.text_title.clone(),
-                        ..Default::default()
-                    };
-
-                    info!("Asking for user consent: {:?}", metadata);
-                    self.update_state(
-                        |e| {
-                            e.text_payload = Some(TextPayloadInfo::Text(meta.payload_id()));
-                            e.transfer_metadata = Some(metadata);
-                        },
-                        true,
-                    )
-                    .await;
-                }
-                text_metadata::Type::Unknown => {
-                    // Reject transfer
-                    self.reject_transfer(Some(
-						sharing_nearby::connection_response_frame::Status::UnsupportedAttachmentType,
-					))
-					.await?;
-                }
-            }
+                | text_metadata::Type::Text => (
+                    TextPayloadType::Text,
+                    TextPayloadInfo::Text(meta.payload_id()),
+                ),
+                text_metadata::Type::Unknown => return self.unsupported().await,
+            };
+            let metadata = TransferMetadata {
+                text_type: Some(kind),
+                text_description: meta.text_title.clone(),
+                total_bytes: meta.size().max(0) as u64,
+                ..self.new_metadata()
+            };
+            self.ask_consent(metadata, Some(payload)).await;
         } else if introduction.wifi_credentials_metadata.len() == 1 {
             trace!("process_introduction: handling wifi_credentials_metadata");
             let meta = introduction.wifi_credentials_metadata.first().unwrap();
 
-            let metadata = TransferMetadata {
-                id: self.state.id.clone(),
-                destination: None,
-                source: self.state.remote_device_info.clone(),
-                files: None,
-                pin_code: self.state.pin_code.clone(),
-                text_description: meta.ssid.clone(),
-                ..Default::default()
+            let security = match meta.security_type() {
+                wifi_credentials_metadata::SecurityType::Open => "open",
+                wifi_credentials_metadata::SecurityType::WpaPsk => "wpa",
+                wifi_credentials_metadata::SecurityType::Wep => "wep",
+                _ => "unknown",
             };
-
-            self.update_state(
-                |e| {
-                    e.text_payload = Some(TextPayloadInfo::Wifi((
-                        meta.payload_id(),
-                        meta.ssid().to_owned(),
-                    )));
-                    e.transfer_metadata = Some(metadata);
-                },
-                true,
-            )
-            .await;
+            let metadata = TransferMetadata {
+                text_type: Some(TextPayloadType::Wifi),
+                text_description: meta.ssid.clone(),
+                wifi_security: Some(security.to_owned()),
+                ..self.new_metadata()
+            };
+            let payload = TextPayloadInfo::Wifi((meta.payload_id(), meta.ssid().to_owned()));
+            self.ask_consent(metadata, Some(payload)).await;
         } else {
-            // Reject transfer
-            self.reject_transfer(Some(
-                sharing_nearby::connection_response_frame::Status::UnsupportedAttachmentType,
-            ))
-            .await?;
+            return self.unsupported().await;
         }
 
         Ok(())
+    }
+
+    fn new_metadata(&self) -> TransferMetadata {
+        TransferMetadata {
+            id: self.state.id.clone(),
+            source: self.state.remote_device_info.clone(),
+            pin_code: self.state.pin_code.clone(),
+            ..Default::default()
+        }
+    }
+
+    async fn ask_consent(&mut self, metadata: TransferMetadata, text: Option<TextPayloadInfo>) {
+        info!("Asking for user consent: {}", self.state.id);
+        self.update_state(
+            |e| {
+                e.text_payload = text;
+                e.transfer_metadata = Some(metadata);
+            },
+            true,
+        )
+        .await;
+    }
+
+    /// Refuse something we cannot receive.
+    async fn unsupported(&mut self) -> Result<(), anyhow::Error> {
+        self.reject_transfer(Some(
+            sharing_nearby::connection_response_frame::Status::UnsupportedAttachmentType,
+        ))
+        .await?;
+        self.linger().await;
+        Err(anyhow!(AppError::NotAnError))
+    }
+
+    async fn receive_text(&mut self, buffer: &[u8]) -> Result<(), anyhow::Error> {
+        let info = self
+            .state
+            .text_payload
+            .clone()
+            .ok_or_else(|| anyhow!("No text was announced"))?;
+        let (text, hidden) = match info {
+            TextPayloadInfo::Url(_) | TextPayloadInfo::Text(_) => {
+                (std::str::from_utf8(buffer)?.to_owned(), None)
+            }
+            // Wi-Fi details come as a message of their own, not as plain text.
+            TextPayloadInfo::Wifi(_) => {
+                let wifi = sharing_nearby::WifiCredentials::decode(buffer)?;
+                (wifi.password().to_owned(), Some(wifi.hidden_ssid()))
+            }
+        };
+        let received = buffer.len() as u64;
+        if let Some(tmd) = self.state.transfer_metadata.as_mut() {
+            tmd.text_payload = Some(text);
+            tmd.wifi_hidden = hidden;
+            tmd.ack_bytes = received;
+        }
+        info!("Transfer finished");
+        self.finish().await
+    }
+
+    async fn finish(&mut self) -> Result<(), anyhow::Error> {
+        self.update_state(|e| e.state = State::Finished, true).await;
+        let _ = self.disconnection().await;
+        self.linger().await;
+        Err(anyhow!(AppError::NotAnError))
+    }
+
+    /// The peer hung up.
+    async fn peer_gone(&mut self) -> Result<(), anyhow::Error> {
+        if self.state.state.is_terminal() {
+            return Err(anyhow!(AppError::NotAnError));
+        }
+        // Some senders never close an empty file. With nothing else outstanding,
+        // everything has arrived.
+        let files = &mut self.state.transferred_files;
+        if self.state.state == State::ReceivingFiles
+            && !files.is_empty()
+            && files.values().all(|f| f.total_size == 0)
+        {
+            for partial in files.drain().filter_map(|(_, f)| f.partial) {
+                partial.keep();
+            }
+            return self.finish().await;
+        }
+        Err(anyhow!(AppError::Failed("lost")))
+    }
+
+    /// Stop at the user's request.
+    async fn cancel(&mut self) -> Result<(), anyhow::Error> {
+        if self.state.state.is_terminal() {
+            return Ok(());
+        }
+        self.update_state(|e| e.state = State::Cancelled, true).await;
+        self.hang_up().await;
+        Err(anyhow!(AppError::NotAnError))
+    }
+
+    /// The transfer broke: report why, and tell the peer if it can still hear us.
+    pub async fn fail(&mut self, code: &'static str) {
+        if self.state.state.is_terminal() {
+            return;
+        }
+        // Unfinished files go now, before anybody is told it is over.
+        self.state.transferred_files.clear();
+        self.update_state(
+            |e| {
+                e.state = State::Disconnected;
+                e.error = Some(code);
+            },
+            true,
+        )
+        .await;
+        if !matches!(code, "lost" | "stalled") {
+            self.hang_up().await;
+        }
+    }
+
+    async fn hang_up(&mut self) {
+        self.state.transferred_files.clear();
+        let goodbye = async {
+            if self.state.secured {
+                let cancel = sharing_nearby::Frame {
+                    version: Some(sharing_nearby::frame::Version::V1.into()),
+                    v1: Some(sharing_nearby::V1Frame {
+                        r#type: Some(sharing_nearby::v1_frame::FrameType::Cancel.into()),
+                        ..Default::default()
+                    }),
+                };
+                let _ = self.send_encrypted_frame(&cancel).await;
+            }
+            let _ = self.disconnection().await;
+        };
+        let _ = tokio::time::timeout(LINGER, goodbye).await;
+        self.linger().await;
+    }
+
+    /// Close our side and read until the peer closes too. Closing with unread data
+    /// would reset the connection and could lose what we just sent.
+    async fn linger(&mut self) {
+        let _ = self.writer.shutdown().await;
+        let frames = &mut self.frames;
+        let _ = tokio::time::timeout(LINGER, async { while frames.recv().await.is_some() {} }).await;
     }
 
     async fn disconnection(&mut self) -> Result<(), anyhow::Error> {
@@ -999,16 +968,32 @@ impl InboundRequest {
         }
     }
 
-    async fn accept_transfer(&mut self) -> Result<(), anyhow::Error> {
-        let ids: Vec<i64> = self.state.transferred_files.keys().cloned().collect();
-
-        for id in ids {
-            let mfi = self.state.transferred_files.get_mut(&id).unwrap();
-
-            let file = File::create(&mfi.file_url)?;
-            info!("Created file: {:?}", &file);
-            mfi.file = Some(file);
+    /// Create every offered file, each under a name nothing else has.
+    fn create_files(&mut self) -> std::io::Result<()> {
+        let dir = get_download_dir();
+        std::fs::create_dir_all(&dir)?;
+        let mut names = Vec::with_capacity(self.state.file_order.len());
+        for id in &self.state.file_order {
+            let Some(info) = self.state.transferred_files.get_mut(id) else {
+                continue;
+            };
+            let (path, file) = create_unique_file(&dir, &info.file_url.to_string_lossy())?;
+            info.partial = Some(PartialFile::new(path.clone()));
+            info.file = Some(file);
+            names.extend(path.file_name().map(|n| n.to_string_lossy().into_owned()));
+            info.file_url = path;
         }
+        if let (false, Some(tmd)) = (names.is_empty(), self.state.transfer_metadata.as_mut()) {
+            tmd.files = Some(names);
+        }
+        Ok(())
+    }
+
+    async fn accept_transfer(&mut self) -> Result<(), anyhow::Error> {
+        self.create_files().map_err(|e| {
+            error!("Could not create the files: {e}");
+            AppError::Failed("save_failed")
+        })?;
 
         let frame = sharing_nearby::Frame {
             version: Some(sharing_nearby::frame::Version::V1.into()),
@@ -1069,20 +1054,12 @@ impl InboundRequest {
             .ok_or_else(|| anyhow!("Missing required fields"))?;
 
         let mut bytes = vec![0x04];
-        // Ensure no more than 32 bytes for the keys
-        if peer_p256_key.x.len() > 32 {
-            bytes.extend_from_slice(&peer_p256_key.x[peer_p256_key.x.len() - 32..]);
-        } else {
-            bytes.extend_from_slice(&peer_p256_key.x);
-        }
-        if peer_p256_key.y.len() > 32 {
-            bytes.extend_from_slice(&peer_p256_key.y[peer_p256_key.y.len() - 32..]);
-        } else {
-            bytes.extend_from_slice(&peer_p256_key.y);
-        }
+        bytes.extend_from_slice(&decode_point(&peer_p256_key.x)?);
+        bytes.extend_from_slice(&decode_point(&peer_p256_key.y)?);
 
         let encoded_point = EncodedPoint::from_bytes(bytes)?;
-        let peer_key = PublicKey::from_encoded_point(&encoded_point).unwrap();
+        let peer_key = Option::<PublicKey>::from(PublicKey::from_encoded_point(&encoded_point))
+            .ok_or_else(|| anyhow!("The peer's key is not on the curve"))?;
         let priv_key = self.state.private_key.as_ref().unwrap();
 
         let dhs = diffie_hellman(priv_key.to_nonzero_scalar(), peer_key.as_affine());
@@ -1127,7 +1104,7 @@ impl InboundRequest {
         )
         .await;
 
-        info!("Pin code: {:?}", self.state.pin_code);
+        debug!("Session keys agreed");
 
         Ok(())
     }
@@ -1139,7 +1116,7 @@ impl InboundRequest {
         };
 
         let data = Ukey2Message {
-            message_type: Some(atype.into()),
+            message_type: Some(ukey2_message::Type::Alert.into()),
             message_data: Some(alert.encode_to_vec()),
         };
 
@@ -1216,48 +1193,14 @@ impl InboundRequest {
     }
 
     async fn encrypt_and_send(&mut self, frame: &OfflineFrame) -> Result<(), anyhow::Error> {
-        let d2d_msg = DeviceToDeviceMessage {
-            sequence_number: Some(self.get_server_seq_inc().await),
-            message: Some(frame.encode_to_vec()),
-        };
-
-        let key = self.state.encrypt_key.as_ref().unwrap();
-        let msg_data = d2d_msg.encode_to_vec();
-        let iv = gen_random(16);
-
-        let mut cipher = Cipher::new_256(&key[..AES_256_KEY_LEN].try_into().unwrap());
-        cipher.set_auto_padding(true);
-        let encrypted = cipher.cbc_encrypt(&iv, &msg_data);
-
-        let hb = HeaderAndBody {
-            body: encrypted,
-            header: Header {
-                encryption_scheme: EncScheme::Aes256Cbc.into(),
-                signature_scheme: SigScheme::HmacSha256.into(),
-                iv: Some(iv),
-                public_metadata: Some(
-                    GcmMetadata {
-                        r#type: Type::DeviceToDeviceMessage.into(),
-                        version: Some(1),
-                    }
-                    .encode_to_vec(),
-                ),
-                ..Default::default()
-            },
-        };
-
-        let mut hmac = HmacSha256::new_from_slice(self.state.send_hmac_key.as_ref().unwrap())?;
-        hmac.update(&hb.encode_to_vec());
-        let result = hmac.finalize();
-
-        let smsg = SecureMessage {
-            header_and_body: hb.encode_to_vec(),
-            signature: result.into_bytes().to_vec(),
-        };
-
-        self.send_frame(smsg.encode_to_vec()).await?;
-
-        Ok(())
+        let seq = self.get_server_seq_inc().await;
+        let data = link::seal(
+            frame,
+            seq,
+            self.state.encrypt_key.as_ref(),
+            self.state.send_hmac_key.as_ref(),
+        )?;
+        self.send_frame(data).await
     }
 
     async fn send_keepalive(&mut self, ack: bool) -> Result<(), anyhow::Error> {
@@ -1278,23 +1221,10 @@ impl InboundRequest {
     }
 
     async fn send_frame(&mut self, data: Vec<u8>) -> Result<(), anyhow::Error> {
-        let length = data.len();
-
-        // Prepare length prefix in big-endian format
-        let length_bytes = [
-            (length >> 24) as u8,
-            (length >> 16) as u8,
-            (length >> 8) as u8,
-            length as u8,
-        ];
-
-        let mut prefixed_length = Vec::with_capacity(length + 4);
-        prefixed_length.extend_from_slice(&length_bytes);
-        prefixed_length.extend_from_slice(&data);
-
-        self.socket.write_all(&prefixed_length).await?;
-        self.socket.flush().await?;
-
+        let frame = link::prefixed(&data);
+        tokio::time::timeout(WRITE_TIMEOUT, self.writer.write_all(&frame))
+            .await
+            .map_err(|_| AppError::Failed("stalled"))??;
         Ok(())
     }
 
@@ -1328,22 +1258,26 @@ impl InboundRequest {
     {
         f(&mut self.state);
 
-        if !inform {
+        if inform {
+            self.inform().await;
+        }
+    }
+
+    /// Tell the front end where the transfer stands. Nothing is said about a
+    /// connection that never offered anything.
+    async fn inform(&mut self) {
+        if self.state.transfer_metadata.is_none() {
             return;
         }
-
-        trace!("Sending msg into the channel");
         let _ = self.sender.send(ChannelMessage {
             id: self.state.id.clone(),
             direction: ChannelDirection::LibToFront,
             rtype: Some(crate::channel::TransferType::Inbound),
             state: Some(self.state.state.clone()),
             meta: self.state.transfer_metadata.clone(),
+            error: self.state.error.map(String::from),
             ..Default::default()
         });
-        // Add a small sleep timer to allow the Tokio runtime to have
-        // some spare time to process channel's message. Otherwise it
-        // get spammed by new requests. Currently set to 10 micro secs.
-        tokio::time::sleep(SANITY_DURATION).await;
+        tokio::task::yield_now().await;
     }
 }

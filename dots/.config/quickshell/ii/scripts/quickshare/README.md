@@ -10,8 +10,18 @@ purpose: reloading the shell never drops a transfer.
 The protocol core is adapted from [rquickshare](https://github.com/Martichou/rquickshare)'s
 `rqs_lib` (GPL-3.0). `src/main.rs` is the shell-specific part: the socket server, a single-instance
 guard, and clean shutdown on SIGTERM. The crate is GPL-3.0-only (`ii-quickshare_src/LICENSE`).
-`mdns-sd` is the rquickshare author's fork, pinned by commit in `Cargo.toml` so a build is
-reproducible.
+`mdns-sd` is the crates.io release.
+
+Fixes taken or adapted from other work on rquickshare (all GPL-3.0), 2026-11-30:
+
+- [asulwer/rquickshare](https://github.com/asulwer/rquickshare) by Aaron Sulwer: the frame reader
+  task (`src/hdl/frame_reader.rs`), padding short key coordinates, endpoint info without a name,
+  not switching Bluetooth on.
+- [nozwock/rquickshare](https://github.com/nozwock/rquickshare): cancel while sending, Wi-Fi
+  payload parsing, `name (1).ext`, a settable device name, and sending text (the original of that
+  by Cameron Yeager).
+- Open pull requests on Martichou/rquickshare: #448 by @xe1ect (shut discovery down), #439 by
+  @amraj2 (phones that advertise no name), #442 by @theskylighter (create the download directory).
 
 ## It is compiled here, not shipped
 
@@ -39,8 +49,9 @@ this way, with its state and a rebuild button.
 - Only one runs per user. A second launch sees the live socket and exits, so it cannot take the
   socket from the first. A dead daemon's leftover socket is detected and replaced by the shell.
 - Do not run the binary by hand to "try it" while the shell's copy is up.
-- Changing the download folder in Settings restarts the daemon (it reads the folder once, at
-  startup), never during a transfer.
+- Changing the download directory or the device name in Settings restarts the daemon (it reads
+  them once, at startup), never during a transfer.
+- It never switches Bluetooth on. With Bluetooth off it does not send the BLE nudge.
 
 ## Robustness (2026-11-18)
 
@@ -59,8 +70,26 @@ this way, with its state and a rebuild button.
 - `{"cmd":"ping"}` answers `{"ev":"pong"}`. The shell pings every 10 s and restarts a daemon that misses 3 in a row.
 - Devices sent to are remembered (`quickShare.recent`). `QuickShareService.sendTo(name, files)` sends now if the phone is in range, otherwise as soon as it appears (20 s), else the files stay staged. `warm()` starts discovery early. The Files app's Share submenu uses them.
 
+## Files and failures (2026-11-30)
+
+- A received file never overwrites or joins an existing one: it is created new, as `name (1).ext`
+  if needed, only once you accept. Anything not completed is removed.
+- Received text, links and Wi-Fi details are released only after you accept. The shell then offers
+  Open, Copy or Join; the content is not put in the notification or the log.
+- A transfer always ends: waiting for consent is limited to 5 minutes, a receive to 2 idle
+  minutes, a stuck write to 60 s, and a source file that shrinks stops the send.
+
 ## Protocol
 
 JSON lines, one object per line. Commands: `snapshot`, `visibility` (`visible` | `invisible` |
-`temporarily`), `discover` (`on`), `send` (`addr`, `name`, `files`), `accept` / `reject` / `cancel`
-(`id`), `quit`. Events: `snapshot`, `transfer`, `endpoint`, `visibility`, `discovering`, `error`.
+`temporarily`), `discover` (`on`), `send` (`addr`, `name`, `files`, `asText`), `accept` /
+`reject` / `cancel` (`id`), `ping`, `quit`. Events: `snapshot`, `transfer`, `endpoint`,
+`visibility`, `discovering`, `pong`, `error`. `asText` sends one small UTF-8 file as text or a link.
+
+A `transfer` carries `id`, `rtype`, `state`, `done`, `meta` and, when it failed, `error`: one of
+`unreachable`, `no_files`, `missing`, `directory`, `unreadable`, `file_changed`, `lost`,
+`stalled`, `timeout`, `no_space`, `unsupported`, `refused`, `save_failed`, `incomplete`,
+`peer_cancelled`. A decline is state `Rejected`, not an error. An id names a transfer, not an
+address.
+
+Daemon arguments: `--download-dir`, `--port`, `--name`.

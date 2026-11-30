@@ -78,10 +78,10 @@ Item {
         return `${m}:${String(s).padStart(2, "0")}`;
     }
     function fileLabel(paths: var): string {
-        return paths.length === 1 ? String(paths[0]).split("/").pop() : Translation.tr("%1 files").arg(paths.length);
+        return paths.length === 1 ? QuickShareService.label(String(paths[0]).split("/").pop()) : Translation.tr("%1 files").arg(paths.length);
     }
 
-    readonly property string title: root.mode === "request" ? (root.meta(root.request).source?.name ?? Translation.tr("A nearby device"))
+    readonly property string title: root.mode === "request" ? (root.meta(root.request).source?.name || Translation.tr("A nearby device"))
         : root.mode === "moving" ? (QuickShareService.describe(root.moving) || Translation.tr("Transfer"))
         : root.mode === "choose" ? Translation.tr("Send %1").arg(root.fileLabel(QuickShareService.pending))
         : Translation.tr("Quick Share")

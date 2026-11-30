@@ -593,7 +593,9 @@ FloatingWindow {
                                                         const pin = row.waiting && row.meta.pin_code ? Translation.tr("PIN %1").arg(row.meta.pin_code) : "";
                                                         const st = row.finished ? Translation.tr("Done")
                                                             : row.waiting ? Translation.tr("wants to share")
-                                                            : row.modelData.done ? Translation.tr("Stopped")
+                                                            : row.modelData.state === "Rejected" ? Translation.tr("Declined")
+                                                            : row.modelData.state === "Cancelled" ? Translation.tr("Cancelled")
+                                                            : row.modelData.done ? QuickShareService.reason(row.modelData.error)
                                                             : row.inbound ? Translation.tr("Receiving") : Translation.tr("Sending");
                                                         return [who, st, pin].filter(x => x !== "").join(" · ");
                                                     }

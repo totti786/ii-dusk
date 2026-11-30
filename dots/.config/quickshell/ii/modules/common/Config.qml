@@ -3974,6 +3974,8 @@ Singleton {
             property JsonObject quickShare: JsonObject {
                 property bool enable: false
                 property string downloadDir: ""
+                // Shown to other devices; empty means the computer's name.
+                property string deviceName: ""
                 // Fixed, so a firewall rule can match. Falls back to a random port if taken.
                 property int port: 47321
                 // Names of devices sent to, newest first.

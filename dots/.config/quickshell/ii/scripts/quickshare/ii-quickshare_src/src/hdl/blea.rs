@@ -18,14 +18,17 @@ pub struct BleAdvertiser {
 }
 
 impl BleAdvertiser {
-    pub async fn new() -> Result<Self, anyhow::Error> {
+    /// `None` when Bluetooth is off. Turning it on is the user's decision.
+    pub async fn new() -> Result<Option<Self>, anyhow::Error> {
         let session = bluer::Session::new().await?;
         let adapter = session.default_adapter().await?;
-        adapter.set_powered(true).await?;
+        if !adapter.is_powered().await? {
+            return Ok(None);
+        }
 
-        Ok(Self {
+        Ok(Some(Self {
             adapter: Arc::new(adapter),
-        })
+        }))
     }
 
     pub async fn run(&self, ctk: CancellationToken) -> Result<(), anyhow::Error> {
