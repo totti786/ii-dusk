@@ -396,13 +396,15 @@ Singleton {
         const port = Number(Config.options?.quickShare?.port ?? 0);
         const name = root.deviceName;
         const args = (dir !== "" ? ` --download-dir '${dir.replace(/'/g, "'\\''")}'` : "")
-            + (name !== "" ? ` --name '${name.replace(/'/g, "'\\''")}'` : "")
             + (port > 0 ? ` --port ${port}` : "");
+        // A daemon from before --name exits on it, and one is still installed until the
+        // rebuild an update asks for: the name is passed only to a binary that lists it.
         startProc.command = ["sh", "-c",
             `pgrep -x ii-quickshare >/dev/null && exit 0; rm -f "$XDG_RUNTIME_DIR/ii-quickshare.sock"; ` +
             `l="\${XDG_STATE_HOME:-$HOME/.local/state}/quickshell"; mkdir -p "$l"; ` +
             `[ -f "$l/ii-quickshare.log" ] && mv -f "$l/ii-quickshare.log" "$l/ii-quickshare.log.1"; ` +
-            `setsid '${root.binary}'${args} >"$l/ii-quickshare.log" 2>&1 &`];
+            `if [ -n "$1" ] && '${root.binary}' --help 2>/dev/null | grep -q -e --name; then set -- --name "$1"; else set --; fi; ` +
+            `setsid '${root.binary}'${args} "$@" >"$l/ii-quickshare.log" 2>&1 &`, "sh", name];
         startProc.running = true;
     }
 
