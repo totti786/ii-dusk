@@ -50,7 +50,11 @@ Item {
         health: Translation.tr("Disks, temperatures, failed services, crashes and the journal"),
         usage: Translation.tr("Screen time, app limits and battery usage"),
         modes: Translation.tr("Modes and routines that change several settings at once"),
-        packages: Translation.tr("Installed packages, updates and the AUR")
+        packages: Translation.tr("Installed packages, updates and the AUR"),
+        email: Translation.tr("Read, search and send your Gmail"),
+        calendar: Translation.tr("Your timetable and events by day, week or month"),
+        gamecenter: Translation.tr("Launch your games, with compatibility and performance settings"),
+        vitals: Translation.tr("Health data shared from your phone")
     })
 
     /// What opens each app from the keyboard. Apps with none are opened from here or search.
@@ -63,16 +67,17 @@ Item {
         torrents: "Super + Ctrl + E", bluetoothManager: "Ctrl + Alt + B", monitor: "Ctrl + Alt + M",
         health: "Ctrl + Alt + H", usage: "Super + Alt + U", modes: "Super + Alt + Y",
         packages: "Ctrl + Alt + U", weather: "Super + Ctrl + F", youtube: "Super + Ctrl + U",
-        wikipedia: "Super + Ctrl + N", camera: "Ctrl + Alt + C"
+        wikipedia: "Super + Ctrl + N", camera: "Ctrl + Alt + C", gamecenter: "Super + Ctrl + Shift + G",
+        vitals: "Super + H"
     })
 
     readonly property var groups: [
-        { name: Translation.tr("Watch and listen"), ids: ["mediator", "music", "audioPlayer", "youtube", "syncplay", "gallery", "camera"] },
+        { name: Translation.tr("Watch and listen"), ids: ["mediator", "music", "audioPlayer", "youtube", "syncplay", "gallery", "camera", "gamecenter"] },
         { name: Translation.tr("Sound"), ids: ["mixer", "easyEffects", "patchbay", "audioRecorder", "soundscapes", "qanun"] },
         { name: Translation.tr("Read and learn"), ids: ["books", "quran", "diwan", "anki", "wikipedia"] },
-        { name: Translation.tr("Day to day"), ids: ["notes", "clock", "panadoro", "calculator", "weather"] },
+        { name: Translation.tr("Day to day"), ids: ["notes", "clock", "panadoro", "calculator", "weather", "email", "calendar"] },
         { name: Translation.tr("Files and devices"), ids: ["fileManager", "downloads", "torrents", "quickshare", "bluetoothManager", "discordoVoice"] },
-        { name: Translation.tr("System"), ids: ["monitor", "health", "usage", "modes", "packages"] }
+        { name: Translation.tr("System"), ids: ["monitor", "health", "usage", "modes", "packages", "vitals"] }
     ]
 
     property string query: ""
