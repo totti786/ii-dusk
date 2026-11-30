@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
 import qs.services
 
 Rectangle {
@@ -62,16 +63,18 @@ Rectangle {
     property bool deleteMode: false
 
     // Edit form states
-    property string editTimeHour: "08"
-    property string editTimeMinute: "00"
+    property int editHour: 8
+    property int editMinute: 0
     property string editLabel: ""
     property var editDays: [false, false, false, false, false, false, false]
 
     function openEdit(index, alarm) {
         root.editingIndex = index;
-        root.editTimeHour = alarm.time.split(":")[0] || "08";
-        root.editTimeMinute = alarm.time.split(":")[1] || "00";
+        const parts = alarm.time.split(":").map(Number);
+        root.editHour = parts[0] || 0;
+        root.editMinute = parts[1] || 0;
         root.editLabel = alarm.label || "";
+        labelInput.text = root.editLabel;
         root.editDays = [...alarm.days];
         root.deleteMode = false;
         root.mode = "edit";
@@ -80,12 +83,25 @@ Rectangle {
     function openAdd() {
         let now = new Date();
         root.editingIndex = -1;
-        root.editTimeHour = now.getHours().toString().padStart(2, '0');
-        root.editTimeMinute = now.getMinutes().toString().padStart(2, '0');
+        root.editHour = now.getHours();
+        root.editMinute = now.getMinutes();
         root.editLabel = "";
+        labelInput.text = "";
         root.editDays = [false, false, false, false, false, false, false];
         root.deleteMode = false;
         root.mode = "add";
+    }
+
+    function save() {
+        const timeStr = root.editHour.toString().padStart(2, '0') + ":" + root.editMinute.toString().padStart(2, '0');
+        const labelStr = labelInput.text.trim();
+
+        if (root.mode === "add") {
+            AlarmService.addAlarm(timeStr, labelStr, root.editDays);
+        } else {
+            AlarmService.editAlarm(root.editingIndex, timeStr, labelStr, root.editDays);
+        }
+        root.mode = "list";
     }
 
     function getRemainingTimeText(alarm, now) {
@@ -171,14 +187,9 @@ Rectangle {
         let h = parseInt(parts[0]);
         let m = parts[1] || "00";
 
-        let is12Hour = false;
-        let timeFormat = "";
-        if (Config.options && Config.options.time && Config.options.time.format) {
-            timeFormat = Config.options.time.format;
-            is12Hour = timeFormat.toLowerCase().indexOf("ap") !== -1;
-        }
-        if (is12Hour) {
-            let suffix = h >= 12 ? "PM" : "AM";
+        const timeFormat = Config.options?.time?.format ?? "hh:mm";
+        if (DateUtils.is12HourTimeFormat(timeFormat)) {
+            const suffix = Translation.formatDate(new Date(2000, 0, 1, h), timeFormat.includes("AP") ? "AP" : "ap");
             let displayHour = h % 12;
             if (displayHour === 0) displayHour = 12;
             let pad = timeFormat.indexOf("hh") !== -1;
@@ -595,49 +606,26 @@ Rectangle {
                 color: Appearance.colors.colOnSurface
             }
 
-            // Input Row: Hour : Minute | Label
-            RowLayout {
+            AlarmTimeInput {
+                Layout.alignment: Qt.AlignHCenter
+                hour: root.editHour
+                minute: root.editMinute
+                nextItem: labelInput
+                onEdited: (hour, minute) => {
+                    root.editHour = hour;
+                    root.editMinute = minute;
+                }
+                onAccepted: root.save()
+                onCancelled: root.mode = "list"
+            }
+
+            MaterialTextField {
+                id: labelInput
                 Layout.fillWidth: true
-                spacing: 8
-
-                // Hour Field
-                MaterialTextField {
-                    id: hourInput
-                    Layout.preferredWidth: 64
-                    Layout.minimumWidth: 64
-                    placeholderText: "HH"
-                    text: root.editTimeHour
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    wrapMode: TextEdit.NoWrap
-                }
-
-                StyledText {
-                    text: ":"
-                    font.weight: Font.Bold
-                    font.pixelSize: Appearance.font.pixelSize.large
-                    color: Appearance.colors.colOnSurface
-                }
-
-                // Minute Field
-                MaterialTextField {
-                    id: minuteInput
-                    Layout.preferredWidth: 64
-                    Layout.minimumWidth: 64
-                    placeholderText: "MM"
-                    text: root.editTimeMinute
-                    inputMethodHints: Qt.ImhDigitsOnly
-                    wrapMode: TextEdit.NoWrap
-                }
-
-                // Label Field
-                MaterialTextField {
-                    id: labelInput
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 80
-                    placeholderText: Translation.tr("Alarm Label")
-                    text: root.editLabel
-                    wrapMode: TextEdit.NoWrap
-                }
+                placeholderText: Translation.tr("Alarm Label")
+                text: root.editLabel
+                wrapMode: TextEdit.NoWrap
+                onAccepted: root.save()
             }
 
             // Weekday dot selector buttons
@@ -778,26 +766,7 @@ Rectangle {
                         }
                     }
 
-                    onClicked: {
-                        // JS Validation
-                        let h = parseInt(hourInput.text);
-                        let m = parseInt(minuteInput.text);
-
-                        if (isNaN(h) || h < 0 || h > 23 || isNaN(m) || m < 0 || m > 59) {
-                            console.log("Invalid alarm time input:", hourInput.text, ":", minuteInput.text);
-                            return;
-                        }
-
-                        let timeStr = h.toString().padStart(2, '0') + ":" + m.toString().padStart(2, '0');
-                        let labelStr = labelInput.text.trim();
-
-                        if (root.mode === "add") {
-                            AlarmService.addAlarm(timeStr, labelStr, root.editDays);
-                        } else {
-                            AlarmService.editAlarm(root.editingIndex, timeStr, labelStr, root.editDays);
-                        }
-                        root.mode = "list";
-                    }
+                    onClicked: root.save()
                 }
             }
         }
