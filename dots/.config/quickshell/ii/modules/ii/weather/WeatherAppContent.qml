@@ -72,7 +72,6 @@ FocusScope {
     property bool settingsOpen: false
     property bool locationSheetOpen: false
 
-
     Component.onCompleted: {
         root.currentTab = root.initialTab();
         root.shownTab = root.currentTab;
@@ -200,42 +199,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: WeatherStyle.paneGap
-        anchors.topMargin: WeatherStyle.gapTiny
         spacing: WeatherStyle.gapTiny
-
-        ClockTopBar {
-            id: topBar
-            Layout.fillWidth: true
-            title: root.settingsOpen ? "Weather settings" : (root.currentTabInfo?.label ?? "Weather")
-            subtitle: root.settingsOpen ? "Sources, place, units and refresh" : (pageLoader.item?.pageSubtitle ?? "Weather for ii")
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: {
-                root.settingsOpen = false;
-                Qt.callLater(() => root.forceActiveFocus());
-            }
-            onRailToggled: root.railCollapsed = !root.railCollapsed
-            onCloseRequested: root.closeRequested()
-
-            WeatherChip {
-                visible: !root.settingsOpen
-                iconName: "location_on"
-                label: root.compact ? "" : root.locationLabel
-                compact: true
-                onClicked: root.toggleLocationSheet()
-
-                StyledToolTip {
-                    text: root.locationLabel
-                }
-            }
-
-            ClockIconButton {
-                symbol: WeatherAppService.loading ? "sync" : "refresh"
-                tooltip: WeatherAppService.loading ? "Updating weather…" : "Refresh weather (Ctrl+R)"
-                onClicked: WeatherAppService.refresh(true)
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -246,6 +210,10 @@ FocusScope {
                 settingsTooltip: "Weather settings"
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
+                brandTitle: Translation.tr("Weather")
+                brandSymbol: "cloud"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railCollapsed = !root.railCollapsed
                 Layout.rightMargin: WeatherStyle.paneGap
                 visible: !root.compact
                 tabs: root.tabs
@@ -262,180 +230,223 @@ FocusScope {
             }
 
             ColumnLayout {
-                id: pageColumn
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !(root.compact && root.sideSheetOpen)
                 spacing: WeatherStyle.paneGap
 
-                Rectangle {
+                ClockTopBar {
+                    id: topBar
                     Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? 38 : 0
-                    visible: WeatherAppService.hasData && WeatherAppService.error.length > 0
-                    radius: WeatherStyle.radiusSmall
-                    color: WeatherStyle.alpha(WeatherStyle.colErrorContainer, 0.72)
+                    title: root.settingsOpen ? "Weather settings" : (root.currentTabInfo?.label ?? "Weather")
+                    subtitle: root.settingsOpen ? "Sources, place, units and refresh" : (pageLoader.item?.pageSubtitle ?? "Weather for ii")
+                    showBack: root.settingsOpen
+                    onBackRequested: {
+                        root.settingsOpen = false;
+                        Qt.callLater(() => root.forceActiveFocus());
+                    }
+                    onCloseRequested: root.closeRequested()
 
-                    RowLayout {
-                        anchors {
-                            fill: parent
-                            leftMargin: 12
-                            rightMargin: 8
-                        }
-                        spacing: WeatherStyle.gapSmall
+                    WeatherChip {
+                        visible: !root.settingsOpen
+                        iconName: "location_on"
+                        label: root.compact ? "" : root.locationLabel
+                        compact: true
+                        onClicked: root.toggleLocationSheet()
 
-                        MaterialSymbol {
-                            text: "error"
-                            iconSize: 17
-                            fill: 1
-                            color: WeatherStyle.colOnErrorContainer
+                        StyledToolTip {
+                            text: root.locationLabel
                         }
+                    }
 
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: WeatherAppService.error
-                            font.pixelSize: WeatherStyle.textTiny
-                            color: WeatherStyle.colOnErrorContainer
-                            elide: Text.ElideRight
-                        }
-
-                        RippleButton {
-                            implicitHeight: 26
-                            leftPadding: 8
-                            rightPadding: 8
-                            buttonRadius: WeatherStyle.radiusFull
-                            colBackground: "transparent"
-                            colBackgroundHover: WeatherStyle.alpha(WeatherStyle.colOnErrorContainer, 0.1)
-                            onClicked: WeatherAppService.refresh(true)
-                            contentItem: StyledText {
-                                text: "Retry"
-                                font.pixelSize: WeatherStyle.textTiny
-                                font.weight: Font.DemiBold
-                                color: WeatherStyle.colOnErrorContainer
-                            }
-                        }
-
-                        WeatherIconButton {
-                            symbol: "close"
-                            tooltip: "Dismiss"
-                            size: 28
-                            iconSize: 15
-                            colIcon: WeatherStyle.colOnErrorContainer
-                            onClicked: WeatherAppService.dismissError()
-                        }
+                    ClockIconButton {
+                        symbol: WeatherAppService.loading ? "sync" : "refresh"
+                        tooltip: WeatherAppService.loading ? "Updating weather…" : "Refresh weather (Ctrl+R)"
+                        onClicked: WeatherAppService.refresh(true)
                     }
                 }
 
-                Item {
-                    id: pageArea
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    WeatherEmptyState {
-                        anchors.fill: parent
-                        visible: !WeatherAppService.hasData
-                        icon: WeatherAppService.missingKey ? "key" : (WeatherAppService.loading ? "cloud_sync" : (WeatherAppService.error.length > 0 ? "cloud_off" : "cloud"))
-                        title: WeatherAppService.missingKey
-                            ? "An API key is needed"
-                            : (WeatherAppService.loading
-                                ? "Fetching the forecast…"
-                                : (WeatherAppService.error.length > 0 ? "Couldn't fetch weather" : "No forecast yet"))
-                        message: WeatherAppService.missingKey
-                            ? `${WeatherAppService.currentProvider.name} needs a key before it can answer. Add one in Settings, or switch to a free source.`
-                            : (WeatherAppService.loading
-                                ? `Asking ${WeatherAppService.currentProvider.name} for ${root.locationLabel}.`
-                                : (WeatherAppService.error.length > 0
-                                    ? WeatherAppService.error
-                                    : "Open Settings to choose a source and a place."))
-                        busy: WeatherAppService.loading
+                    ColumnLayout {
+                        id: pageColumn
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !(root.compact && root.sideSheetOpen)
+                        spacing: WeatherStyle.paneGap
 
-                        WeatherChip {
-                            visible: WeatherAppService.error.length > 0 || WeatherAppService.missingKey
-                            iconName: "refresh"
-                            label: "Retry"
-                            onClicked: WeatherAppService.refresh(true)
-                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: visible ? 38 : 0
+                            visible: WeatherAppService.hasData && WeatherAppService.error.length > 0
+                            radius: WeatherStyle.radiusSmall
+                            color: WeatherStyle.alpha(WeatherStyle.colErrorContainer, 0.72)
 
-                        WeatherChip {
-                            visible: WeatherAppService.error.length > 0 || WeatherAppService.missingKey
-                            iconName: "settings"
-                            label: "Settings"
-                            onClicked: root.settingsOpen = true
-                        }
-                    }
+                            RowLayout {
+                                anchors {
+                                    fill: parent
+                                    leftMargin: 12
+                                    rightMargin: 8
+                                }
+                                spacing: WeatherStyle.gapSmall
 
-                    Loader {
-                        id: pageLoader
-                        anchors.fill: parent
-                        visible: WeatherAppService.hasData
-                        focus: !root.settingsOpen && !root.locationSheetOpen
-                        sourceComponent: root.tabComponents[root.shownTab] ?? null
-                    }
+                                MaterialSymbol {
+                                    text: "error"
+                                    iconSize: 17
+                                    fill: 1
+                                    color: WeatherStyle.colOnErrorContainer
+                                }
 
-                    Item {
-                        id: settingsHost
-                        anchors.fill: parent
-                        z: 10
-                        opacity: root.settingsOpen ? 1 : 0
-                        visible: opacity > 0
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: WeatherAppService.error
+                                    font.pixelSize: WeatherStyle.textTiny
+                                    color: WeatherStyle.colOnErrorContainer
+                                    elide: Text.ElideRight
+                                }
 
-                        Behavior on opacity {
-                            enabled: !WeatherStyle.reducedMotion
-                            NumberAnimation {
-                                duration: root.settingsOpen ? WeatherStyle.motionEnter.duration : WeatherStyle.motionExit.duration
-                                easing.type: Easing.BezierSpline
-                                easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                                RippleButton {
+                                    implicitHeight: 26
+                                    leftPadding: 8
+                                    rightPadding: 8
+                                    buttonRadius: WeatherStyle.radiusFull
+                                    colBackground: "transparent"
+                                    colBackgroundHover: WeatherStyle.alpha(WeatherStyle.colOnErrorContainer, 0.1)
+                                    onClicked: WeatherAppService.refresh(true)
+                                    contentItem: StyledText {
+                                        text: "Retry"
+                                        font.pixelSize: WeatherStyle.textTiny
+                                        font.weight: Font.DemiBold
+                                        color: WeatherStyle.colOnErrorContainer
+                                    }
+                                }
+
+                                WeatherIconButton {
+                                    symbol: "close"
+                                    tooltip: "Dismiss"
+                                    size: 28
+                                    iconSize: 15
+                                    colIcon: WeatherStyle.colOnErrorContainer
+                                    onClicked: WeatherAppService.dismissError()
+                                }
                             }
                         }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            color: WeatherStyle.colWindow
+                        Item {
+                            id: pageArea
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            WeatherEmptyState {
+                                anchors.fill: parent
+                                visible: !WeatherAppService.hasData
+                                icon: WeatherAppService.missingKey ? "key" : (WeatherAppService.loading ? "cloud_sync" : (WeatherAppService.error.length > 0 ? "cloud_off" : "cloud"))
+                                title: WeatherAppService.missingKey
+                                    ? "An API key is needed"
+                                    : (WeatherAppService.loading
+                                        ? "Fetching the forecast…"
+                                        : (WeatherAppService.error.length > 0 ? "Couldn't fetch weather" : "No forecast yet"))
+                                message: WeatherAppService.missingKey
+                                    ? `${WeatherAppService.currentProvider.name} needs a key before it can answer. Add one in Settings, or switch to a free source.`
+                                    : (WeatherAppService.loading
+                                        ? `Asking ${WeatherAppService.currentProvider.name} for ${root.locationLabel}.`
+                                        : (WeatherAppService.error.length > 0
+                                            ? WeatherAppService.error
+                                            : "Open Settings to choose a source and a place."))
+                                busy: WeatherAppService.loading
+
+                                WeatherChip {
+                                    visible: WeatherAppService.error.length > 0 || WeatherAppService.missingKey
+                                    iconName: "refresh"
+                                    label: "Retry"
+                                    onClicked: WeatherAppService.refresh(true)
+                                }
+
+                                WeatherChip {
+                                    visible: WeatherAppService.error.length > 0 || WeatherAppService.missingKey
+                                    iconName: "settings"
+                                    label: "Settings"
+                                    onClicked: root.settingsOpen = true
+                                }
+                            }
+
+                            Loader {
+                                id: pageLoader
+                                anchors.fill: parent
+                                visible: WeatherAppService.hasData
+                                focus: !root.settingsOpen && !root.locationSheetOpen
+                                sourceComponent: root.tabComponents[root.shownTab] ?? null
+                            }
+
+                            Item {
+                                id: settingsHost
+                                anchors.fill: parent
+                                z: 10
+                                opacity: root.settingsOpen ? 1 : 0
+                                visible: opacity > 0
+
+                                Behavior on opacity {
+                                    enabled: !WeatherStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: root.settingsOpen ? WeatherStyle.motionEnter.duration : WeatherStyle.motionExit.duration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                                    }
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: WeatherStyle.colWindow
+                                }
+
+                                Loader {
+                                    id: settingsLoader
+                                    anchors.fill: parent
+                                    active: settingsHost.visible
+                                    sourceComponent: settingsComponent
+                                }
+                            }
+                        }
+
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
+                        }
+                    }
+
+                    // ── Location sheet ─────────────────────────────────────────
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: root.sideSheetOpen
+                            ? (root.compact ? root.width - WeatherStyle.paneGap * 2 : root.sideSheetWidth + WeatherStyle.paneGap)
+                            : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
+
+                        Behavior on Layout.preferredWidth {
+                            enabled: !WeatherStyle.reducedMotion
+                            animation: WeatherStyle.motionDefault.numberAnimation.createObject(this)
                         }
 
                         Loader {
-                            id: settingsLoader
-                            anchors.fill: parent
-                            active: settingsHost.visible
-                            sourceComponent: settingsComponent
+                            id: sheetLoader
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.compact ? root.width - WeatherStyle.paneGap * 2 : root.sideSheetWidth
+                            active: root.sideSheetOpen
+                            sourceComponent: root.chartSheetOpen ? chartSheetComponent : locationSheetComponent
                         }
                     }
-                }
-
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
-
-            // ── Location sheet ─────────────────────────────────────────
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: root.sideSheetOpen
-                    ? (root.compact ? root.width - WeatherStyle.paneGap * 2 : root.sideSheetWidth + WeatherStyle.paneGap)
-                    : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
-
-                Behavior on Layout.preferredWidth {
-                    enabled: !WeatherStyle.reducedMotion
-                    animation: WeatherStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                Loader {
-                    id: sheetLoader
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
-                    }
-                    width: root.compact ? root.width - WeatherStyle.paneGap * 2 : root.sideSheetWidth
-                    active: root.sideSheetOpen
-                    sourceComponent: root.chartSheetOpen ? chartSheetComponent : locationSheetComponent
                 }
             }
         }

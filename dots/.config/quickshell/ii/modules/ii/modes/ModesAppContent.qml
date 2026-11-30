@@ -330,43 +330,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("Modes & Routines settings")
-                : root.detailOpen ? (root.page?.detailTitle ?? "")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.settingsOpen || root.detailOpen ? "" : (root.page?.pageSubtitle ?? "")
-            subtitleOpacity: pageHost.opacity
-            showBack: root.settingsOpen || root.detailOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            showClose: !root.embedded
-            railExpanded: root.railExpanded
-            onBackRequested: root.goBack()
-            onRailToggled: root.appState.railExpanded = !root.appState.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            // The open editor's own actions (duplicate, reset, delete) as icon buttons,
-            // the way a sheet keeps its secondary actions in its header.
-            Repeater {
-                model: root.detailOpen ? (root.page?.detailActions ?? []) : []
-
-                delegate: ClockIconButton {
-                    id: detailAction
-                    required property var modelData
-
-                    symbol: detailAction.modelData.symbol
-                    tooltip: detailAction.modelData.tooltip
-                    colBackground: detailAction.modelData.danger ? ClockStyle.colErrorContainer : "transparent"
-                    colBackgroundHover: detailAction.modelData.danger ? ClockStyle.colErrorContainerHover : ClockStyle.colSurfaceHover
-                    colRipple: detailAction.modelData.danger ? Appearance.colors.colErrorContainerActive : ClockStyle.colSurfaceActive
-                    colIcon: detailAction.modelData.danger ? ClockStyle.colOnErrorContainer : ClockStyle.colOnSurfaceVariant
-                    onClicked: root.page?.triggerDetailAction?.(detailAction.modelData.id)
-                }
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -377,6 +341,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Modes")
+                brandSymbol: "routine"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.appState.railExpanded = !root.appState.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -397,6 +365,38 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("Modes & Routines settings")
+                        : root.detailOpen ? (root.page?.detailTitle ?? "")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.settingsOpen || root.detailOpen ? "" : (root.page?.pageSubtitle ?? "")
+                    subtitleOpacity: pageHost.opacity
+                    showBack: root.settingsOpen || root.detailOpen
+                    showClose: !root.embedded
+                    onBackRequested: root.goBack()
+                    onCloseRequested: root.closeRequested()
+
+                    // The open editor's own actions (duplicate, reset, delete) as icon buttons,
+                    // the way a sheet keeps its secondary actions in its header.
+                    Repeater {
+                        model: root.detailOpen ? (root.page?.detailActions ?? []) : []
+
+                        delegate: ClockIconButton {
+                            id: detailAction
+                            required property var modelData
+
+                            symbol: detailAction.modelData.symbol
+                            tooltip: detailAction.modelData.tooltip
+                            colBackground: detailAction.modelData.danger ? ClockStyle.colErrorContainer : "transparent"
+                            colBackgroundHover: detailAction.modelData.danger ? ClockStyle.colErrorContainerHover : ClockStyle.colSurfaceHover
+                            colRipple: detailAction.modelData.danger ? Appearance.colors.colErrorContainerActive : ClockStyle.colSurfaceActive
+                            colIcon: detailAction.modelData.danger ? ClockStyle.colOnErrorContainer : ClockStyle.colOnSurfaceVariant
+                            onClicked: root.page?.triggerDetailAction?.(detailAction.modelData.id)
+                        }
+                    }
+                }
 
                 Item {
                     id: pageArea

@@ -306,29 +306,28 @@ ApplicationWindow {
         }
         Keys.onReleased: event => root.releaseKey(event)
 
-        Rectangle {
-            anchors.fill: parent
-            color: "transparent"
-            radius: Appearance.rounding.windowRounding
-            border.width: 1
-            border.color: Appearance.colors.colOutlineVariant
-        }
-
         ColumnLayout {
             id: mainColumn
             anchors.fill: parent
-            anchors.margins: 16
+            anchors.margins: 12
             spacing: 12
 
             // Top bar: View switch on left, Settings button on right (mirrors Cheatsheet chrome).
             Item {
                 id: topBar
                 Layout.fillWidth: true
-                implicitHeight: Math.max(timetableViewSwitch.implicitHeight, settingsButton.implicitHeight, 40)
+                implicitHeight: Math.max(timetableViewSwitch.implicitHeight + 16, 64)
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Math.round(26 * Appearance.rounding.scale)
+                    color: Appearance.colors.colLayer1
+                }
 
                 TimetableViewSwitch {
                     id: timetableViewSwitch
                     anchors.left: parent.left
+                    anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     sessionMode: root.sessionMode
                     showShortcutHints: root.hintsVisible
@@ -354,6 +353,7 @@ ApplicationWindow {
                     implicitHeight: 40
                     buttonRadius: Appearance.rounding.full
                     anchors.right: parent.right
+                    anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: Qt.quit()
 

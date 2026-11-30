@@ -44,5 +44,7 @@ RippleButton {
     StyledToolTip {
         text: root.tooltip
         extraVisibleCondition: root.tooltip.length > 0
+        // These sit in app windows, where no shell overlay has to be open
+        requireOverlay: false
     }
 }

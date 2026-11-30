@@ -119,6 +119,7 @@ PanelWindow {
 
             ClockTopBar {
                 Layout.fillWidth: true
+                pane: false
                 title: Translation.tr("System")
                 subtitle: MonitorService.paused ? Translation.tr("Paused  ·  press Space to resume")
                     : MonitorService.live ? `${MonitorService.host}  ·  ${MonitorService.kernel}  ·  ${Translation.tr("up %1").arg(Fmt.duration(MonitorService.uptime))}`

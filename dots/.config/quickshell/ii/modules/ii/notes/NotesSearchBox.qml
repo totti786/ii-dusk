@@ -8,10 +8,8 @@ import qs.modules.common.widgets
 /**
  * The search field, built like the Cheatsheet mail sidebar's.
  *
- * An outlined pill rather than a filled box: the rail it sits in is already a filled
- * surface, and a second fill on top of it reads as a dent. The outline brightens on hover
- * and focus, and the surface behind it takes a five-percent tint on hover — the same two
- * signals, in the same order, that the mail sidebar gives.
+ * A filled pill on the window, like the other apps' search fields: it takes a brighter
+ * surface while it is typed in, and a five-percent tint on hover.
  */
 Rectangle {
     id: root
@@ -33,16 +31,12 @@ Rectangle {
         input.focus = false;
     }
 
-    implicitHeight: 56
+    implicitHeight: 52
     // Capped rather than a raw half-height: the project's rule for anything this tall.
     radius: NotesMetrics.pillRadius(root.implicitHeight)
-    color: "transparent"
-    border.width: 1
-    border.color: hoverArea.containsMouse || input.activeFocus
-        ? Appearance.colors.colOutline
-        : Appearance.colors.colOutlineVariant
+    color: input.activeFocus ? Appearance.m3colors.m3surfaceContainerHighest : Appearance.colors.colLayer1
 
-    Behavior on border.color {
+    Behavior on color {
         animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(root)
     }
 

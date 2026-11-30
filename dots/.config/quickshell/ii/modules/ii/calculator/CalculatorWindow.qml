@@ -584,6 +584,8 @@ FloatingWindow {
 
         ClockTopBar {
             Layout.fillWidth: true
+            Layout.margins: ClockStyle.paneGap
+            Layout.bottomMargin: 0
             title: Translation.tr("Calculator")
             subtitle: root.scientific ? Translation.tr("Scientific") : ""
             onCloseRequested: root.closeRequested()

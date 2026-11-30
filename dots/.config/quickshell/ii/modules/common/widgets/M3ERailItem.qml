@@ -255,5 +255,7 @@ RippleButton {
     StyledToolTip {
         text: root.label
         extraVisibleCondition: root.collapsed
+        // A sidebar is its own window's: no shell overlay has to be open
+        requireOverlay: false
     }
 }

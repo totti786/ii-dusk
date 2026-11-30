@@ -175,26 +175,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.pageTitle
-            subtitle: root.pageSubtitle
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            ClockIconButton {
-                visible: root.compact
-                symbol: "settings"
-                tooltip: Translation.tr("Settings")
-                toggled: root.settingsOpen
-                onClicked: root.toggleSettings()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -205,6 +186,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Soundscapes")
+                brandSymbol: "waves"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.settingsOpen ? "" : root.currentTab
@@ -226,73 +211,100 @@ FocusScope {
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
 
-                Item {
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.pageTitle
+                    subtitle: root.pageSubtitle
+                    onCloseRequested: root.closeRequested()
+
+                    ClockIconButton {
+                        visible: root.compact
+                        symbol: "settings"
+                        tooltip: Translation.tr("Settings")
+                        toggled: root.settingsOpen
+                        onClicked: root.toggleSettings()
+                    }
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Loader {
-                        id: pageLoader
-                        anchors.fill: parent
-                        sourceComponent: root.settingsOpen ? settingsComponent
-                            : root.currentTab === "mix" ? mixComponent
-                            : root.currentTab === "presets" ? presetsComponent : soundsComponent
-                        onSourceComponentChanged: if (!ClockStyle.reducedMotion) pageFade.restart()
-                        NumberAnimation {
-                            id: pageFade
-                            target: pageLoader
-                            property: "opacity"
-                            from: 0
-                            to: 1
-                            duration: 220
-                            easing.type: Easing.OutCubic
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: ClockStyle.paneGap
+
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            Loader {
+                                id: pageLoader
+                                anchors.fill: parent
+                                sourceComponent: root.settingsOpen ? settingsComponent
+                                    : root.currentTab === "mix" ? mixComponent
+                                    : root.currentTab === "presets" ? presetsComponent : soundsComponent
+                                onSourceComponentChanged: if (!ClockStyle.reducedMotion) pageFade.restart()
+                                NumberAnimation {
+                                    id: pageFade
+                                    target: pageLoader
+                                    property: "opacity"
+                                    from: 0
+                                    to: 1
+                                    duration: 220
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
+
+                            NowPlayingDock {
+                                anchors {
+                                    left: parent.left
+                                    right: parent.right
+                                    bottom: parent.bottom
+                                    margins: ClockStyle.gap
+                                }
+                                compact: root.compact
+                                shown: SoundscapesService.hasMix && root.currentTab !== "mix" && !root.settingsOpen
+                                onOpenMix: root.selectTab("mix")
+                            }
+                        }
+
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.settingsOpen ? "" : root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
                         }
                     }
 
-                    NowPlayingDock {
-                        anchors {
-                            left: parent.left
-                            right: parent.right
-                            bottom: parent.bottom
-                            margins: ClockStyle.gap
+                    // The side sheet's slot animates its width; the sheet inside keeps its own width
+                    // pinned to the right, so it slides in instead of reflowing.
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
+
+                        Behavior on Layout.preferredWidth {
+                            enabled: !ClockStyle.reducedMotion
+                            animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
                         }
-                        compact: root.compact
-                        shown: SoundscapesService.hasMix && root.currentTab !== "mix" && !root.settingsOpen
-                        onOpenMix: root.selectTab("mix")
+
+                        ClockSidePanel {
+                            id: sidePanel
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.sheetWidth
+                        }
                     }
-                }
-
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.settingsOpen ? "" : root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
-
-            // The side sheet's slot animates its width; the sheet inside keeps its own width
-            // pinned to the right, so it slides in instead of reflowing.
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
-
-                Behavior on Layout.preferredWidth {
-                    enabled: !ClockStyle.reducedMotion
-                    animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ClockSidePanel {
-                    id: sidePanel
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
-                    }
-                    width: root.sheetWidth
                 }
             }
         }

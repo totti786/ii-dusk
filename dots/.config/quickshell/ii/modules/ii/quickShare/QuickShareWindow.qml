@@ -109,12 +109,11 @@ FloatingWindow {
         }
     }
 
-    // The frame the Clock app gives its content: a pane gap all round, tight under the bar.
+    // The frame every app gives its content: a pane gap all round and between the panes.
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
-        spacing: ClockStyle.gapTiny
+        spacing: ClockStyle.paneGap
 
         ClockTopBar {
             Layout.fillWidth: true

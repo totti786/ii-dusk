@@ -183,31 +183,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        QanunTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("Qanun settings") : (root.currentTabInfo?.label ?? "Qanun")
-            subtitle: root.settingsOpen ? "" : (pageLoader.item?.pageSubtitle ?? "")
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: QanunStore.setUi("railExpanded", !root.railExpanded)
-            onCloseRequested: root.closeRequested()
-
-            ClockIconButton {
-                symbol: "volume_off"
-                tooltip: Translation.tr("Stop all audio")
-                onClicked: QanunStore.stopAllAudio()
-            }
-            ClockIconButton {
-                symbol: "help"
-                tooltip: Translation.tr("Qanun is a tuner, metronome, maqam reference, library, recorder and note trainer")
-                onClicked: root.settingsOpen = true
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -218,6 +194,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Qanun")
+                brandSymbol: "music_note"
+                canToggle: root.canExpandRail
+                onToggleRequested: QanunStore.setUi("railExpanded", !root.railExpanded)
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -238,6 +218,26 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                QanunTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("Qanun settings") : (root.currentTabInfo?.label ?? "Qanun")
+                    subtitle: root.settingsOpen ? "" : (pageLoader.item?.pageSubtitle ?? "")
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+
+                    ClockIconButton {
+                        symbol: "volume_off"
+                        tooltip: Translation.tr("Stop all audio")
+                        onClicked: QanunStore.stopAllAudio()
+                    }
+                    ClockIconButton {
+                        symbol: "help"
+                        tooltip: Translation.tr("Qanun is a tuner, metronome, maqam reference, library, recorder and note trainer")
+                        onClicked: root.settingsOpen = true
+                    }
+                }
 
                 Item {
                     id: pageArea

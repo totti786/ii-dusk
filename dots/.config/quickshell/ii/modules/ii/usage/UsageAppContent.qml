@@ -306,25 +306,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("App usage settings")
-                : root.detailOpen ? (root.page?.detailTitle ?? "")
-                : root.setupNeeded ? Translation.tr("App usage")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.settingsOpen || root.detailOpen ? "" : (root.page?.pageSubtitle ?? "")
-            subtitleOpacity: pageHost.opacity
-            showBack: root.settingsOpen || root.detailOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            showClose: !root.embedded
-            railExpanded: root.railExpanded
-            onBackRequested: root.goBack()
-            onRailToggled: root.appState.railExpanded = !root.appState.railExpanded
-            onCloseRequested: root.closeRequested()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -335,6 +317,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Usage")
+                brandSymbol: "query_stats"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.appState.railExpanded = !root.appState.railExpanded
                 visible: !root.compact
                 tabs: root.setupNeeded ? [] : root.tabs
                 currentTab: root.currentTab
@@ -355,6 +341,20 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("App usage settings")
+                        : root.detailOpen ? (root.page?.detailTitle ?? "")
+                        : root.setupNeeded ? Translation.tr("App usage")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.settingsOpen || root.detailOpen ? "" : (root.page?.pageSubtitle ?? "")
+                    subtitleOpacity: pageHost.opacity
+                    showBack: root.settingsOpen || root.detailOpen
+                    showClose: !root.embedded
+                    onBackRequested: root.goBack()
+                    onCloseRequested: root.closeRequested()
+                }
 
                 Item {
                     id: pageArea

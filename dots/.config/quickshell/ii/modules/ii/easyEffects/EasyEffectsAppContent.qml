@@ -185,140 +185,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        EasyEffectsTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("EasyEffects settings")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: {
-                if (root.settingsOpen)
-                    return "";
-                if (!EasyEffects.available)
-                    return Translation.tr("EasyEffects isn't installed");
-                if (!EasyEffects.running)
-                    return EasyEffects.starting ? Translation.tr("Starting EasyEffects…") : Translation.tr("EasyEffects isn't running");
-                const device = deviceView.label;
-                const preset = editor.presetName.length > 0 ? editor.presetName : Translation.tr("no preset");
-                return `${device} · ${preset}${EasyEffects.bypassed && deviceView.isCurrent ? " · " + Translation.tr("bypassed") : ""}`;
-            }
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: root.appState.railExpanded = !root.appState.railExpanded
-            onCloseRequested: root.closeRequested()
-            centerActive: root.currentTab === "presets" && !root.settingsOpen && deviceView.devices.length > 1
-
-            // Which device the Presets page is about: the connected ones, scrolling sideways
-            // when they don't fit.
-            center: [
-                Flickable {
-                    id: deviceScroll
-                    anchors.fill: parent
-                    contentWidth: deviceRow.implicitWidth
-                    contentHeight: height
-                    flickableDirection: Flickable.HorizontalFlick
-                    boundsBehavior: Flickable.StopAtBounds
-                    clip: true
-
-                    TouchpadScrollHandler {
-                        flickable: deviceScroll
-                        orientation: Qt.Horizontal
-                    }
-
-                    Row {
-                        id: deviceRow
-                        // Scrolled by contentX from the left, so the row itself is not mirrored.
-                        LayoutMirroring.enabled: false
-                        height: deviceScroll.height
-                        spacing: EasyEffectsStyle.gapSmall
-
-                        Repeater {
-                            model: deviceView.devices
-
-                            DeviceChip {
-                                required property var modelData
-                                // Centred by hand: a Repeater delegate has no parent yet while it is made
-                                y: Math.round((deviceRow.height - height) / 2)
-                                symbol: deviceView.symbolFor(modelData)
-                                label: Audio.friendlyDeviceName(modelData)
-                                preset: deviceView.savedFor(modelData)
-                                selected: modelData === deviceView.node
-                                playing: modelData === deviceView.current
-                                maxWidth: EasyEffectsStyle.sheetWidth
-                                onTriggered: {
-                                    deviceView.look(modelData === deviceView.current ? "" : modelData.name);
-                                    // Bring the chip into view.
-                                    const left = x;
-                                    const right = x + width;
-                                    if (left < deviceScroll.contentX)
-                                        deviceScroll.contentX = left;
-                                    else if (right > deviceScroll.contentX + deviceScroll.width)
-                                        deviceScroll.contentX = right - deviceScroll.width;
-                                }
-                            }
-                        }
-                    }
-                }
-            ]
-
-            // Output / input: which pipeline every tab works on.
-            EasyEffectsSegmented {
-                visible: !root.settingsOpen && root.currentTab !== "devices"
-                compact: root.compact || root.tightBar
-                current: editor.pipeline
-                options: [
-                    { id: "output", icon: "speaker", label: Translation.tr("Output") },
-                    { id: "input", icon: "mic", label: Translation.tr("Input") }
-                ]
-                onChosen: id => root.setPipeline(id)
-            }
-
-            // The presets page's file actions: the page itself owns what they do.
-            EasyEffectsButton {
-                visible: root.currentTab === "presets" && !root.settingsOpen && EasyEffects.available
-                symbol: "upload_file"
-                label: Translation.tr("Import")
-                iconOnly: root.compact || root.tightBar
-                onClicked: pageLoader.item?.importPreset?.()
-            }
-
-            EasyEffectsButton {
-                visible: root.currentTab === "presets" && !root.settingsOpen && EasyEffects.available
-                iconOnly: true
-                symbol: "folder_open"
-                label: Translation.tr("Open folder")
-                onClicked: Qt.openUrlExternally(`file://${EasyEffects.presetsDir}/${editor.pipeline}`)
-            }
-
-            EasyEffectsButton {
-                visible: EasyEffects.available && !EasyEffects.running
-                variant: "filled"
-                symbol: "play_arrow"
-                label: EasyEffects.starting ? Translation.tr("Starting…") : Translation.tr("Start")
-                enabled: !EasyEffects.starting
-                onClicked: EasyEffects.start()
-            }
-
-            EasyEffectsButton {
-                visible: EasyEffects.running
-                iconOnly: true
-                variant: EasyEffects.bypassed ? "filled" : "tonal"
-                symbol: EasyEffects.bypassed ? "graphic_eq" : "do_not_disturb_on"
-                label: EasyEffects.bypassed ? Translation.tr("Turn effects back on") : Translation.tr("Bypass all effects")
-                onClicked: EasyEffects.toggleBypass()
-            }
-
-            EasyEffectsButton {
-                visible: EasyEffects.available
-                iconOnly: true
-                symbol: "open_in_new"
-                label: Translation.tr("Open EasyEffects' own window")
-                onClicked: EasyEffects.openNativeWindow()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -329,16 +196,16 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: "EasyEffects"
+                brandSymbol: "graphic_eq"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.appState.railExpanded = !root.appState.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
                 expanded: root.railExpanded
                 settingsOpen: root.settingsOpen
                 settingsTooltip: Translation.tr("EasyEffects settings")
-                rowHeight: EasyEffectsStyle.railRowHeight
-                paneRadius: EasyEffectsStyle.radiusPane
-                iconSize: EasyEffectsStyle.iconLarge
-                labelSize: EasyEffectsStyle.textBody
                 badges: root.badges
                 onSelected: tabId => root.selectTab(tabId)
                 onSettingsRequested: root.toggleSettings()
@@ -351,65 +218,206 @@ FocusScope {
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !(root.compact && sidePanel.open)
                 spacing: ClockStyle.paneGap
 
-                Item {
-                    id: pageArea
+                EasyEffectsTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("EasyEffects settings")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: {
+                        if (root.settingsOpen)
+                            return "";
+                        if (!EasyEffects.available)
+                            return Translation.tr("EasyEffects isn't installed");
+                        if (!EasyEffects.running)
+                            return EasyEffects.starting ? Translation.tr("Starting EasyEffects…") : Translation.tr("EasyEffects isn't running");
+                        const device = deviceView.label;
+                        const preset = editor.presetName.length > 0 ? editor.presetName : Translation.tr("no preset");
+                        return `${device} · ${preset}${EasyEffects.bypassed && deviceView.isCurrent ? " · " + Translation.tr("bypassed") : ""}`;
+                    }
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+                    centerActive: root.currentTab === "presets" && !root.settingsOpen && deviceView.devices.length > 1
+
+                    // Which device the Presets page is about: the connected ones, scrolling sideways
+                    // when they don't fit.
+                    center: [
+                        Flickable {
+                            id: deviceScroll
+                            anchors.fill: parent
+                            contentWidth: deviceRow.implicitWidth
+                            contentHeight: height
+                            flickableDirection: Flickable.HorizontalFlick
+                            boundsBehavior: Flickable.StopAtBounds
+                            clip: true
+
+                            TouchpadScrollHandler {
+                                flickable: deviceScroll
+                                orientation: Qt.Horizontal
+                            }
+
+                            Row {
+                                id: deviceRow
+                                // Scrolled by contentX from the left, so the row itself is not mirrored.
+                                LayoutMirroring.enabled: false
+                                height: deviceScroll.height
+                                spacing: EasyEffectsStyle.gapSmall
+
+                                Repeater {
+                                    model: deviceView.devices
+
+                                    DeviceChip {
+                                        required property var modelData
+                                        // Centred by hand: a Repeater delegate has no parent yet while it is made
+                                        y: Math.round((deviceRow.height - height) / 2)
+                                        symbol: deviceView.symbolFor(modelData)
+                                        label: Audio.friendlyDeviceName(modelData)
+                                        preset: deviceView.savedFor(modelData)
+                                        selected: modelData === deviceView.node
+                                        playing: modelData === deviceView.current
+                                        maxWidth: EasyEffectsStyle.sheetWidth
+                                        onTriggered: {
+                                            deviceView.look(modelData === deviceView.current ? "" : modelData.name);
+                                            // Bring the chip into view.
+                                            const left = x;
+                                            const right = x + width;
+                                            if (left < deviceScroll.contentX)
+                                                deviceScroll.contentX = left;
+                                            else if (right > deviceScroll.contentX + deviceScroll.width)
+                                                deviceScroll.contentX = right - deviceScroll.width;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ]
+
+                    // Output / input: which pipeline every tab works on.
+                    EasyEffectsSegmented {
+                        visible: !root.settingsOpen && root.currentTab !== "devices"
+                        compact: root.compact || root.tightBar
+                        current: editor.pipeline
+                        options: [
+                            { id: "output", icon: "speaker", label: Translation.tr("Output") },
+                            { id: "input", icon: "mic", label: Translation.tr("Input") }
+                        ]
+                        onChosen: id => root.setPipeline(id)
+                    }
+
+                    // The presets page's file actions: the page itself owns what they do.
+                    EasyEffectsButton {
+                        visible: root.currentTab === "presets" && !root.settingsOpen && EasyEffects.available
+                        symbol: "upload_file"
+                        label: Translation.tr("Import")
+                        iconOnly: root.compact || root.tightBar
+                        onClicked: pageLoader.item?.importPreset?.()
+                    }
+
+                    EasyEffectsButton {
+                        visible: root.currentTab === "presets" && !root.settingsOpen && EasyEffects.available
+                        iconOnly: true
+                        symbol: "folder_open"
+                        label: Translation.tr("Open folder")
+                        onClicked: Qt.openUrlExternally(`file://${EasyEffects.presetsDir}/${editor.pipeline}`)
+                    }
+
+                    EasyEffectsButton {
+                        visible: EasyEffects.available && !EasyEffects.running
+                        variant: "filled"
+                        symbol: "play_arrow"
+                        label: EasyEffects.starting ? Translation.tr("Starting…") : Translation.tr("Start")
+                        enabled: !EasyEffects.starting
+                        onClicked: EasyEffects.start()
+                    }
+
+                    EasyEffectsButton {
+                        visible: EasyEffects.running
+                        iconOnly: true
+                        variant: EasyEffects.bypassed ? "filled" : "tonal"
+                        symbol: EasyEffects.bypassed ? "graphic_eq" : "do_not_disturb_on"
+                        label: EasyEffects.bypassed ? Translation.tr("Turn effects back on") : Translation.tr("Bypass all effects")
+                        onClicked: EasyEffects.toggleBypass()
+                    }
+
+                    EasyEffectsButton {
+                        visible: EasyEffects.available
+                        iconOnly: true
+                        symbol: "open_in_new"
+                        label: Translation.tr("Open EasyEffects' own window")
+                        onClicked: EasyEffects.openNativeWindow()
+                    }
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Loader {
-                        id: pageLoader
-                        anchors.fill: parent
-                        focus: !root.settingsOpen && !sidePanel.open
-                        visible: !root.settingsOpen
-                        sourceComponent: EasyEffects.available
-                            ? (root.tabComponents[root.currentTab] ?? null) : notInstalledComponent
-                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !(root.compact && sidePanel.open)
+                        spacing: ClockStyle.paneGap
 
-                    Loader {
-                        anchors.fill: parent
-                        active: root.settingsOpen
-                        visible: active
-                        z: 10
-                        sourceComponent: EasyEffectsSettingsPage {
-                            compact: root.compact
-                            layoutWidth: root.pageLayoutWidth
+                        Item {
+                            id: pageArea
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            Loader {
+                                id: pageLoader
+                                anchors.fill: parent
+                                focus: !root.settingsOpen && !sidePanel.open
+                                visible: !root.settingsOpen
+                                sourceComponent: EasyEffects.available
+                                    ? (root.tabComponents[root.currentTab] ?? null) : notInstalledComponent
+                            }
+
+                            Loader {
+                                anchors.fill: parent
+                                active: root.settingsOpen
+                                visible: active
+                                z: 10
+                                sourceComponent: EasyEffectsSettingsPage {
+                                    compact: root.compact
+                                    layoutWidth: root.pageLayoutWidth
+                                }
+                            }
+                        }
+
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
                         }
                     }
-                }
 
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
 
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
+                        Behavior on Layout.preferredWidth {
+                            enabled: !ClockStyle.reducedMotion
+                            animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
+                        }
 
-                Behavior on Layout.preferredWidth {
-                    enabled: !ClockStyle.reducedMotion
-                    animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ClockSidePanel {
-                    id: sidePanel
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
+                        ClockSidePanel {
+                            id: sidePanel
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.sheetWidth
+                        }
                     }
-                    width: root.sheetWidth
                 }
             }
         }

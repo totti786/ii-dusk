@@ -24,6 +24,8 @@ Item {
     id: root
 
     property bool expanded: true
+    /// False while the window is too narrow for the labels.
+    property bool canToggle: true
     property string scope: "all"
     /// Held down while the settings page is the one open, the way a place is while you are
     /// in it: the button opens somewhere, so it has to be able to say you are there.
@@ -35,12 +37,15 @@ Item {
     signal createRequested()
     signal templatesRequested()
     signal settingsRequested()
+    signal toggleRequested()
 
-    // Clipped at the pane's own bounds.
-    //
-    // The slab below is a *sibling* of the content, so its own `clip` contains nothing —
-    // a list long enough to scroll had cards drawn outside the rounded rectangle they are
-    // supposed to live in. Clipping belongs to whatever owns the bounds, which is this.
+    // Which row of a group is held down, so its neighbours can round toward it
+    property string pressedScope: ""
+
+    function isHot(entry): bool {
+        return !!entry && (root.scope === entry.id || root.pressedScope === entry.id);
+    }
+
     clip: true
 
     function clearSearch(): void {
@@ -77,18 +82,59 @@ Item {
         return live.filter(note => note.notebookId === scopeId || note.sectionId === scopeId).length;
     }
 
-    // A slab on layer 1 with transparency, over the window's colLayer0.
-    Rectangle {
-        anchors.fill: parent
-        radius: Appearance.rounding.large
-        color: Appearance.colors.colLayer1
-        clip: true
-    }
-
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: NotesMetrics.panePadding
         spacing: 0
+
+        // ── Brand ───────────────────────────────────────────────────────
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: 64
+
+            HoverHandler { id: brandHover }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: root.expanded ? 4 : 0
+                anchors.rightMargin: root.expanded ? 4 : 0
+                spacing: 10
+
+                MaterialShapeWrappedMaterialSymbol {
+                    visible: root.expanded
+                    shape: brandHover.hovered ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
+                    text: "note_stack"
+                    iconSize: 22
+                    fill: 1
+                    padding: 11
+                    color: Appearance.colors.colPrimary
+                    colSymbol: Appearance.colors.colOnPrimary
+                }
+
+                StyledText {
+                    visible: root.expanded
+                    Layout.fillWidth: true
+                    text: Translation.tr("Notes")
+                    elide: Text.ElideRight
+                    font.family: Appearance.font.family.title
+                    font.pixelSize: 22
+                    font.variableAxes: ({ "wght": 740, "wdth": 100, "ROND": 100 })
+                    color: Appearance.colors.colOnSurface
+                }
+
+                NotesIconButton {
+                    Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
+                    symbol: root.expanded ? "left_panel_close" : "left_panel_open"
+                    tooltipText: root.expanded ? Translation.tr("Collapse the sidebar") : Translation.tr("Expand the sidebar")
+                    enabled: root.canToggle
+                    opacity: root.canToggle ? 1 : 0.4
+                    colBackground: "transparent"
+                    colBackgroundHover: Appearance.colors.colLayer1Hover
+                    colBackgroundActive: Appearance.colors.colLayer1Active
+                    colIcon: Appearance.colors.colOnSurface
+                    onTriggered: root.toggleRequested()
+                }
+            }
+        }
 
         /**
          * Compose, and the one other way to start a note.
@@ -100,13 +146,14 @@ Item {
          */
         RowLayout {
             Layout.fillWidth: true
-            Layout.bottomMargin: 24
-            spacing: 8
+            Layout.topMargin: 4
+            Layout.bottomMargin: 16
+            spacing: 6
 
         RippleButton {
             id: composeButton
             Layout.fillWidth: true
-            implicitHeight: 64
+            implicitHeight: 52
             buttonRadius: NotesMetrics.pillRadius(composeButton.implicitHeight)
             colBackgroundToggled: Appearance.colors.colPrimary
             // The soft container, not primary. Primary belongs to whichever place you are
@@ -117,11 +164,6 @@ Item {
             colBackgroundActive: Appearance.colors.colSecondaryContainerActive
 
             onClicked: root.createRequested()
-
-            scale: composeButton.down ? 0.95 : (composeButton.hovered ? 1.02 : 1.0)
-            Behavior on scale {
-                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-            }
 
             // Icon and label centred as one group, which is how the mail sidebar's own
             // Compose button is built. The previous arrangement pinned the icon to the
@@ -137,7 +179,7 @@ Item {
                     MaterialSymbol {
                         Layout.alignment: Qt.AlignVCenter
                         text: "edit"
-                        iconSize: Appearance.font.pixelSize.huge
+                        iconSize: 20
                         color: Appearance.m3colors.m3onSecondaryContainer
                     }
 
@@ -145,7 +187,7 @@ Item {
                         Layout.alignment: Qt.AlignVCenter
                         text: Translation.tr("New note")
                         visible: root.expanded
-                        font.pixelSize: Appearance.font.pixelSize.huge
+                        font.pixelSize: 15
                         font.weight: Font.DemiBold
                         color: Appearance.m3colors.m3onSecondaryContainer
                         elide: Text.ElideRight
@@ -161,8 +203,8 @@ Item {
 
         RippleButton {
             id: templatesButton
-            Layout.preferredWidth: 64
-            implicitHeight: 64
+            Layout.preferredWidth: 52
+            implicitHeight: 52
             visible: root.expanded
             buttonRadius: NotesMetrics.pillRadius(templatesButton.implicitHeight)
             colBackground: Appearance.colors.colSecondaryContainer
@@ -170,11 +212,6 @@ Item {
             colBackgroundActive: Appearance.colors.colSecondaryContainerActive
 
             onClicked: root.templatesRequested()
-
-            scale: templatesButton.down ? 0.95 : (templatesButton.hovered ? 1.02 : 1.0)
-            Behavior on scale {
-                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-            }
 
             // Aligned, not merely anchored: a `Control` positions its `contentItem` in the
             // content rect and stretches it to that width, so a `Text` inside draws its
@@ -208,25 +245,27 @@ Item {
 
             ColumnLayout {
                 id: railColumn
-                x: NotesMetrics.hoverGrowth
-                width: railScroll.width - NotesMetrics.hoverGrowth * 2
-                spacing: 2
+                width: railScroll.width
+                spacing: 3
 
                 Repeater {
                     model: root.places
-                    delegate: NotesRailItem {
+                    delegate: M3ERailItem {
                         required property var modelData
                         required property int index
-                        Layout.fillWidth: true
+                        Layout.fillWidth: root.expanded
+                        Layout.preferredWidth: root.expanded ? -1 : 56
+                        Layout.alignment: Qt.AlignHCenter
                         isFirst: index === 0
                         isLast: index === root.places.length - 1
-                        prevIsCurrent: index > 0 && root.scope === root.places[index - 1].id
-                        nextIsCurrent: index < root.places.length - 1 && root.scope === root.places[index + 1].id
-                        expanded: root.expanded
+                        prevHot: root.isHot(root.places[index - 1])
+                        nextHot: root.isHot(root.places[index + 1])
+                        collapsed: !root.expanded
                         symbol: modelData.icon
                         label: modelData.name
-                        count: root.countFor(modelData.id)
+                        badgeText: String(root.countFor(modelData.id))
                         current: root.scope === modelData.id
+                        onDownChanged: root.pressedScope = down ? modelData.id : ""
                         onTriggered: root.scopePicked(modelData.id)
                     }
                 }
@@ -241,19 +280,22 @@ Item {
 
                 Repeater {
                     model: root.notebooks
-                    delegate: NotesRailItem {
+                    delegate: M3ERailItem {
                         required property var modelData
                         required property int index
-                        Layout.fillWidth: true
+                        Layout.fillWidth: root.expanded
+                        Layout.preferredWidth: root.expanded ? -1 : 56
+                        Layout.alignment: Qt.AlignHCenter
                         isFirst: index === 0
                         isLast: index === root.notebooks.length - 1
-                        prevIsCurrent: index > 0 && root.scope === root.notebooks[index - 1].id
-                        nextIsCurrent: index < root.notebooks.length - 1 && root.scope === root.notebooks[index + 1].id
-                        expanded: root.expanded
+                        prevHot: root.isHot(root.notebooks[index - 1])
+                        nextHot: root.isHot(root.notebooks[index + 1])
+                        collapsed: !root.expanded
                         symbol: modelData.icon.length > 0 ? modelData.icon : "book"
                         label: modelData.title
-                        count: root.countFor(modelData.id)
+                        badgeText: String(root.countFor(modelData.id))
                         current: root.scope === modelData.id
+                        onDownChanged: root.pressedScope = down ? modelData.id : ""
                         onTriggered: root.scopePicked(modelData.id)
                     }
                 }
@@ -275,59 +317,17 @@ Item {
         }
 
         // Below the search, where the mail sidebar keeps its own Settings.
-        RippleButton {
-            id: settingsButton
-            Layout.fillWidth: true
-            implicitHeight: 56
-            buttonRadius: NotesMetrics.pillRadius(settingsButton.implicitHeight)
-            toggled: root.settingsOpen
-            colBackground: Appearance.colors.colSecondaryContainer
-            colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-            colBackgroundActive: Appearance.colors.colSecondaryContainerActive
-            colBackgroundToggled: Appearance.colors.colPrimary
-            colBackgroundToggledHover: Appearance.colors.colPrimaryHover
-            colRipple: Appearance.colors.colPrimaryActive
-
-            scale: settingsButton.down ? 0.95 : (settingsButton.hovered ? 1.02 : 1.0)
-            Behavior on scale {
-                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-            }
-
-            onClicked: root.settingsRequested()
-
-            contentItem: Item {
-                anchors.fill: parent
-
-                RowLayout {
-                    anchors.centerIn: parent
-                    spacing: 12
-
-                    MaterialSymbol {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: "settings"
-                        iconSize: Appearance.font.pixelSize.huge
-                        color: root.settingsOpen
-                            ? Appearance.colors.colOnPrimary
-                            : Appearance.m3colors.m3onSecondaryContainer
-                    }
-
-                    StyledText {
-                        Layout.alignment: Qt.AlignVCenter
-                        text: Translation.tr("Settings")
-                        visible: root.expanded
-                        font.pixelSize: Appearance.font.pixelSize.huge
-                        font.weight: Font.DemiBold
-                        color: root.settingsOpen
-                            ? Appearance.colors.colOnPrimary
-                            : Appearance.m3colors.m3onSecondaryContainer
-                    }
-                }
-            }
-
-            StyledToolTip {
-                text: Translation.tr("Notes settings")
-                extraVisibleCondition: !root.expanded
-            }
+        M3ERailItem {
+            Layout.fillWidth: root.expanded
+            Layout.preferredWidth: root.expanded ? -1 : 56
+            Layout.alignment: Qt.AlignHCenter
+            collapsed: !root.expanded
+            symbol: "settings"
+            label: root.expanded ? Translation.tr("Settings") : Translation.tr("Notes settings")
+            current: root.settingsOpen
+            isFirst: true
+            isLast: true
+            onTriggered: root.settingsRequested()
         }
     }
 }

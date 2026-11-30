@@ -56,6 +56,8 @@ FloatingWindow {
 
         ClockTopBar {
             Layout.fillWidth: true
+            Layout.margins: ClockStyle.paneGap
+            Layout.bottomMargin: 0
             title: Translation.tr("Syncplay")
             subtitle: root.inRoom
                 ? `${SyncplayService.room} · ${SyncplayService.host}`

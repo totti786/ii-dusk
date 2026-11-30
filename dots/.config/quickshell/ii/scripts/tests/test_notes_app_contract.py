@@ -86,7 +86,7 @@ class ThemeTests(unittest.TestCase):
     def test_shape_and_motion_come_from_the_tokens(self):
         # The window itself draws no chrome any more — the compositor frames a toplevel —
         # so the shape tokens live where the shapes are.
-        for name in ("NotesNavigationRail.qml", "NotesList.qml", "NotesDetail.qml"):
+        for name in ("NotesList.qml", "NotesDetail.qml"):
             self.assertIn("Appearance.rounding.", read(APP_DIR / name))
         for name in ("NotesRailItem.qml", "NotesListCard.qml"):
             self.assertIn("Appearance.animation.elementMoveFast", read(APP_DIR / name))
@@ -132,7 +132,8 @@ class ThemeTests(unittest.TestCase):
         # The slab is a sibling of the content, so its own `clip` contains nothing. Without
         # a clip on the pane itself, a list long enough to scroll draws cards outside the
         # rounded rectangle they are supposed to live in.
-        for name in ("NotesNavigationRail.qml", "NotesList.qml", "NotesDetail.qml"):
+        self.assertIn("clip: true", read(APP_DIR / "NotesNavigationRail.qml"))
+        for name in ("NotesList.qml", "NotesDetail.qml"):
             body = read(APP_DIR / name)
             head = body[:body.index("Rectangle {")]
             self.assertIn("clip: true", head, f"{name} does not clip its own bounds")
@@ -146,13 +147,13 @@ class ThemeTests(unittest.TestCase):
         self.assertIn("spacing: 0", content)
 
     def test_panes_are_slabs_with_correct_surfaces(self):
-        # The two left sidebars (rail and notes list) use colLayer1 with transparency
-        # to match the window's transparent colLayer0 ground, while NotesDetail uses
-        # m3surfaceContainerHigh.
-        for name in ("NotesNavigationRail.qml", "NotesList.qml"):
-            body = read(APP_DIR / name)
-            self.assertIn("Appearance.colors.colLayer1", body, f"{name} should use colLayer1")
-            self.assertIn("radius: Appearance.rounding.large", body)
+        # The sidebar sits on the window itself, built from the rows every app's sidebar
+        # shares. The notes list uses colLayer1 over the window's transparent colLayer0
+        # ground, while NotesDetail uses m3surfaceContainerHigh.
+        self.assertIn("M3ERailItem", read(APP_DIR / "NotesNavigationRail.qml"))
+        body = read(APP_DIR / "NotesList.qml")
+        self.assertIn("Appearance.colors.colLayer1", body, "NotesList.qml should use colLayer1")
+        self.assertIn("radius: Appearance.rounding.large", body)
         detail_body = read(APP_DIR / "NotesDetail.qml")
         self.assertIn("Appearance.m3colors.m3surfaceContainerHigh", detail_body)
         self.assertIn("radius: Appearance.rounding.large", detail_body)

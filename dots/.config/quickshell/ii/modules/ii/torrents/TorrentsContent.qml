@@ -128,21 +128,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.detailHash !== "" ? (TorrentsService.torrents.find(t => t.hash === root.detailHash)?.name ?? "")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.detailHash !== "" ? "" : root.subtitleFor(root.currentTab)
-            showBack: root.detailHash !== ""
-            onBackRequested: root.detailHash = ""
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -153,6 +139,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Torrents")
+                brandSymbol: "downloading"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -171,6 +161,16 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.detailHash !== "" ? (TorrentsService.torrents.find(t => t.hash === root.detailHash)?.name ?? "")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.detailHash !== "" ? "" : root.subtitleFor(root.currentTab)
+                    showBack: root.detailHash !== ""
+                    onBackRequested: root.detailHash = ""
+                    onCloseRequested: root.closeRequested()
+                }
 
                 Item {
                     Layout.fillWidth: true

@@ -97,19 +97,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.tabs.find(tab => tab.id === root.currentTab)?.label ?? ""
-            subtitle: root.currentTab === "devices" ? Translation.tr("Connect, pair and forget devices")
-                : Translation.tr("How this computer shows itself to other devices")
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -120,6 +108,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Bluetooth")
+                brandSymbol: "bluetooth"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -138,6 +130,14 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.tabs.find(tab => tab.id === root.currentTab)?.label ?? ""
+                    subtitle: root.currentTab === "devices" ? Translation.tr("Connect, pair and forget devices")
+                        : Translation.tr("How this computer shows itself to other devices")
+                    onCloseRequested: root.closeRequested()
+                }
 
                 Item {
                     Layout.fillWidth: true

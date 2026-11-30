@@ -67,37 +67,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: browser.settingsOpen ? Translation.tr("Settings")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? Translation.tr("Mediator"))
-            subtitle: browser.stremio ? Translation.tr("Movies and series from your Stremio addons")
-                : browser.streaming
-                ? (MediatorService.anilistStatus?.ok
-                    ? Translation.tr("AniList · %1").arg(MediatorService.anilistStatus.username ?? "")
-                    : Translation.tr("Local streams and provider search"))
-                : MediatorService.loading ? Translation.tr("Scanning…")
-                : Translation.tr("%1 titles").arg(browser.localItems.length)
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            ClockIconButton {
-                symbol: "refresh"
-                tooltip: Translation.tr("Rescan the library")
-                onClicked: MediatorService.refresh()
-            }
-
-            ClockIconButton {
-                symbol: "fullscreen"
-                tooltip: Translation.tr("Open as overlay")
-                onClicked: root.overlayRequested()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -108,6 +78,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: "Mediator"
+                brandSymbol: "movie"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -128,6 +102,32 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: browser.settingsOpen ? Translation.tr("Settings")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? Translation.tr("Mediator"))
+                    subtitle: browser.stremio ? Translation.tr("Movies and series from your Stremio addons")
+                        : browser.streaming
+                        ? (MediatorService.anilistStatus?.ok
+                            ? Translation.tr("AniList · %1").arg(MediatorService.anilistStatus.username ?? "")
+                            : Translation.tr("Local streams and provider search"))
+                        : MediatorService.loading ? Translation.tr("Scanning…")
+                        : Translation.tr("%1 titles").arg(browser.localItems.length)
+                    onCloseRequested: root.closeRequested()
+
+                    ClockIconButton {
+                        symbol: "refresh"
+                        tooltip: Translation.tr("Rescan the library")
+                        onClicked: MediatorService.refresh()
+                    }
+
+                    ClockIconButton {
+                        symbol: "fullscreen"
+                        tooltip: Translation.tr("Open as overlay")
+                        onClicked: root.overlayRequested()
+                    }
+                }
 
                 Rectangle {
                     Layout.fillWidth: true

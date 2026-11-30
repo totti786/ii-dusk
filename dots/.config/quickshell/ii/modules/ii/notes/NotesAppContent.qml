@@ -336,32 +336,10 @@ Item {
         anchors.margins: NotesMetrics.paneGap
         spacing: NotesMetrics.paneGap
 
-        NotesTopBar {
-            id: topBar
-            Layout.fillWidth: true
-            visible: !root.focusMode
-            title: root.barTitle
-            subtitle: root.barSubtitle
-            showBack: (root.compact && root.showingDetail) || root.page.length > 0
-            showRailToggle: !root.compact && root.width >= 1100 && root.page.length === 0
-            railExpanded: root.railExpanded
-            statsActive: root.page === "stats"
-
-            onRailToggled: root.state.railExpanded = !root.state.railExpanded
-            onBackRequested: {
-                if (root.page.length > 0)
-                    root.page = "";
-                else
-                    root.showingDetail = false;
-            }
-            onStatsRequested: root.page = root.page === "stats" ? "" : "stats"
-            onCloseRequested: root.closeRequested()
-        }
-
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            // Zero, because the gap between panes is now a splitter that occupies it. Two
+            // Zero, because the gap between panes is a splitter that occupies it. Two
             // sources of the same space would make the seam twice as wide as it looks.
             spacing: 0
 
@@ -374,6 +352,8 @@ Item {
                     : NotesMetrics.railCollapsedWidth
                 visible: !root.compact && !root.focusMode
                 expanded: root.railExpanded
+                canToggle: root.width >= 1100 && root.page.length === 0
+                onToggleRequested: root.state.railExpanded = !root.state.railExpanded
                 scope: root.state.scope
                 settingsOpen: root.page === "settings"
 
@@ -410,103 +390,134 @@ Item {
                     Math.min(NotesMetrics.railMaximumWidth, root.state.railWidth + delta))
             }
 
-            NotesList {
-                id: notesList
-                Layout.fillHeight: true
-                Layout.preferredWidth: root.compact
-                    ? -1
-                    : Math.max(NotesMetrics.listMinimumWidth,
-                               Math.min(NotesMetrics.listMaximumWidth, root.state.listWidth))
-                Layout.fillWidth: root.compact
-                // A page takes the note's column, not the list's — the list is how you
-                // leave one. It only steps aside in the one-column layout, where there is
-                // no room for both.
-                visible: !root.focusMode && (!root.compact || (!root.showingDetail && !root.pageOpen))
-                notes: root.visibleNotes
-                selectedId: root.selectedId
-                searching: root.query.trim().length > 0
-                searchTerms: root.searchTerms
-                trash: root.trashScope
-
-                onNotePicked: noteId => {
-                    root.page = "";
-                    root.select(noteId);
-                }
-                onTemplatesRequested: root.page = "templates"
-            }
-
-            NotesPaneSplitter {
-                Layout.fillHeight: true
-                visible: !root.compact
-                resizable: !root.focusMode
-                Layout.preferredWidth: root.focusMode ? 0 : -1
-                onMoved: delta => root.state.listWidth = Math.max(NotesMetrics.listMinimumWidth,
-                    Math.min(NotesMetrics.listMaximumWidth, root.state.listWidth + delta))
-            }
-
-            /**
-             * The whole-app pages, where the list and the note would be.
-             *
-             * In `Loader`s because both of them cost something to exist — the statistics
-             * page reads every document in the store to count what is in it — and neither
-             * is open most of the time.
-             */
-            Loader {
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                active: root.page === "settings"
-                visible: active
+                spacing: NotesMetrics.paneGap
 
-                sourceComponent: NotesSettingsPage {
-                    onExportRequested: {
-                        root.page = "";
-                        detail.openExportSheet();
+                NotesTopBar {
+                    id: topBar
+                    Layout.fillWidth: true
+                    visible: !root.focusMode
+                    title: root.barTitle
+                    subtitle: root.barSubtitle
+                    showBack: (root.compact && root.showingDetail) || root.page.length > 0
+                    statsActive: root.page === "stats"
+
+                    onBackRequested: {
+                        if (root.page.length > 0)
+                            root.page = "";
+                        else
+                            root.showingDetail = false;
                     }
+                    onStatsRequested: root.page = root.page === "stats" ? "" : "stats"
+                    onCloseRequested: root.closeRequested()
                 }
-            }
 
-            Loader {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                active: root.page === "stats"
-                visible: active
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 0
 
-                sourceComponent: NotesStatsPage {}
-            }
+                    NotesList {
+                        id: notesList
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: root.compact
+                            ? -1
+                            : Math.max(NotesMetrics.listMinimumWidth,
+                                       Math.min(NotesMetrics.listMaximumWidth, root.state.listWidth))
+                        Layout.fillWidth: root.compact
+                        // A page takes the note's column, not the list's — the list is how you
+                        // leave one. It only steps aside in the one-column layout, where there is
+                        // no room for both.
+                        visible: !root.focusMode && (!root.compact || (!root.showingDetail && !root.pageOpen))
+                        notes: root.visibleNotes
+                        selectedId: root.selectedId
+                        searching: root.query.trim().length > 0
+                        searchTerms: root.searchTerms
+                        trash: root.trashScope
 
-            Loader {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                active: root.page === "templates"
-                visible: active
+                        onNotePicked: noteId => {
+                            root.page = "";
+                            root.select(noteId);
+                        }
+                        onTemplatesRequested: root.page = "templates"
+                    }
 
-                sourceComponent: NotesTemplatesPage {
-                    onTemplateChosen: (title, tags, blocks) => root.createFromTemplate(title, tags, blocks)
-                }
-            }
+                    NotesPaneSplitter {
+                        Layout.fillHeight: true
+                        visible: !root.compact
+                        resizable: !root.focusMode
+                        Layout.preferredWidth: root.focusMode ? 0 : -1
+                        onMoved: delta => root.state.listWidth = Math.max(NotesMetrics.listMinimumWidth,
+                            Math.min(NotesMetrics.listMaximumWidth, root.state.listWidth + delta))
+                    }
 
-            NotesDetail {
-                id: detail
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: ((!root.compact || root.showingDetail) || root.focusMode) && !root.pageOpen
-                note: root.selectedNote
-                trash: root.trashScope
+                    /**
+                     * The whole-app pages, where the list and the note would be.
+                     *
+                     * In `Loader`s because both of them cost something to exist — the statistics
+                     * page reads every document in the store to count what is in it — and neither
+                     * is open most of the time.
+                     */
+                    Loader {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        active: root.page === "settings"
+                        visible: active
 
-                onDeleteRequested: root.deleteSelected()
-                onRestoreRequested: root.restoreSelected()
-                onFavoriteToggled: root.toggleFavorite()
-                onPinToggled: root.togglePinned()
-                onOutlineRequested: outlineDrawer.visible = !outlineDrawer.visible
-                onRevisionsRequested: revisionsSheet.visible = true
-                onFocusModeToggled: root.focusMode = !root.focusMode
-                onPaperPicked: style => {
-                    if (root.selectedId.length > 0)
-                        NotesService.updateMeta(root.selectedId, { paper: style });
-                }
-                onTitleEdited: title => {
-                    if (root.selectedId.length > 0)
-                        NotesService.updateMeta(root.selectedId, { title: title });
+                        sourceComponent: NotesSettingsPage {
+                            onExportRequested: {
+                                root.page = "";
+                                detail.openExportSheet();
+                            }
+                        }
+                    }
+
+                    Loader {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        active: root.page === "stats"
+                        visible: active
+
+                        sourceComponent: NotesStatsPage {}
+                    }
+
+                    Loader {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        active: root.page === "templates"
+                        visible: active
+
+                        sourceComponent: NotesTemplatesPage {
+                            onTemplateChosen: (title, tags, blocks) => root.createFromTemplate(title, tags, blocks)
+                        }
+                    }
+
+                    NotesDetail {
+                        id: detail
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: ((!root.compact || root.showingDetail) || root.focusMode) && !root.pageOpen
+                        note: root.selectedNote
+                        trash: root.trashScope
+
+                        onDeleteRequested: root.deleteSelected()
+                        onRestoreRequested: root.restoreSelected()
+                        onFavoriteToggled: root.toggleFavorite()
+                        onPinToggled: root.togglePinned()
+                        onOutlineRequested: outlineDrawer.visible = !outlineDrawer.visible
+                        onRevisionsRequested: revisionsSheet.visible = true
+                        onFocusModeToggled: root.focusMode = !root.focusMode
+                        onPaperPicked: style => {
+                            if (root.selectedId.length > 0)
+                                NotesService.updateMeta(root.selectedId, { paper: style });
+                        }
+                        onTitleEdited: title => {
+                            if (root.selectedId.length > 0)
+                                NotesService.updateMeta(root.selectedId, { title: title });
+                        }
+                    }
                 }
             }
         }

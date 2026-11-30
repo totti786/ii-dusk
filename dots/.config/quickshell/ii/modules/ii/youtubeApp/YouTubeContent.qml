@@ -159,29 +159,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: Translation.tr("YouTube")
-            subtitle: root.currentTab === "home" ? Translation.tr("Home · %1").arg(root.svc.homeSubtitle)
-                : root.svc.query.length > 0 ? Translation.tr("Search results for %1").arg(root.svc.query)
-                : Translation.tr("Search public videos")
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            ClockIconButton {
-                symbol: "refresh"
-                tooltip: Translation.tr("Refresh")
-                scaleBehaviorEnabled: false
-                Accessible.name: Translation.tr("Refresh YouTube %1").arg(root.currentTab === "home"
-                    ? Translation.tr("discovery") : Translation.tr("search"))
-                onClicked: root.refresh()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -192,6 +170,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: "YouTube"
+                brandSymbol: "play_circle"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -211,6 +193,24 @@ FocusScope {
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
 
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: Translation.tr("YouTube")
+                    subtitle: root.currentTab === "home" ? Translation.tr("Home · %1").arg(root.svc.homeSubtitle)
+                        : root.svc.query.length > 0 ? Translation.tr("Search results for %1").arg(root.svc.query)
+                        : Translation.tr("Search public videos")
+                    onCloseRequested: root.closeRequested()
+
+                    ClockIconButton {
+                        symbol: "refresh"
+                        tooltip: Translation.tr("Refresh")
+                        scaleBehaviorEnabled: false
+                        Accessible.name: Translation.tr("Refresh YouTube %1").arg(root.currentTab === "home"
+                            ? Translation.tr("discovery") : Translation.tr("search"))
+                        onClicked: root.refresh()
+                    }
+                }
+
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -222,64 +222,64 @@ FocusScope {
                     }
                 }
 
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 52
+                    visible: root.svc.lastPlayed !== null
+                    radius: ClockStyle.radiusLarge
+                    color: ClockStyle.colSecondaryContainer
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: ClockStyle.gap
+                        anchors.rightMargin: ClockStyle.gapSmall
+                        spacing: ClockStyle.gapSmall
+
+                        MaterialSymbol {
+                            text: "play_circle"
+                            iconSize: ClockStyle.iconNormal
+                            fill: 1
+                            color: ClockStyle.colOnSecondaryContainer
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            StyledText {
+                                text: Translation.tr("Last opened")
+                                color: ClockStyle.colOnSecondaryContainer
+                                font.pixelSize: ClockStyle.textSmall
+                                font.weight: Font.DemiBold
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: root.svc.lastPlayed?.title ?? ""
+                                color: ClockStyle.colOnSecondaryContainer
+                                opacity: 0.82
+                                font.pixelSize: ClockStyle.textSmall
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        ClockButton {
+                            symbol: "open_in_new"
+                            label: Translation.tr("Open")
+                            variant: "text"
+                            scaleBehaviorEnabled: false
+                            Accessible.name: Translation.tr("Open last video on YouTube")
+                            onClicked: root.svc.openExternal(root.svc.lastPlayed)
+                        }
+                    }
+                }
+
                 ClockNavigation {
                     Layout.fillWidth: true
                     visible: root.compact
                     tabs: root.tabs
                     currentTab: root.currentTab
                     onSelected: tabId => root.selectTab(tabId)
-                }
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 52
-            visible: root.svc.lastPlayed !== null
-            radius: ClockStyle.radiusLarge
-            color: ClockStyle.colSecondaryContainer
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: ClockStyle.gap
-                anchors.rightMargin: ClockStyle.gapSmall
-                spacing: ClockStyle.gapSmall
-
-                MaterialSymbol {
-                    text: "play_circle"
-                    iconSize: ClockStyle.iconNormal
-                    fill: 1
-                    color: ClockStyle.colOnSecondaryContainer
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-
-                    StyledText {
-                        text: Translation.tr("Last opened")
-                        color: ClockStyle.colOnSecondaryContainer
-                        font.pixelSize: ClockStyle.textSmall
-                        font.weight: Font.DemiBold
-                    }
-
-                    StyledText {
-                        Layout.fillWidth: true
-                        text: root.svc.lastPlayed?.title ?? ""
-                        color: ClockStyle.colOnSecondaryContainer
-                        opacity: 0.82
-                        font.pixelSize: ClockStyle.textSmall
-                        elide: Text.ElideRight
-                    }
-                }
-
-                ClockButton {
-                    symbol: "open_in_new"
-                    label: Translation.tr("Open")
-                    variant: "text"
-                    scaleBehaviorEnabled: false
-                    Accessible.name: Translation.tr("Open last video on YouTube")
-                    onClicked: root.svc.openExternal(root.svc.lastPlayed)
                 }
             }
         }
@@ -315,7 +315,6 @@ FocusScope {
                             }
                         }
                     }
-
                 }
 
                 YouTubeResultsList {

@@ -8,18 +8,15 @@ import qs.services
 Item {
     id: root
     Layout.fillHeight: true
-    Layout.preferredWidth: 300
+    Layout.preferredWidth: 252
 
     property string activeTab
     property real spacing: 8
+    // Which row of a group is held down, so its neighbours can round toward it
+    property string pressedTab: ""
 
-    Rectangle {
-        anchors.fill: parent
-        color: Config.options.appearance.transparency.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3surfaceContainerLow
-        topLeftRadius: Appearance.rounding.windowRounding
-        topRightRadius: Appearance.rounding.verysmall
-        bottomLeftRadius: Appearance.rounding.windowRounding
-        bottomRightRadius: Appearance.rounding.verysmall
+    function isHot(entry): bool {
+        return !!entry && (root.activeTab === entry.tab || root.pressedTab === entry.tab);
     }
 
     // Build the nav button list dynamically
@@ -57,13 +54,47 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 12
-        spacing: 24
+        spacing: 0
+
+        Item {
+            Layout.fillWidth: true
+            implicitHeight: 64
+
+            HoverHandler { id: brandHover }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 4
+                anchors.rightMargin: 4
+                spacing: 10
+
+                MaterialShapeWrappedMaterialSymbol {
+                    shape: brandHover.hovered ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
+                    text: "mail"
+                    iconSize: 22
+                    fill: 1
+                    padding: 11
+                    color: Appearance.colors.colPrimary
+                    colSymbol: Appearance.colors.colOnPrimary
+                }
+
+                StyledText {
+                    Layout.fillWidth: true
+                    text: Translation.tr("Email")
+                    elide: Text.ElideRight
+                    font.family: Appearance.font.family.title
+                    font.pixelSize: 22
+                    font.variableAxes: ({ "wght": 740, "wdth": 100, "ROND": 100 })
+                    color: Appearance.colors.colOnSurface
+                }
+            }
+        }
 
         RippleButtonWithIcon {
             id: composeBtn
             Layout.fillWidth: true
-            implicitHeight: 64
+            implicitHeight: 52
+            Layout.topMargin: 4
             buttonRadius: Appearance.rounding.full
             toggled: root.activeTab === "compose"
             colBackground: Appearance.colors.colSecondaryContainer
@@ -72,28 +103,6 @@ Item {
             colBackgroundToggled: Appearance.colors.colPrimary
             colBackgroundToggledHover: Appearance.colors.colPrimaryHover
             colRippleToggled: Appearance.colors.colPrimaryActive
-
-            transform: Translate { id: composeTrans; x: -20 }
-
-            Component.onCompleted: {
-                composeAnim.start();
-            }
-
-            ParallelAnimation {
-                id: composeAnim
-                NumberAnimation {
-                    target: composeTrans
-                    property: "x"
-                    to: 0
-                    duration: Appearance.dur(300)
-                    easing.type: Easing.OutCubic
-                }
-            }
-
-            scale: down ? 0.95 : hovered ? 1.02 : 1.0
-            Behavior on scale {
-                animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-            }
 
             contentItem: Item {
                 anchors.fill: parent
@@ -110,7 +119,7 @@ Item {
                     StyledText {
                         Layout.alignment: Qt.AlignVCenter
                         text: Translation.tr("Compose")
-                        font.pixelSize: Appearance.font.pixelSize.huge
+                        font.pixelSize: 15
                         font.weight: Font.DemiBold
                         color: root.activeTab === "compose" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
                     }
@@ -132,75 +141,41 @@ Item {
             id: navFlickable
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.leftMargin: -12
-            Layout.rightMargin: -12
             clip: true
             contentHeight: scrollContent.implicitHeight
-            Layout.topMargin: 24
+            Layout.topMargin: 16
 
             ColumnLayout {
                 id: scrollContent
-                x: 12
-                width: navFlickable.width - 24
-                spacing: 24
+                width: navFlickable.width
+                spacing: 16
 
                 // Navigation Button Group
                 ColumnLayout {
                     id: navGroup
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 3
 
                     Repeater {
                         model: root._navButtons
-                        delegate: EmailNavButton {
-                            id: navBtn
+                        delegate: M3ERailItem {
+                            required property var modelData
+                            required property int index
                             Layout.fillWidth: true
                             enabled: EmailService.authenticated
-                            toggled: root.activeTab === modelData.tab
-                            onClicked: {
+                            opacity: enabled ? 1.0 : 0.5
+                            current: root.activeTab === modelData.tab
+                            onTriggered: {
                                 if (root.activeTab === modelData.tab) {
                                     EmailService.syncLabel(modelData.tab, 0, false);
                                 } else {
                                     root.activeTab = modelData.tab;
                                 }
                             }
+                            onDownChanged: root.pressedTab = down ? modelData.tab : ""
 
-                            iconName: modelData.icon
+                            symbol: modelData.icon
                             label: modelData.label
-
-                            opacity: 0
-                            transform: Translate { id: navTrans; x: -16 }
-
-                            Component.onCompleted: {
-                                navTimer.start();
-                            }
-
-                            Timer {
-                                id: navTimer
-                                interval: index * 50
-                                repeat: false
-                                onTriggered: {
-                                    navAnim.start();
-                                }
-                            }
-
-                            ParallelAnimation {
-                                id: navAnim
-                                NumberAnimation {
-                                    target: navTrans
-                                    property: "x"
-                                    to: 0
-                                    duration: Appearance.dur(250)
-                                    easing.type: Easing.OutCubic
-                                }
-                                NumberAnimation {
-                                    target: navBtn
-                                    property: "opacity"
-                                    to: 1
-                                    duration: Appearance.dur(250)
-                                    easing.type: Easing.OutCubic
-                                }
-                            }
 
                             badgeText: {
                                 if (!EmailService.enableUnreadBadges)
@@ -230,6 +205,8 @@ Item {
 
                             isFirst: index === 0
                             isLast: index === root._navButtons.length - 1
+                            prevHot: root.isHot(root._navButtons[index - 1])
+                            nextHot: root.isHot(root._navButtons[index + 1])
                         }
                     }
                 }
@@ -238,22 +215,25 @@ Item {
                 ColumnLayout {
                     id: labelsGroup
                     Layout.fillWidth: true
-                    spacing: 4
+                    spacing: 3
                     visible: root._labelButtons.length > 0
 
                     Repeater {
                         model: root._labelButtons
-                        delegate: EmailNavButton {
+                        delegate: M3ERailItem {
+                            required property var modelData
+                            required property int index
                             Layout.fillWidth: true
                             enabled: EmailService.authenticated
-                            toggled: root.activeTab === "label_" + modelData.id
-                            onClicked: {
+                            opacity: enabled ? 1.0 : 0.5
+                            current: root.activeTab === "label_" + modelData.id
+                            onTriggered: {
                                 if (root.activeTab !== "label_" + modelData.id) {
                                     root.activeTab = "label_" + modelData.id;
                                 }
                             }
 
-                            iconName: "label"
+                            symbol: "label"
                             label: modelData.name
                             badgeText: (EmailService.enableUnreadBadges && modelData.unread > 0) ? modelData.unread.toString() : ""
 
@@ -272,13 +252,11 @@ Item {
             Rectangle {
                 id: searchBox
                 Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                color: "transparent"
+                Layout.preferredHeight: 52
+                color: searchInput.activeFocus ? Appearance.m3colors.m3surfaceContainerHighest : Appearance.colors.colLayer1
                 radius: Appearance.rounding.full
-                border.width: 1
-                border.color: mouseAreaSearchInput.containsMouse || searchInput.activeFocus ? Appearance.colors.colOutline : Appearance.colors.colOutlineVariant
 
-                Behavior on border.color {
+                Behavior on color {
                     animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(searchBox)
                 }
 
@@ -383,55 +361,16 @@ Item {
                 }
             }
 
-            RippleButton {
+            M3ERailItem {
                 Layout.fillWidth: true
-                implicitHeight: 56
-
-                buttonRadius: Appearance.rounding.full
-                toggled: root.activeTab === "settings"
-                colBackground: Appearance.colors.colSecondaryContainer
-                colBackgroundHover: Appearance.colors.colSecondaryContainerHover
-                colRipple: Appearance.colors.colPrimaryActive
-                colBackgroundToggled: Appearance.colors.colPrimary
-                colBackgroundToggledHover: Appearance.colors.colPrimaryHover
-                colRippleToggled: Appearance.colors.colPrimaryActive
-
-                scale: down ? 0.95 : hovered ? 1.02 : 1.0
-                Behavior on scale {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-
-                contentItem: Item {
-                    anchors.fill: parent
-                    RowLayout {
-                        anchors.centerIn: parent
-                        spacing: 12
-                        MaterialSymbol {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: "settings"
-                            iconSize: Appearance.font.pixelSize.huge
-                            fill: root.activeTab === "settings" ? 1 : 0
-                            color: root.activeTab === "settings" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
-                        }
-                        StyledText {
-                            Layout.alignment: Qt.AlignVCenter
-                            text: Translation.tr("Settings")
-                            font.pixelSize: Appearance.font.pixelSize.huge
-                            font.weight: Font.DemiBold
-                            color: root.activeTab === "settings" ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
-                        }
-                    }
-                }
-
+                symbol: "settings"
+                label: Translation.tr("Settings")
+                current: root.activeTab === "settings"
+                isFirst: true
+                isLast: true
                 enabled: EmailService.authenticated
                 opacity: enabled ? 1.0 : 0.5
-                Behavior on opacity {
-                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
-                }
-
-                onClicked: {
-                    root.activeTab = "settings";
-                }
+                onTriggered: root.activeTab = "settings"
             }
         }
     }

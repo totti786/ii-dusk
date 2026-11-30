@@ -355,36 +355,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("System Health settings")
-                : root.currentTab === "overview" ? Translation.tr("System Health")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.settingsOpen ? "" : (pageLoader.item?.pageSubtitle ?? "")
-            subtitleOpacity: pageHost.opacity
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: root.appState.railExpanded = !root.appState.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            ClockIconButton {
-                visible: root.helperReady && !root.settingsOpen
-                symbol: "summarize"
-                tooltip: Translation.tr("Copy a report for a bug report (Ctrl+Shift+C)")
-                onClicked: root.copyReport()
-            }
-            ClockIconButton {
-                visible: root.helperReady && !root.settingsOpen
-                symbol: "refresh"
-                tooltip: Translation.tr("Check now (Ctrl+R)")
-                onClicked: HealthService.rescan()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -395,6 +366,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Health")
+                brandSymbol: "monitor_heart"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.appState.railExpanded = !root.appState.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -413,138 +388,175 @@ FocusScope {
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !(root.compact && sidePanel.open)
                 spacing: ClockStyle.paneGap
 
-                Item {
-                    id: pageArea
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("System Health settings")
+                        : root.currentTab === "overview" ? Translation.tr("System Health")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.settingsOpen ? "" : (pageLoader.item?.pageSubtitle ?? "")
+                    subtitleOpacity: pageHost.opacity
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+
+                    ClockIconButton {
+                        visible: root.helperReady && !root.settingsOpen
+                        symbol: "summarize"
+                        tooltip: Translation.tr("Copy a report for a bug report (Ctrl+Shift+C)")
+                        onClicked: root.copyReport()
+                    }
+                    ClockIconButton {
+                        visible: root.helperReady && !root.settingsOpen
+                        symbol: "refresh"
+                        tooltip: Translation.tr("Check now (Ctrl+R)")
+                        onClicked: HealthService.rescan()
+                    }
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Item {
-                        id: pageHost
-                        anchors.fill: parent
-                        transform: Translate {
-                            id: pageTranslate
-                        }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !(root.compact && sidePanel.open)
+                        spacing: ClockStyle.paneGap
 
-                        Loader {
-                            id: pageLoader
-                            anchors.fill: parent
-                            focus: !root.settingsOpen && !sidePanel.open
-                            sourceComponent: !root.helperReady ? setupComponent : (root.tabComponents[root.shownTab] ?? null)
-                        }
-                    }
+                        Item {
+                            id: pageArea
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
 
-                    HealthSnackbar {
-                        id: snackbar
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.leftMargin: ClockStyle.gapLarge
-                        anchors.bottomMargin: ClockStyle.gapLarge
-                        // Clear of the FAB beside it.
-                        anchors.rightMargin: ClockStyle.gapLarge + (pageFab.shown ? pageFab.width + ClockStyle.gap : 0)
-                        z: 6
-                    }
+                            Item {
+                                id: pageHost
+                                anchors.fill: parent
+                                transform: Translate {
+                                    id: pageTranslate
+                                }
 
-                    FloatingActionButton {
-                        id: pageFab
-                        readonly property bool shown: root.currentAction !== null
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: ClockStyle.gapLarge
-                        anchors.bottomMargin: pageFab.shown ? ClockStyle.gapLarge : -pageFab.height - ClockStyle.gapHuge
-                        z: 5
-                        baseSize: ClockStyle.fabSizeLarge
-                        iconSize: 34
-                        buttonRadius: Appearance.rounding.large
-                        buttonRadiusPressed: Appearance.rounding.normal
-                        iconText: root.currentAction?.symbol ?? "add"
-                        buttonText: root.currentAction?.label ?? ""
-                        expanded: hovered
-                        opacity: pageFab.shown ? 1 : 0
-                        enabled: pageFab.shown
-                        colBackground: Appearance.colors.colPrimaryContainer
-                        colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-                        colBackgroundActive: Appearance.colors.colPrimaryContainerActive
-                        colRipple: Appearance.colors.colPrimaryContainerActive
-                        colOnBackground: Appearance.colors.colOnPrimaryContainer
-                        onClicked: root.triggerPrimaryAction()
+                                Loader {
+                                    id: pageLoader
+                                    anchors.fill: parent
+                                    focus: !root.settingsOpen && !sidePanel.open
+                                    sourceComponent: !root.helperReady ? setupComponent : (root.tabComponents[root.shownTab] ?? null)
+                                }
+                            }
 
-                        Behavior on anchors.bottomMargin {
-                            animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
-                        }
-                        Behavior on opacity {
-                            animation: ClockStyle.motionFast.numberAnimation.createObject(this)
-                        }
+                            HealthSnackbar {
+                                id: snackbar
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.leftMargin: ClockStyle.gapLarge
+                                anchors.bottomMargin: ClockStyle.gapLarge
+                                // Clear of the FAB beside it.
+                                anchors.rightMargin: ClockStyle.gapLarge + (pageFab.shown ? pageFab.width + ClockStyle.gap : 0)
+                                z: 6
+                            }
 
-                        StyledToolTip {
-                            text: root.currentAction?.label ?? ""
-                        }
-                    }
+                            FloatingActionButton {
+                                id: pageFab
+                                readonly property bool shown: root.currentAction !== null
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.rightMargin: ClockStyle.gapLarge
+                                anchors.bottomMargin: pageFab.shown ? ClockStyle.gapLarge : -pageFab.height - ClockStyle.gapHuge
+                                z: 5
+                                baseSize: ClockStyle.fabSizeLarge
+                                iconSize: 34
+                                buttonRadius: Appearance.rounding.large
+                                buttonRadiusPressed: Appearance.rounding.normal
+                                iconText: root.currentAction?.symbol ?? "add"
+                                buttonText: root.currentAction?.label ?? ""
+                                expanded: hovered
+                                opacity: pageFab.shown ? 1 : 0
+                                enabled: pageFab.shown
+                                colBackground: Appearance.colors.colPrimaryContainer
+                                colBackgroundHover: Appearance.colors.colPrimaryContainerHover
+                                colBackgroundActive: Appearance.colors.colPrimaryContainerActive
+                                colRipple: Appearance.colors.colPrimaryContainerActive
+                                colOnBackground: Appearance.colors.colOnPrimaryContainer
+                                onClicked: root.triggerPrimaryAction()
 
-                    Loader {
-                        id: settingsLoader
-                        property real progress: root.settingsOpen ? 1 : 0
+                                Behavior on anchors.bottomMargin {
+                                    animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
+                                }
+                                Behavior on opacity {
+                                    animation: ClockStyle.motionFast.numberAnimation.createObject(this)
+                                }
 
-                        anchors.fill: parent
-                        active: root.settingsOpen || progress > 0
-                        visible: progress > 0
-                        z: 10
+                                StyledToolTip {
+                                    text: root.currentAction?.label ?? ""
+                                }
+                            }
 
-                        opacity: progress
-                        Behavior on progress {
-                            enabled: !ClockStyle.reducedMotion
-                            NumberAnimation {
-                                duration: root.settingsOpen ? ClockStyle.motionEnter.duration : ClockStyle.motionExit.duration
-                                easing.type: Easing.BezierSpline
-                                easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                            Loader {
+                                id: settingsLoader
+                                property real progress: root.settingsOpen ? 1 : 0
+
+                                anchors.fill: parent
+                                active: root.settingsOpen || progress > 0
+                                visible: progress > 0
+                                z: 10
+
+                                opacity: progress
+                                Behavior on progress {
+                                    enabled: !ClockStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: root.settingsOpen ? ClockStyle.motionEnter.duration : ClockStyle.motionExit.duration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                                    }
+                                }
+
+                                sourceComponent: HealthSettingsPage {
+                                    compact: root.compact
+                                    wide: root.wide
+                                    layoutWidth: root.pageLayoutWidth
+                                }
+
+                                transform: Translate {
+                                    x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                                }
                             }
                         }
 
-                        sourceComponent: HealthSettingsPage {
-                            compact: root.compact
-                            wide: root.wide
-                            layoutWidth: root.pageLayoutWidth
-                        }
-
-                        transform: Translate {
-                            x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
                         }
                     }
-                }
 
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
 
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
+                        Behavior on Layout.preferredWidth {
+                            enabled: !ClockStyle.reducedMotion
+                            animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
+                        }
 
-                Behavior on Layout.preferredWidth {
-                    enabled: !ClockStyle.reducedMotion
-                    animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ClockSidePanel {
-                    id: sidePanel
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
+                        ClockSidePanel {
+                            id: sidePanel
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.sheetWidth
+                        }
                     }
-                    width: root.sheetWidth
                 }
             }
         }

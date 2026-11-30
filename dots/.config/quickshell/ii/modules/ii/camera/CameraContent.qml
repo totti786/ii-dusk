@@ -249,8 +249,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
-        spacing: ClockStyle.gapTiny
+        spacing: ClockStyle.paneGap
 
         ClockTopBar {
             Layout.fillWidth: true

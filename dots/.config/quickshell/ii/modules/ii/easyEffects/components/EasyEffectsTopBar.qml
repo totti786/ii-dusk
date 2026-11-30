@@ -6,7 +6,7 @@ import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 
 /**
- * The app bar: the rail toggle, the page's name in the expressive title face with the
+ * The app bar: the page's name in the expressive title face with the
  * device and preset beneath it, the page's actions, and close. Actions are round tonal
  * buttons, so the bar reads as one row of the same kind of thing.
  */
@@ -16,8 +16,6 @@ Item {
     property string title: ""
     property string subtitle: ""
     property bool showBack: false
-    property bool showRailToggle: false
-    property bool railExpanded: true
     default property alias actions: actionRow.data
     /// Between the title and the actions: whatever should take the room that is left
     /// (the device strip), scrolling or clipping itself.
@@ -26,16 +24,21 @@ Item {
     property bool centerActive: false
 
     signal backRequested()
-    signal railToggled()
     signal closeRequested()
 
     implicitHeight: ClockStyle.topBarHeight
 
+    Rectangle {
+        anchors.fill: parent
+        radius: Math.round(26 * Appearance.rounding.scale)
+        color: ClockStyle.colPane
+    }
+
     RowLayout {
         anchors {
             fill: parent
-            leftMargin: EasyEffectsStyle.gapTiny
-            rightMargin: EasyEffectsStyle.gapTiny
+            leftMargin: root.width < 560 ? 6 : root.showBack ? 10 : 22
+            rightMargin: root.width < 560 ? 6 : 10
         }
         spacing: EasyEffectsStyle.gap
 
@@ -45,15 +48,6 @@ Item {
             symbol: "arrow_back"
             tooltip: Translation.tr("Back")
             onClicked: root.backRequested()
-        }
-
-        ClockIconButton {
-            visible: root.showRailToggle && !root.showBack
-            size: EasyEffectsStyle.iconButton
-            symbol: root.railExpanded ? "menu_open" : "menu"
-            tooltip: root.railExpanded ? Translation.tr("Collapse") : Translation.tr("Expand")
-            colIcon: EasyEffectsStyle.colOnBackground
-            onClicked: root.railToggled()
         }
 
         ColumnLayout {
@@ -68,8 +62,8 @@ Item {
                 text: root.title
                 elide: Text.ElideRight
                 font.family: EasyEffectsStyle.fontTitle
-                font.variableAxes: EasyEffectsStyle.axesTitle
-                font.pixelSize: EasyEffectsStyle.textHeading + EasyEffectsStyle.gapSmall
+                font.variableAxes: ({ "wght": 740, "wdth": 112, "ROND": 100 })
+                font.pixelSize: 20
                 color: EasyEffectsStyle.colOnBackground
                 animateChange: !EasyEffectsStyle.reducedMotion
             }
@@ -79,7 +73,8 @@ Item {
                 visible: root.subtitle.length > 0
                 text: root.subtitle
                 elide: Text.ElideRight
-                font.pixelSize: EasyEffectsStyle.textNormal - 1
+                font.pixelSize: 12
+                font.variableAxes: ({ "wght": 600, "wdth": 68, "ROND": 60 })
                 color: EasyEffectsStyle.colSubtext
             }
         }

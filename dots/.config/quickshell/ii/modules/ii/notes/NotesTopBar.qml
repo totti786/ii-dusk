@@ -21,46 +21,36 @@ Item {
     property string title: ""
     property string subtitle: ""
     property bool showBack: false
-    property bool showRailToggle: false
-    property bool railExpanded: true
     /// Drawn as held down while the statistics page is the one open.
     property bool statsActive: false
 
     signal backRequested()
-    signal railToggled()
     signal statsRequested()
     signal closeRequested()
 
-    implicitHeight: NotesMetrics.topBarHeight
+    implicitHeight: 64
+
+    Rectangle {
+        anchors.fill: parent
+        radius: Math.round(26 * Appearance.rounding.scale)
+        color: Appearance.colors.colLayer1
+    }
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 4
-        anchors.rightMargin: 0
+        anchors.leftMargin: root.showBack ? 10 : 22
+        anchors.rightMargin: 10
         spacing: 8
 
         NotesIconButton {
             symbol: "arrow_back"
             tooltipText: Translation.tr("Back to the list")
             visible: root.showBack
-            colBackground: Appearance.colors.colLayer1
+            colBackground: "transparent"
             colBackgroundHover: Appearance.colors.colLayer1Hover
             colBackgroundActive: Appearance.colors.colLayer1Active
             colIcon: Appearance.colors.colOnSurface
             onTriggered: root.backRequested()
-        }
-
-        // Where a navigation toggle belongs. On top of the rail it sat above the button
-        // that makes notes, which is the one thing there that should be first.
-        NotesIconButton {
-            symbol: root.railExpanded ? "menu_open" : "menu"
-            tooltipText: root.railExpanded ? Translation.tr("Collapse the sidebar") : Translation.tr("Expand the sidebar")
-            visible: root.showRailToggle && !root.showBack
-            colBackground: Appearance.colors.colLayer1
-            colBackgroundHover: Appearance.colors.colLayer1Hover
-            colBackgroundActive: Appearance.colors.colLayer1Active
-            colIcon: Appearance.colors.colOnSurface
-            onTriggered: root.railToggled()
         }
 
         ColumnLayout {
@@ -68,7 +58,7 @@ Item {
             // room it had no text for, and the search box ended up marooned in the middle
             // of a gap.
             Layout.maximumWidth: 280
-            Layout.leftMargin: root.showBack ? 0 : NotesMetrics.panePadding - 4
+            Layout.leftMargin: root.showBack ? 4 : 0
             spacing: 0
 
             StyledText {
@@ -76,8 +66,9 @@ Item {
                 text: root.title.length > 0 ? root.title : Translation.tr("Untitled note")
                 // Expressive typography leans on contrast between the title and everything
                 // around it, so this is deliberately large for a bar.
-                font.pixelSize: Appearance.font.pixelSize.huge
-                font.weight: Font.DemiBold
+                font.family: Appearance.font.family.title
+                font.pixelSize: 20
+                font.variableAxes: ({ "wght": 740, "wdth": 112, "ROND": 100 })
                 color: Appearance.colors.colOnLayer0
                 elide: Text.ElideRight
             }
@@ -85,7 +76,8 @@ Item {
             StyledText {
                 Layout.fillWidth: true
                 text: root.subtitle
-                font.pixelSize: Appearance.font.pixelSize.smaller
+                font.pixelSize: 12
+                font.variableAxes: ({ "wght": 600, "wdth": 68, "ROND": 60 })
                 color: Appearance.colors.colSubtext
                 elide: Text.ElideRight
             }
@@ -100,7 +92,7 @@ Item {
             symbol: "analytics"
             tooltipText: Translation.tr("Statistics")
             toggled: root.statsActive
-            colBackground: Appearance.colors.colLayer1
+            colBackground: "transparent"
             colBackgroundHover: Appearance.colors.colLayer1Hover
             colBackgroundActive: Appearance.colors.colLayer1Active
             colBackgroundToggled: Appearance.colors.colSecondaryContainer
@@ -115,7 +107,7 @@ Item {
         NotesIconButton {
             symbol: "close"
             tooltipText: Translation.tr("Close notes")
-            colBackground: Appearance.colors.colLayer1
+            colBackground: "transparent"
             colBackgroundHover: Appearance.colors.colLayer1Hover
             colBackgroundActive: Appearance.colors.colLayer1Active
             colIcon: Appearance.colors.colOnSurface

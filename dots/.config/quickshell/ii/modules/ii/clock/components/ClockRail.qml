@@ -7,9 +7,9 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 /**
- * The clock's rail, the Notes rail's twin: the destinations as one shaped group, and
- * Settings at the bottom — the only thing here that is not a place. Each tab's main
- * action is the large FAB in the page's corner, not a button here.
+ * The sidebar, laid out like the File Manager's: it sits on the window itself, the app's
+ * name and the collapse button on top, the destinations as one shaped group, and Settings
+ * at the bottom, the only thing here that is not a place.
  *
  * Collapsed it is an icon column; expanded it adds labels and live badges.
  */
@@ -23,124 +23,148 @@ Item {
     /// An app with nothing to configure leaves the button out.
     property bool showSettings: true
     property var badges: ({})
-    /// Another app built from these parts names its own settings.
+    /// Shown on the collapsed Settings button.
     property string settingsTooltip: Translation.tr("Clock settings")
-    /// An app with a roomier rail sets these; the defaults are the clock's.
-    property real rowHeight: ClockStyle.rowHeight
-    property real paneRadius: ClockStyle.radiusLarge
-    property real iconSize: Appearance.font.pixelSize.huge
-    property real labelSize: Appearance.font.pixelSize.normal
+
+    property string brandTitle: ""
+    property string brandSymbol: "apps"
+    /// False while the window is too narrow for the labels.
+    property bool canToggle: true
 
     signal selected(string tabId)
     signal settingsRequested()
+    signal toggleRequested()
+
+    readonly property int currentIndex: root.settingsOpen ? -1 : root.tabs.findIndex(tab => tab.id === root.currentTab)
+    property int pressedIndex: -1
+
+    function isHot(index: int): bool {
+        return index >= 0 && (index === root.currentIndex || index === root.pressedIndex);
+    }
 
     clip: true
 
-    Rectangle {
-        anchors.fill: parent
-        radius: root.paneRadius
-        color: ClockStyle.colPane
-    }
-
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: ClockStyle.panePadding
         spacing: 0
 
-        // ── Destinations ────────────────────────────────────────────────
-        ColumnLayout {
+        // ── Brand ───────────────────────────────────────────────────────
+        Item {
             Layout.fillWidth: true
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            spacing: 2
+            implicitHeight: ClockStyle.topBarHeight
 
-            Repeater {
-                model: root.tabs
+            HoverHandler { id: brandHover }
 
-                ClockRailItem {
-                    required property var modelData
-                    required property int index
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: root.expanded ? 4 : 0
+                anchors.rightMargin: root.expanded ? 4 : 0
+                spacing: 10
+
+                MaterialShapeWrappedMaterialSymbol {
+                    visible: root.expanded
+                    shape: brandHover.hovered ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
+                    text: root.brandSymbol
+                    iconSize: 22
+                    fill: 1
+                    padding: 11
+                    color: Appearance.colors.colPrimary
+                    colSymbol: Appearance.colors.colOnPrimary
+                }
+
+                StyledText {
+                    visible: root.expanded
                     Layout.fillWidth: true
-                    expanded: root.expanded
-                    rowHeight: root.rowHeight
-                    iconSize: root.iconSize
-                    labelSize: root.labelSize
-                    symbol: modelData.icon
-                    label: modelData.label
-                    badge: String(root.badges?.[modelData.id] ?? "")
-                    current: !root.settingsOpen && root.currentTab === modelData.id
-                    isFirst: index === 0
-                    isLast: index === root.tabs.length - 1
-                    // `?.`: a tab list that changes (Usage's battery tab appearing) re-runs these
-                    // with the old index before the delegates are rebuilt.
-                    prevIsCurrent: !root.settingsOpen && index > 0 && root.currentTab === root.tabs[index - 1]?.id
-                    nextIsCurrent: !root.settingsOpen && index < root.tabs.length - 1 && root.currentTab === root.tabs[index + 1]?.id
-                    onTriggered: root.selected(modelData.id)
+                    // A long name shrinks before it is cut short
+                    text: root.brandTitle
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 15
+                    elide: Text.ElideRight
+                    font.family: Appearance.font.family.title
+                    font.pixelSize: 22
+                    font.variableAxes: ({ "wght": 740, "wdth": 100, "ROND": 100 })
+                    color: Appearance.colors.colOnSurface
+                }
+
+                ClockIconButton {
+                    Layout.alignment: Qt.AlignVCenter | Qt.AlignHCenter
+                    Layout.fillWidth: !root.expanded
+                    size: 38
+                    iconSize: 20
+                    enabled: root.canToggle
+                    opacity: root.canToggle ? 1 : 0.4
+                    symbol: root.expanded ? "left_panel_close" : "left_panel_open"
+                    tooltip: root.expanded ? Translation.tr("Collapse sidebar") : Translation.tr("Expand sidebar")
+                    onClicked: root.toggleRequested()
                 }
             }
         }
 
-        Item {
+        // ── Destinations ────────────────────────────────────────────────
+        Flickable {
+            id: flick
+            Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.topMargin: 4
+            contentWidth: width
+            contentHeight: column.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+
+            WheelScroll {}
+
+            ColumnLayout {
+                id: column
+                width: flick.width
+                spacing: 3
+
+                // The tabs are the model, not rows built around the badges: a badge that
+                // ticks every second must not rebuild the buttons under the pointer.
+                Repeater {
+                    model: root.tabs
+
+                    M3ERailItem {
+                        id: row
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: root.expanded
+                        Layout.preferredWidth: root.expanded ? -1 : 56
+                        Layout.alignment: Qt.AlignHCenter
+                        collapsed: !root.expanded
+                        symbol: row.modelData.icon
+                        label: row.modelData.label
+                        badgeText: String(root.badges?.[row.modelData.id] ?? "")
+                        current: row.index === root.currentIndex
+                        isFirst: row.index === 0
+                        isLast: row.index === root.tabs.length - 1
+                        prevHot: root.isHot(row.index - 1)
+                        nextHot: root.isHot(row.index + 1)
+                        onDownChanged: {
+                            if (down)
+                                root.pressedIndex = row.index;
+                            else if (root.pressedIndex === row.index)
+                                root.pressedIndex = -1;
+                        }
+                        onTriggered: root.selected(row.modelData.id)
+                    }
+                }
+            }
         }
 
         // ── Settings ────────────────────────────────────────────────────
-        RippleButton {
-            id: settingsButton
+        M3ERailItem {
             visible: root.showSettings
-            Layout.fillWidth: true
-            Layout.leftMargin: 4
-            Layout.rightMargin: 4
-            Layout.bottomMargin: 4
-            implicitHeight: root.rowHeight
-            buttonRadius: Math.min(root.rowHeight / 2, ClockStyle.radiusLarge)
-            toggled: root.settingsOpen
-            colBackground: ClockStyle.colSecondaryContainer
-            colBackgroundHover: ClockStyle.colSecondaryContainerHover
-            colBackgroundActive: ClockStyle.colSecondaryContainerActive
-            colBackgroundToggled: ClockStyle.colPrimary
-            colBackgroundToggledHover: ClockStyle.colPrimaryHover
-            colRipple: ClockStyle.colPrimaryActive
-            onClicked: root.settingsRequested()
-
-            scale: settingsButton.down ? 0.95 : (settingsButton.hovered ? 1.02 : 1)
-            Behavior on scale {
-                animation: ClockStyle.motionFast.numberAnimation.createObject(this)
-            }
-
-            contentItem: Item {
-                anchors.fill: parent
-
-                RowLayout {
-                    anchors.centerIn: parent
-                    spacing: 10
-
-                    MaterialSymbol {
-                        text: "settings"
-                        iconSize: root.iconSize
-                        fill: root.settingsOpen ? 1 : 0
-                        color: root.settingsOpen ? ClockStyle.colOnPrimary : ClockStyle.colOnSecondaryContainer
-                        rotation: settingsButton.hovered ? 60 : 0
-
-                        Behavior on rotation {
-                            animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
-                        }
-                    }
-
-                    StyledText {
-                        visible: root.expanded
-                        text: Translation.tr("Settings")
-                        font.pixelSize: root.labelSize
-                        font.weight: Font.DemiBold
-                        color: root.settingsOpen ? ClockStyle.colOnPrimary : ClockStyle.colOnSecondaryContainer
-                    }
-                }
-            }
-
-            StyledToolTip {
-                text: root.settingsTooltip
-                extraVisibleCondition: !root.expanded
-            }
+            Layout.topMargin: 8
+            Layout.fillWidth: root.expanded
+            Layout.preferredWidth: root.expanded ? -1 : 56
+            Layout.alignment: Qt.AlignHCenter
+            collapsed: !root.expanded
+            symbol: "settings"
+            label: root.expanded ? Translation.tr("Settings") : root.settingsTooltip
+            current: root.settingsOpen
+            isFirst: true
+            isLast: true
+            onTriggered: root.settingsRequested()
         }
     }
 }

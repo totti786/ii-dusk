@@ -137,18 +137,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.tabs.find(tab => tab.id === root.currentTab)?.label ?? ""
-            subtitle: root.subtitleFor(root.currentTab)
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -159,6 +148,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Packages")
+                brandSymbol: "package_2"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -178,61 +171,80 @@ FocusScope {
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
 
-                Item {
-                    id: pageHost
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.tabs.find(tab => tab.id === root.currentTab)?.label ?? ""
+                    subtitle: root.subtitleFor(root.currentTab)
+                    onCloseRequested: root.closeRequested()
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Loader {
-                        anchors.fill: parent
-                        sourceComponent: root.currentTab === "updates" ? updatesComponent
-                            : root.currentTab === "installed" ? installedComponent
-                            : root.currentTab === "browse" ? browseComponent : maintenanceComponent
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: ClockStyle.paneGap
+
+                        Item {
+                            id: pageHost
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+
+                            Loader {
+                                anchors.fill: parent
+                                sourceComponent: root.currentTab === "updates" ? updatesComponent
+                                    : root.currentTab === "installed" ? installedComponent
+                                    : root.currentTab === "browse" ? browseComponent : maintenanceComponent
+                            }
+
+                            PackageTaskPanel {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.margins: ClockStyle.gap
+                            }
+                        }
+
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
+                        }
                     }
 
-                    PackageTaskPanel {
-                        anchors.left: parent.left
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.margins: ClockStyle.gap
+                    // Beside the page when there is room; over it when there is not
+                    PackageDetailPanel {
+                        id: detail
+                        property bool open: false
+                        visible: open
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: root.detailWidth
+                        Layout.leftMargin: ClockStyle.paneGap
+                        // Over the page in a narrow window
+                        Layout.maximumWidth: root.wideDetail ? root.detailWidth : 0
+                        onCloseRequested: open = false
+                        onOpenRequested: name => root.showDetail(name)
+                        onRemoveRequested: name => root.ask(Translation.tr("Remove %1?").arg(name),
+                            Translation.tr("It and the dependencies nothing else uses will be removed. Your own files and settings stay."),
+                            Translation.tr("Remove"), true, () => {
+                                detail.open = false;
+                                PackagesService.remove([name]);
+                            })
+                        onInstallRequested: (name, aur) => {
+                            if (aur)
+                                root.ask(Translation.tr("Install %1 from the AUR?").arg(name),
+                                    Translation.tr("A terminal opens where yay shows the recipe and asks before it builds and installs anything."),
+                                    Translation.tr("Open terminal"), false, () => PackagesService.installAur(name));
+                            else
+                                PackagesService.installRepo([name]);
+                        }
                     }
-                }
-
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
-
-            // Beside the page when there is room; over it when there is not
-            PackageDetailPanel {
-                id: detail
-                property bool open: false
-                visible: open
-                Layout.fillHeight: true
-                Layout.preferredWidth: root.detailWidth
-                Layout.leftMargin: ClockStyle.paneGap
-                // Over the page in a narrow window
-                Layout.maximumWidth: root.wideDetail ? root.detailWidth : 0
-                onCloseRequested: open = false
-                onOpenRequested: name => root.showDetail(name)
-                onRemoveRequested: name => root.ask(Translation.tr("Remove %1?").arg(name),
-                    Translation.tr("It and the dependencies nothing else uses will be removed. Your own files and settings stay."),
-                    Translation.tr("Remove"), true, () => {
-                        detail.open = false;
-                        PackagesService.remove([name]);
-                    })
-                onInstallRequested: (name, aur) => {
-                    if (aur)
-                        root.ask(Translation.tr("Install %1 from the AUR?").arg(name),
-                            Translation.tr("A terminal opens where yay shows the recipe and asks before it builds and installs anything."),
-                            Translation.tr("Open terminal"), false, () => PackagesService.installAur(name));
-                    else
-                        PackagesService.installRepo([name]);
                 }
             }
         }

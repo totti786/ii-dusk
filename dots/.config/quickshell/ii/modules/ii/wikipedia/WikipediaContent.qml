@@ -177,89 +177,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: Translation.tr("Wikipedia")
-            subtitle: root.currentTab === "home"
-                ? Translation.tr("Daily reading · %1").arg(root.svc.language.toUpperCase())
-                : root.currentTab === "search"
-                    ? (root.svc.query.length > 0
-                        ? Translation.tr("Search results · %1").arg(root.svc.query)
-                        : Translation.tr("Find an article"))
-                    : (root.svc.article?.title ?? Translation.tr("Article"))
-            showBack: root.currentTab === "article" && root.svc.history.length > 0
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onBackRequested: root.svc.back()
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            ClockButton {
-                id: languageButton
-                symbol: "language"
-                label: root.languageButtonLabel
-                variant: "text"
-                tooltip: Translation.tr("Wikipedia language: %1 (%2)")
-                    .arg(root.currentLanguage.englishName).arg(root.svc.language.toUpperCase())
-                Accessible.name: Translation.tr("Wikipedia language: %1 (%2)")
-                    .arg(root.currentLanguage.englishName).arg(root.svc.language.toUpperCase())
-                onClicked: root.openLanguagePicker()
-            }
-
-            ClockButton {
-                id: readingButton
-                visible: root.currentTab === "article"
-                symbol: "format_size"
-                label: Translation.tr("Aa")
-                variant: "text"
-                tooltip: Translation.tr("Reading size")
-                Accessible.name: Translation.tr("Reading size")
-                onClicked: root.openReadingSettings()
-            }
-
-            ClockIconButton {
-                symbol: "casino"
-                tooltip: Translation.tr("Random article")
-                scaleBehaviorEnabled: false
-                onClicked: root.svc.random()
-            }
-
-            ClockIconButton {
-                visible: root.currentTab === "article"
-                symbol: "open_in_new"
-                tooltip: Translation.tr("Open on Wikipedia")
-                enabled: root.svc.article !== null
-                scaleBehaviorEnabled: false
-                onClicked: root.svc.openInBrowser()
-            }
-
-            ClockIconButton {
-                visible: root.currentTab === "article"
-                symbol: "content_copy"
-                tooltip: Translation.tr("Copy link")
-                enabled: root.svc.article !== null
-                scaleBehaviorEnabled: false
-                onClicked: root.svc.copyLink()
-            }
-
-            ClockIconButton {
-                symbol: "refresh"
-                tooltip: Translation.tr("Refresh")
-                scaleBehaviorEnabled: false
-                onClicked: root.refresh()
-            }
-        }
-
-        WikipediaSearchField {
-            id: searchField
-            Layout.fillWidth: true
-            text: root.svc.query
-            onSubmitted: text => root.submitSearch(text)
-            onCleared: root.svc.clearSearch()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -270,6 +188,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: "Wikipedia"
+                brandSymbol: "menu_book"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -288,6 +210,84 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: Translation.tr("Wikipedia")
+                    subtitle: root.currentTab === "home"
+                        ? Translation.tr("Daily reading · %1").arg(root.svc.language.toUpperCase())
+                        : root.currentTab === "search"
+                            ? (root.svc.query.length > 0
+                                ? Translation.tr("Search results · %1").arg(root.svc.query)
+                                : Translation.tr("Find an article"))
+                            : (root.svc.article?.title ?? Translation.tr("Article"))
+                    showBack: root.currentTab === "article" && root.svc.history.length > 0
+                    onBackRequested: root.svc.back()
+                    onCloseRequested: root.closeRequested()
+
+                    ClockButton {
+                        id: languageButton
+                        symbol: "language"
+                        label: root.languageButtonLabel
+                        variant: "text"
+                        tooltip: Translation.tr("Wikipedia language: %1 (%2)")
+                            .arg(root.currentLanguage.englishName).arg(root.svc.language.toUpperCase())
+                        Accessible.name: Translation.tr("Wikipedia language: %1 (%2)")
+                            .arg(root.currentLanguage.englishName).arg(root.svc.language.toUpperCase())
+                        onClicked: root.openLanguagePicker()
+                    }
+
+                    ClockButton {
+                        id: readingButton
+                        visible: root.currentTab === "article"
+                        symbol: "format_size"
+                        label: Translation.tr("Aa")
+                        variant: "text"
+                        tooltip: Translation.tr("Reading size")
+                        Accessible.name: Translation.tr("Reading size")
+                        onClicked: root.openReadingSettings()
+                    }
+
+                    ClockIconButton {
+                        symbol: "casino"
+                        tooltip: Translation.tr("Random article")
+                        scaleBehaviorEnabled: false
+                        onClicked: root.svc.random()
+                    }
+
+                    ClockIconButton {
+                        visible: root.currentTab === "article"
+                        symbol: "open_in_new"
+                        tooltip: Translation.tr("Open on Wikipedia")
+                        enabled: root.svc.article !== null
+                        scaleBehaviorEnabled: false
+                        onClicked: root.svc.openInBrowser()
+                    }
+
+                    ClockIconButton {
+                        visible: root.currentTab === "article"
+                        symbol: "content_copy"
+                        tooltip: Translation.tr("Copy link")
+                        enabled: root.svc.article !== null
+                        scaleBehaviorEnabled: false
+                        onClicked: root.svc.copyLink()
+                    }
+
+                    ClockIconButton {
+                        symbol: "refresh"
+                        tooltip: Translation.tr("Refresh")
+                        scaleBehaviorEnabled: false
+                        onClicked: root.refresh()
+                    }
+                }
+
+                WikipediaSearchField {
+                    id: searchField
+                    Layout.fillWidth: true
+                    text: root.svc.query
+                    onSubmitted: text => root.submitSearch(text)
+                    onCleared: root.svc.clearSearch()
+                }
 
                 Item {
                     Layout.fillWidth: true

@@ -32,7 +32,9 @@ FocusScope {
     readonly property bool compact: root.width < ClockStyle.compactMax
     readonly property var appState: Persistent.states.clockApp
     readonly property bool canExpandRail: root.width >= ClockStyle.railExpandMin
-    readonly property bool railExpanded: root.canExpandRail && (root.appState?.railExpanded ?? true)
+    // The shell's saved state is read only here, so the choice is this window's own
+    property bool railChoice: root.appState?.railExpanded ?? true
+    readonly property bool railExpanded: root.canExpandRail && root.railChoice
     readonly property real railWidth: root.railExpanded ? ClockStyle.railExpandedWidth : ClockStyle.railCollapsedWidth
     readonly property real sheetWidth: root.compact
         ? root.width - ClockStyle.paneGap * 2
@@ -274,23 +276,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            // The title follows the tab you picked at once; the subtitle belongs to the page
-            // and fades with it, so the two never disagree mid-switch.
-            title: root.settingsOpen ? Translation.tr("Clock settings") : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.settingsOpen ? "" : (pageLoader.item?.pageSubtitle ?? "")
-            subtitleOpacity: pageHost.opacity
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: root.appState.railExpanded = !root.appState.railExpanded
-            onCloseRequested: root.closeRequested()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -301,6 +287,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Clock")
+                brandSymbol: "alarm"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railChoice = !root.railChoice
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -316,142 +306,166 @@ FocusScope {
             }
 
             ColumnLayout {
-                id: pageColumn
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !(root.compact && sidePanel.open)
                 spacing: ClockStyle.paneGap
 
-                Item {
-                    id: pageArea
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    // The title follows the tab you picked at once; the subtitle belongs to the page
+                    // and fades with it, so the two never disagree mid-switch.
+                    title: root.settingsOpen ? Translation.tr("Clock settings") : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.settingsOpen ? "" : (pageLoader.item?.pageSubtitle ?? "")
+                    subtitleOpacity: pageHost.opacity
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Item {
-                        id: pageHost
-                        anchors.fill: parent
-                        transform: Translate {
-                            id: pageTranslate
-                        }
+                    ColumnLayout {
+                        id: pageColumn
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !(root.compact && sidePanel.open)
+                        spacing: ClockStyle.paneGap
 
-                        Loader {
-                            id: pageLoader
-                            anchors.fill: parent
-                            focus: !root.settingsOpen && !sidePanel.open
-                            sourceComponent: root.tabComponents[root.shownTab] ?? null
-                        }
-                    }
+                        Item {
+                            id: pageArea
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
 
-                    // The tab's main action as a large FAB in the page's own corner. It
-                    // lives in the page area, so an opening sheet pushes it along with
-                    // the page instead of covering it.
-                    FloatingActionButton {
-                        id: pageFab
-                        readonly property bool shown: root.currentAction !== null
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: ClockStyle.gapLarge
-                        anchors.bottomMargin: pageFab.shown ? ClockStyle.gapLarge : -pageFab.height - ClockStyle.gapHuge
-                        z: 5
-                        baseSize: ClockStyle.fabSizeLarge
-                        iconSize: 34
-                        buttonRadius: Appearance.rounding.large
-                        buttonRadiusPressed: Appearance.rounding.normal
-                        iconText: root.currentAction?.symbol ?? "add"
-                        buttonText: root.currentAction?.label ?? ""
-                        // The cheatsheet's FAB: the label unfolds to the left on hover.
-                        expanded: hovered
-                        shortcut: "Ctrl\n+ N"
-                        opacity: pageFab.shown ? 1 : 0
-                        enabled: pageFab.shown
-                        colBackground: Appearance.colors.colPrimaryContainer
-                        colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-                        colBackgroundActive: Appearance.colors.colPrimaryContainerActive
-                        colRipple: Appearance.colors.colPrimaryContainerActive
-                        colOnBackground: Appearance.colors.colOnPrimaryContainer
-                        onClicked: root.triggerPrimaryAction()
+                            Item {
+                                id: pageHost
+                                anchors.fill: parent
+                                transform: Translate {
+                                    id: pageTranslate
+                                }
 
-                        Behavior on anchors.bottomMargin {
-                            animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
-                        }
-                        Behavior on opacity {
-                            animation: ClockStyle.motionFast.numberAnimation.createObject(this)
-                        }
+                                Loader {
+                                    id: pageLoader
+                                    anchors.fill: parent
+                                    focus: !root.settingsOpen && !sidePanel.open
+                                    sourceComponent: root.tabComponents[root.shownTab] ?? null
+                                }
+                            }
 
-                        StyledToolTip {
-                            text: (root.currentAction?.label ?? "") + " (Ctrl+N)"
-                        }
-                    }
+                            // The tab's main action as a large FAB in the page's own corner. It
+                            // lives in the page area, so an opening sheet pushes it along with
+                            // the page instead of covering it.
+                            FloatingActionButton {
+                                id: pageFab
+                                readonly property bool shown: root.currentAction !== null
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.rightMargin: ClockStyle.gapLarge
+                                anchors.bottomMargin: pageFab.shown ? ClockStyle.gapLarge : -pageFab.height - ClockStyle.gapHuge
+                                z: 5
+                                baseSize: ClockStyle.fabSizeLarge
+                                iconSize: 34
+                                buttonRadius: Appearance.rounding.large
+                                buttonRadiusPressed: Appearance.rounding.normal
+                                iconText: root.currentAction?.symbol ?? "add"
+                                buttonText: root.currentAction?.label ?? ""
+                                // The cheatsheet's FAB: the label unfolds to the left on hover.
+                                expanded: hovered
+                                shortcut: "Ctrl\n+ N"
+                                opacity: pageFab.shown ? 1 : 0
+                                enabled: pageFab.shown
+                                colBackground: Appearance.colors.colPrimaryContainer
+                                colBackgroundHover: Appearance.colors.colPrimaryContainerHover
+                                colBackgroundActive: Appearance.colors.colPrimaryContainerActive
+                                colRipple: Appearance.colors.colPrimaryContainerActive
+                                colOnBackground: Appearance.colors.colOnPrimaryContainer
+                                onClicked: root.triggerPrimaryAction()
 
-                    // Settings slides over the tab. The slide is a 0→1 progress, not an
-                    // x bound to the page width: a width that grows while the side sheet
-                    // closes would otherwise drag a "closed" page back into view.
-                    Loader {
-                        id: settingsLoader
-                        property real progress: root.settingsOpen ? 1 : 0
+                                Behavior on anchors.bottomMargin {
+                                    animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
+                                }
+                                Behavior on opacity {
+                                    animation: ClockStyle.motionFast.numberAnimation.createObject(this)
+                                }
 
-                        anchors.fill: parent
-                        active: root.settingsOpen || progress > 0
-                        visible: progress > 0
-                        z: 10
+                                StyledToolTip {
+                                    text: (root.currentAction?.label ?? "") + " (Ctrl+N)"
+                                }
+                            }
 
-                        opacity: progress
-                        Behavior on progress {
-                            enabled: !ClockStyle.reducedMotion
-                            NumberAnimation {
-                                duration: root.settingsOpen ? ClockStyle.motionEnter.duration : ClockStyle.motionExit.duration
-                                easing.type: Easing.BezierSpline
-                                easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                            // Settings slides over the tab. The slide is a 0→1 progress, not an
+                            // x bound to the page width: a width that grows while the side sheet
+                            // closes would otherwise drag a "closed" page back into view.
+                            Loader {
+                                id: settingsLoader
+                                property real progress: root.settingsOpen ? 1 : 0
+
+                                anchors.fill: parent
+                                active: root.settingsOpen || progress > 0
+                                visible: progress > 0
+                                z: 10
+
+                                opacity: progress
+                                Behavior on progress {
+                                    enabled: !ClockStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: root.settingsOpen ? ClockStyle.motionEnter.duration : ClockStyle.motionExit.duration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                                    }
+                                }
+
+                                sourceComponent: ClockSettingsPage {
+                                    compact: root.compact
+                                    wide: root.wide
+                                    layoutWidth: root.pageLayoutWidth
+                                    onTabRequested: tabId => root.selectTab(tabId)
+                                }
+
+                                transform: Translate {
+                                    x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                                }
                             }
                         }
 
-                        sourceComponent: ClockSettingsPage {
-                            compact: root.compact
-                            wide: root.wide
-                            layoutWidth: root.pageLayoutWidth
-                            onTabRequested: tabId => root.selectTab(tabId)
-                        }
-
-                        transform: Translate {
-                            x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
                         }
                     }
-                }
 
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
+                    // ── Side sheet ──────────────────────────────────────────────
+                    // The slot animates its width and clips; the sheet inside keeps its own
+                    // width pinned to the right, so it slides in instead of reflowing.
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
 
-            // ── Side sheet ──────────────────────────────────────────────
-            // The slot animates its width and clips; the sheet inside keeps its own
-            // width pinned to the right, so it slides in instead of reflowing.
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
+                        Behavior on Layout.preferredWidth {
+                            enabled: !ClockStyle.reducedMotion
+                            animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
+                        }
 
-                Behavior on Layout.preferredWidth {
-                    enabled: !ClockStyle.reducedMotion
-                    animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ClockSidePanel {
-                    id: sidePanel
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
+                        ClockSidePanel {
+                            id: sidePanel
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.sheetWidth
+                            pickers: pickerHost
+                        }
                     }
-                    width: root.sheetWidth
-                    pickers: pickerHost
                 }
             }
         }

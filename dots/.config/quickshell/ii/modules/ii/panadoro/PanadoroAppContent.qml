@@ -306,41 +306,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: PanadoroStyle.paneGap
-        anchors.topMargin: PanadoroStyle.gapTiny
         spacing: PanadoroStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen
-                ? Translation.tr("Settings")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.settingsOpen ? "" : (pageLoader.item?.subtitle ?? "")
-            subtitleOpacity: pageHost.opacity
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: {
-                if (root.appState)
-                    root.appState.railExpanded = !root.appState.railExpanded;
-            }
-            onCloseRequested: root.closeRequested()
-
-            ClockChip {
-                visible: PanadoroService.timerRunning
-                symbol: PanadoroService.timerPhase === "focus" ? "psychiatry" : "coffee"
-                label: PanadoroStyle.durationClock(PanadoroService.timerSecondsLeft)
-                selected: PanadoroService.timerPhase === "focus"
-                onClicked: root.selectTab("focus")
-            }
-
-            ClockIconButton {
-                symbol: root.syncIcon
-                tooltip: root.syncTooltip
-                colIcon: root.syncColor
-                onClicked: root.handleSync()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -351,6 +317,13 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: PanadoroStyle.paneGap
+                brandTitle: "Panadoro"
+                brandSymbol: "local_fire_department"
+                canToggle: root.canExpandRail
+                onToggleRequested: {
+                    if (root.appState)
+                        root.appState.railExpanded = !root.appState.railExpanded;
+                }
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -367,132 +340,171 @@ FocusScope {
             }
 
             ColumnLayout {
-                id: pageColumn
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !(root.compact && sidePanel.open)
                 spacing: PanadoroStyle.paneGap
 
-                Item {
-                    id: pageArea
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen
+                        ? Translation.tr("Settings")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.settingsOpen ? "" : (pageLoader.item?.subtitle ?? "")
+                    subtitleOpacity: pageHost.opacity
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+
+                    ClockChip {
+                        visible: PanadoroService.timerRunning
+                        symbol: PanadoroService.timerPhase === "focus" ? "psychiatry" : "coffee"
+                        label: PanadoroStyle.durationClock(PanadoroService.timerSecondsLeft)
+                        selected: PanadoroService.timerPhase === "focus"
+                        onClicked: root.selectTab("focus")
+                    }
+
+                    ClockIconButton {
+                        symbol: root.syncIcon
+                        tooltip: root.syncTooltip
+                        colIcon: root.syncColor
+                        onClicked: root.handleSync()
+                    }
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Item {
-                        id: pageHost
-                        anchors.fill: parent
-                        transform: Translate {
-                            id: pageTranslate
-                        }
+                    ColumnLayout {
+                        id: pageColumn
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !(root.compact && sidePanel.open)
+                        spacing: PanadoroStyle.paneGap
 
-                        Loader {
-                            id: pageLoader
-                            anchors.fill: parent
-                            focus: !root.settingsOpen && !sidePanel.open
-                            sourceComponent: root.tabComponents[root.shownTab] ?? null
-                        }
-                    }
+                        Item {
+                            id: pageArea
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
 
-                    FloatingActionButton {
-                        id: pageFab
-                        readonly property bool shown: root.currentAction !== null
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: PanadoroStyle.gapLarge
-                        anchors.bottomMargin: pageFab.shown ? PanadoroStyle.gapLarge : -pageFab.height - PanadoroStyle.gapHuge
-                        z: 5
-                        baseSize: PanadoroStyle.fabSizeLarge
-                        iconSize: 34
-                        buttonRadius: Appearance.rounding.large
-                        buttonRadiusPressed: Appearance.rounding.normal
-                        iconText: root.currentAction?.symbol ?? "add"
-                        buttonText: root.currentAction?.label ?? ""
-                        expanded: hovered
-                        shortcut: "Ctrl\n+ N"
-                        opacity: pageFab.shown ? 1 : 0
-                        enabled: pageFab.shown
-                        colBackground: PanadoroStyle.colPrimaryContainer
-                        colBackgroundHover: PanadoroStyle.colPrimaryContainerHover
-                        colBackgroundActive: PanadoroStyle.colPrimaryContainerActive
-                        colRipple: PanadoroStyle.colPrimaryContainerActive
-                        colOnBackground: PanadoroStyle.colOnPrimaryContainer
-                        onClicked: root.triggerPrimaryAction()
+                            Item {
+                                id: pageHost
+                                anchors.fill: parent
+                                transform: Translate {
+                                    id: pageTranslate
+                                }
 
-                        Behavior on anchors.bottomMargin {
-                            animation: PanadoroStyle.motionSpatial.numberAnimation.createObject(this)
-                        }
-                        Behavior on opacity {
-                            animation: PanadoroStyle.motionFast.numberAnimation.createObject(this)
-                        }
+                                Loader {
+                                    id: pageLoader
+                                    anchors.fill: parent
+                                    focus: !root.settingsOpen && !sidePanel.open
+                                    sourceComponent: root.tabComponents[root.shownTab] ?? null
+                                }
+                            }
 
-                        StyledToolTip {
-                            text: (root.currentAction?.label ?? "") + " (Ctrl+N)"
-                        }
-                    }
+                            FloatingActionButton {
+                                id: pageFab
+                                readonly property bool shown: root.currentAction !== null
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.rightMargin: PanadoroStyle.gapLarge
+                                anchors.bottomMargin: pageFab.shown ? PanadoroStyle.gapLarge : -pageFab.height - PanadoroStyle.gapHuge
+                                z: 5
+                                baseSize: PanadoroStyle.fabSizeLarge
+                                iconSize: 34
+                                buttonRadius: Appearance.rounding.large
+                                buttonRadiusPressed: Appearance.rounding.normal
+                                iconText: root.currentAction?.symbol ?? "add"
+                                buttonText: root.currentAction?.label ?? ""
+                                expanded: hovered
+                                shortcut: "Ctrl\n+ N"
+                                opacity: pageFab.shown ? 1 : 0
+                                enabled: pageFab.shown
+                                colBackground: PanadoroStyle.colPrimaryContainer
+                                colBackgroundHover: PanadoroStyle.colPrimaryContainerHover
+                                colBackgroundActive: PanadoroStyle.colPrimaryContainerActive
+                                colRipple: PanadoroStyle.colPrimaryContainerActive
+                                colOnBackground: PanadoroStyle.colOnPrimaryContainer
+                                onClicked: root.triggerPrimaryAction()
 
-                    Loader {
-                        id: settingsLoader
-                        property real progress: root.settingsOpen ? 1 : 0
+                                Behavior on anchors.bottomMargin {
+                                    animation: PanadoroStyle.motionSpatial.numberAnimation.createObject(this)
+                                }
+                                Behavior on opacity {
+                                    animation: PanadoroStyle.motionFast.numberAnimation.createObject(this)
+                                }
 
-                        anchors.fill: parent
-                        active: root.settingsOpen || progress > 0
-                        visible: progress > 0
-                        z: 10
+                                StyledToolTip {
+                                    text: (root.currentAction?.label ?? "") + " (Ctrl+N)"
+                                }
+                            }
 
-                        opacity: progress
-                        Behavior on progress {
-                            enabled: !PanadoroStyle.reducedMotion
-                            NumberAnimation {
-                                duration: root.settingsOpen ? PanadoroStyle.motionEnter.duration : PanadoroStyle.motionExit.duration
-                                easing.type: Easing.BezierSpline
-                                easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                            Loader {
+                                id: settingsLoader
+                                property real progress: root.settingsOpen ? 1 : 0
+
+                                anchors.fill: parent
+                                active: root.settingsOpen || progress > 0
+                                visible: progress > 0
+                                z: 10
+
+                                opacity: progress
+                                Behavior on progress {
+                                    enabled: !PanadoroStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: root.settingsOpen ? PanadoroStyle.motionEnter.duration : PanadoroStyle.motionExit.duration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                                    }
+                                }
+
+                                sourceComponent: PanadoroSettingsPage {
+                                    compact: root.compact
+                                    wide: root.wide
+                                    layoutWidth: root.pageLayoutWidth
+                                    panels: sidePanel
+                                }
+
+                                transform: Translate {
+                                    x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                                }
                             }
                         }
 
-                        sourceComponent: PanadoroSettingsPage {
-                            compact: root.compact
-                            wide: root.wide
-                            layoutWidth: root.pageLayoutWidth
-                            panels: sidePanel
-                        }
-
-                        transform: Translate {
-                            x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact
+                            tabs: root.tabs
+                            currentTab: root.currentTab
+                            onSelected: tabId => root.selectTab(tabId)
                         }
                     }
-                }
 
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact
-                    tabs: root.tabs
-                    currentTab: root.currentTab
-                    onSelected: tabId => root.selectTab(tabId)
-                }
-            }
+                    // ── Side sheet ──────────────────────────────────────────────
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : PanadoroStyle.paneGap) : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
 
-            // ── Side sheet ──────────────────────────────────────────────
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : PanadoroStyle.paneGap) : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
+                        Behavior on Layout.preferredWidth {
+                            enabled: !PanadoroStyle.reducedMotion
+                            animation: PanadoroStyle.motionDefault.numberAnimation.createObject(this)
+                        }
 
-                Behavior on Layout.preferredWidth {
-                    enabled: !PanadoroStyle.reducedMotion
-                    animation: PanadoroStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ClockSidePanel {
-                    id: sidePanel
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
+                        ClockSidePanel {
+                            id: sidePanel
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.sheetWidth
+                        }
                     }
-                    width: root.sheetWidth
                 }
             }
         }

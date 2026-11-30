@@ -114,23 +114,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("Download settings")
-                : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-            subtitle: root.settingsOpen ? "" : (root.currentTab === "download" ? Translation.tr("Paste a link to a video, a song or any file")
-                : root.currentTab === "queue" ? Translation.tr("%1 in progress").arg(DownloadsService.activeJobs.length)
-                : Translation.tr("%1 finished").arg(DownloadsService.finishedJobs.length))
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railOpen
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: root.railExpanded = !root.railExpanded
-            onCloseRequested: root.closeRequested()
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -141,6 +125,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Downloads")
+                brandSymbol: "download"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentTab
@@ -161,6 +149,18 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: ClockStyle.paneGap
+
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("Download settings")
+                        : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
+                    subtitle: root.settingsOpen ? "" : (root.currentTab === "download" ? Translation.tr("Paste a link to a video, a song or any file")
+                        : root.currentTab === "queue" ? Translation.tr("%1 in progress").arg(DownloadsService.activeJobs.length)
+                        : Translation.tr("%1 finished").arg(DownloadsService.finishedJobs.length))
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+                }
 
                 Item {
                     Layout.fillWidth: true

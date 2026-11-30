@@ -279,31 +279,7 @@ FocusScope {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: ClockStyle.paneGap
-        anchors.topMargin: ClockStyle.gapTiny
         spacing: ClockStyle.gapTiny
-
-        ClockTopBar {
-            Layout.fillWidth: true
-            title: root.settingsOpen ? Translation.tr("Vitals settings")
-                : root.showPages ? (VitalsStyle.pageInfo[root.currentPage]?.label ?? "")
-                : Translation.tr("ii Vitals")
-            subtitle: root.settingsOpen ? "" : (root.page?.pageSubtitle ?? "")
-            subtitleOpacity: pageHost.opacity
-            showBack: root.settingsOpen
-            showRailToggle: !root.compact && root.canExpandRail
-            railExpanded: root.railExpanded
-            onBackRequested: root.settingsOpen = false
-            onRailToggled: root.appState.railExpanded = !root.appState.railExpanded
-            onCloseRequested: root.closeRequested()
-
-            // The bottom bar has no room for Settings.
-            ClockIconButton {
-                visible: root.compact && !root.settingsOpen
-                symbol: "settings"
-                tooltip: Translation.tr("Vitals settings (Ctrl+,)")
-                onClicked: root.openSettings()
-            }
-        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -314,6 +290,10 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
+                brandTitle: Translation.tr("Vitals")
+                brandSymbol: "ecg_heart"
+                canToggle: root.canExpandRail
+                onToggleRequested: root.appState.railExpanded = !root.appState.railExpanded
                 visible: !root.compact
                 tabs: root.tabs
                 currentTab: root.currentPage
@@ -333,133 +313,165 @@ FocusScope {
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                visible: !(root.compact && sidePanel.open)
                 spacing: ClockStyle.paneGap
 
-                Item {
-                    id: pageArea
+                ClockTopBar {
+                    Layout.fillWidth: true
+                    title: root.settingsOpen ? Translation.tr("Vitals settings")
+                        : root.showPages ? (VitalsStyle.pageInfo[root.currentPage]?.label ?? "")
+                        : Translation.tr("ii Vitals")
+                    subtitle: root.settingsOpen ? "" : (root.page?.pageSubtitle ?? "")
+                    subtitleOpacity: pageHost.opacity
+                    showBack: root.settingsOpen
+                    onBackRequested: root.settingsOpen = false
+                    onCloseRequested: root.closeRequested()
+
+                    // The bottom bar has no room for Settings.
+                    ClockIconButton {
+                        visible: root.compact && !root.settingsOpen
+                        symbol: "settings"
+                        tooltip: Translation.tr("Vitals settings (Ctrl+,)")
+                        onClicked: root.openSettings()
+                    }
+                }
+
+                RowLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    clip: true
+                    spacing: 0
 
-                    Item {
-                        id: pageHost
-                        anchors.fill: parent
-                        transform: Translate {
-                            id: pageTranslate
-                        }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !(root.compact && sidePanel.open)
+                        spacing: ClockStyle.paneGap
 
-                        Loader {
-                            id: pageLoader
-                            anchors.fill: parent
-                            focus: !root.settingsOpen && !sidePanel.open
-                            visible: !root.settingsOpen || settingsLoader.progress < 1
-                            enabled: !root.settingsOpen
-                            sourceComponent: !root.storeRead ? null
-                                : !root.showPages ? emptyComponent
-                                : (root.tabComponents[root.shownPage] ?? null)
-                        }
-                    }
+                        Item {
+                            id: pageArea
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
 
-                    FloatingActionButton {
-                        id: pageFab
-                        readonly property bool shown: root.currentFab !== null
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: ClockStyle.gapLarge
-                        anchors.bottomMargin: pageFab.shown ? ClockStyle.gapLarge : -pageFab.height - ClockStyle.gapHuge
-                        z: 5
-                        baseSize: ClockStyle.fabSizeLarge
-                        iconSize: 34
-                        buttonRadius: ClockStyle.radiusFab
-                        buttonRadiusPressed: ClockStyle.radiusFabPressed
-                        iconText: root.currentFab?.symbol ?? "add"
-                        buttonText: root.currentFab?.label ?? ""
-                        expanded: hovered
-                        opacity: pageFab.shown ? 1 : 0
-                        enabled: pageFab.shown
-                        colBackground: ClockStyle.colPrimaryContainer
-                        colBackgroundHover: ClockStyle.colPrimaryContainerHover
-                        colBackgroundActive: ClockStyle.colPrimaryContainerActive
-                        colRipple: ClockStyle.colPrimaryContainerActive
-                        colOnBackground: ClockStyle.colOnPrimaryContainer
-                        onClicked: root.page?.fabTriggered()
+                            Item {
+                                id: pageHost
+                                anchors.fill: parent
+                                transform: Translate {
+                                    id: pageTranslate
+                                }
 
-                        Behavior on anchors.bottomMargin {
-                            enabled: !ClockStyle.reducedMotion
-                            animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
-                        }
-                        Behavior on opacity {
-                            animation: ClockStyle.motionFast.numberAnimation.createObject(this)
-                        }
+                                Loader {
+                                    id: pageLoader
+                                    anchors.fill: parent
+                                    focus: !root.settingsOpen && !sidePanel.open
+                                    visible: !root.settingsOpen || settingsLoader.progress < 1
+                                    enabled: !root.settingsOpen
+                                    sourceComponent: !root.storeRead ? null
+                                        : !root.showPages ? emptyComponent
+                                        : (root.tabComponents[root.shownPage] ?? null)
+                                }
+                            }
 
-                        StyledToolTip {
-                            text: root.currentFab?.label ?? ""
-                        }
-                    }
+                            FloatingActionButton {
+                                id: pageFab
+                                readonly property bool shown: root.currentFab !== null
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.rightMargin: ClockStyle.gapLarge
+                                anchors.bottomMargin: pageFab.shown ? ClockStyle.gapLarge : -pageFab.height - ClockStyle.gapHuge
+                                z: 5
+                                baseSize: ClockStyle.fabSizeLarge
+                                iconSize: 34
+                                buttonRadius: ClockStyle.radiusFab
+                                buttonRadiusPressed: ClockStyle.radiusFabPressed
+                                iconText: root.currentFab?.symbol ?? "add"
+                                buttonText: root.currentFab?.label ?? ""
+                                expanded: hovered
+                                opacity: pageFab.shown ? 1 : 0
+                                enabled: pageFab.shown
+                                colBackground: ClockStyle.colPrimaryContainer
+                                colBackgroundHover: ClockStyle.colPrimaryContainerHover
+                                colBackgroundActive: ClockStyle.colPrimaryContainerActive
+                                colRipple: ClockStyle.colPrimaryContainerActive
+                                colOnBackground: ClockStyle.colOnPrimaryContainer
+                                onClicked: root.page?.fabTriggered()
 
-                    // Settings slides over the page, as in the clock app.
-                    Loader {
-                        id: settingsLoader
-                        property real progress: root.settingsOpen ? 1 : 0
+                                Behavior on anchors.bottomMargin {
+                                    enabled: !ClockStyle.reducedMotion
+                                    animation: ClockStyle.motionSpatial.numberAnimation.createObject(this)
+                                }
+                                Behavior on opacity {
+                                    animation: ClockStyle.motionFast.numberAnimation.createObject(this)
+                                }
 
-                        anchors.fill: parent
-                        active: root.settingsOpen || progress > 0
-                        visible: progress > 0
-                        z: 10
+                                StyledToolTip {
+                                    text: root.currentFab?.label ?? ""
+                                }
+                            }
 
-                        opacity: progress
-                        Behavior on progress {
-                            enabled: !ClockStyle.reducedMotion
-                            NumberAnimation {
-                                duration: root.settingsOpen ? ClockStyle.motionEnter.duration : ClockStyle.motionExit.duration
-                                easing.type: Easing.BezierSpline
-                                easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                            // Settings slides over the page, as in the clock app.
+                            Loader {
+                                id: settingsLoader
+                                property real progress: root.settingsOpen ? 1 : 0
+
+                                anchors.fill: parent
+                                active: root.settingsOpen || progress > 0
+                                visible: progress > 0
+                                z: 10
+
+                                opacity: progress
+                                Behavior on progress {
+                                    enabled: !ClockStyle.reducedMotion
+                                    NumberAnimation {
+                                        duration: root.settingsOpen ? ClockStyle.motionEnter.duration : ClockStyle.motionExit.duration
+                                        easing.type: Easing.BezierSpline
+                                        easing.bezierCurve: root.settingsOpen ? Appearance.animationCurves.emphasizedDecel : Appearance.animationCurves.emphasizedAccel
+                                    }
+                                }
+
+                                sourceComponent: VitalsSettingsPage {
+                                    compact: root.compact
+                                    layoutWidth: root.pageLayoutWidth
+                                    panels: sidePanel
+                                    now: root.now
+                                }
+
+                                transform: Translate {
+                                    x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                                }
                             }
                         }
 
-                        sourceComponent: VitalsSettingsPage {
-                            compact: root.compact
-                            layoutWidth: root.pageLayoutWidth
-                            panels: sidePanel
-                            now: root.now
-                        }
-
-                        transform: Translate {
-                            x: (1 - settingsLoader.progress) * Math.min(pageArea.width * 0.1, 96)
+                        ClockNavigation {
+                            Layout.fillWidth: true
+                            visible: root.compact && root.tabs.length > 1
+                            tabs: root.tabs
+                            currentTab: root.currentPage
+                            onSelected: tabId => root.selectPage(tabId)
                         }
                     }
-                }
 
-                ClockNavigation {
-                    Layout.fillWidth: true
-                    visible: root.compact && root.tabs.length > 1
-                    tabs: root.tabs
-                    currentTab: root.currentPage
-                    onSelected: tabId => root.selectPage(tabId)
-                }
-            }
+                    Item {
+                        id: sheetSlot
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
+                        visible: Layout.preferredWidth > 1
+                        clip: true
 
-            Item {
-                id: sheetSlot
-                Layout.fillHeight: true
-                Layout.preferredWidth: sidePanel.open ? root.sheetWidth + (root.compact ? 0 : ClockStyle.paneGap) : 0
-                visible: Layout.preferredWidth > 1
-                clip: true
+                        Behavior on Layout.preferredWidth {
+                            enabled: !ClockStyle.reducedMotion
+                            animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
+                        }
 
-                Behavior on Layout.preferredWidth {
-                    enabled: !ClockStyle.reducedMotion
-                    animation: ClockStyle.motionDefault.numberAnimation.createObject(this)
-                }
-
-                ClockSidePanel {
-                    id: sidePanel
-                    anchors {
-                        top: parent.top
-                        bottom: parent.bottom
-                        right: parent.right
+                        ClockSidePanel {
+                            id: sidePanel
+                            anchors {
+                                top: parent.top
+                                bottom: parent.bottom
+                                right: parent.right
+                            }
+                            width: root.sheetWidth
+                        }
                     }
-                    width: root.sheetWidth
                 }
             }
         }
