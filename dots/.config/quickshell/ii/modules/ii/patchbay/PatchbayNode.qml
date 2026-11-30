@@ -42,27 +42,20 @@ Rectangle {
     y: root.entry.y
     width: root.entry.w
     height: root.entry.h
-    radius: ClockStyle.radiusLarge
-    color: ClockStyle.colPane
-    border.width: 1
-    border.color: ClockStyle.colOutline
+    // No more than half the header, so all four corners can take it, and small enough
+    // that the last row's dot stays on the straight edge
+    radius: Math.min(Appearance.rounding.normal, root.entry.headerH / 2)
+    color: ClockStyle.colSurfaceHigh
 
     // The header is the handle: pressing it and moving drags the whole node
     Rectangle {
         id: header
         width: parent.width
         height: root.entry.headerH
-        radius: ClockStyle.radiusLarge
-        color: ClockStyle.colSurfaceHigh
-
-        // square off the bottom corners so the header sits flat on the body
-        Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            height: parent.radius
-            color: parent.color
-        }
+        // Flat along the bottom so it sits on the body
+        topLeftRadius: root.radius
+        topRightRadius: root.radius
+        color: ClockStyle.colSurfaceHighest
 
         RowLayout {
             anchors.fill: parent
@@ -133,7 +126,7 @@ Rectangle {
                 width: hot ? 14 : 10
                 height: width
                 radius: width / 2
-                color: linked || hot ? root.kindColor(inRow.modelData.kind) : ClockStyle.colPane
+                color: linked || hot ? root.kindColor(inRow.modelData.kind) : root.color
                 border.width: 2
                 border.color: root.kindColor(inRow.modelData.kind)
                 Behavior on width { NumberAnimation { duration: Appearance.dur(90) } }
@@ -190,7 +183,7 @@ Rectangle {
                 width: hot ? 14 : 10
                 height: width
                 radius: width / 2
-                color: linked || hot ? root.kindColor(outRow.modelData.kind) : ClockStyle.colPane
+                color: linked || hot ? root.kindColor(outRow.modelData.kind) : root.color
                 border.width: 2
                 border.color: root.kindColor(outRow.modelData.kind)
                 Behavior on width { NumberAnimation { duration: Appearance.dur(90) } }

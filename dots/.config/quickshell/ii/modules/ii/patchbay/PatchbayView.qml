@@ -92,10 +92,9 @@ Rectangle {
             "links": graph.links.filter(l => ports[l.outPort] && ports[l.inPort]) };
     }
 
-    color: ClockStyle.colBackground
-    radius: ClockStyle.radiusCard
-    border.width: 2
-    border.color: ClockStyle.colPane
+    // A filled pane like the top bar's, with the nodes a layer above it
+    color: ClockStyle.colPane
+    radius: Math.round(26 * Appearance.rounding.scale)
     clip: true
 
     function kindColor(kind) {
