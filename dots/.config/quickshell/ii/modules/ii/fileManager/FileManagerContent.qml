@@ -1880,7 +1880,7 @@ FocusScope {
         case "paste": root.paste(); break;
         case "pasteInto": root.paste(root.selection[0].path); break;
         case "copyPath": root.copyPathText(); break;
-        case "quickShare": QuickShareService.stage(root.selectionPaths); root.toast(Translation.tr("Pick a phone on the island")); break;
+        case "quickShare": QuickShareService.stage(root.selectionPaths); root.toast(Translation.tr("Pick a device to send to")); break;
         case "rename": root.beginRename(); break;
         case "bulkRename": root.bulkRename(); break;
         case "duplicate": root.duplicateSelection(); break;

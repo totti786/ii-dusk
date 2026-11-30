@@ -7,6 +7,7 @@ import Quickshell.Io
 
 import qs
 import qs.modules.common
+import qs.modules.ii.dynamicIsland.core
 
 /**
  * Quick Share (Android's Nearby Share) behind the Quick Share window.
@@ -82,10 +83,29 @@ Singleton {
     readonly property real tempMs: 10 * 60 * 1000
 
     // Files waiting for a device (from Files, a drop, the clipboard, IPC) hold discovery open.
+    // The device is picked on the island's card; where no island draws one (switched off,
+    // Quick Share hidden from it, another panel family) the window opens instead.
+    readonly property bool islandShows: PanelFamily.isIi && IslandPolicy.enabled && IslandPolicy.widgetEnabled("quickShare")
     function stage(files: var): void {
         root.pending = files;
-        if (!root.enabled && files.length > 0)
+        if (files.length === 0)
+            return;
+        if (!root.enabled)
             Config.options.quickShare.enable = true;
+        if (!root.islandShows)
+            GlobalStates.openQuickShareApp();
+    }
+    // Without the island, closing the window is the end of the share: files left staged would
+    // keep the search for devices running with nothing to show it.
+    Connections {
+        target: GlobalStates
+        function onQuickShareAppOpenChanged(): void {
+            if (GlobalStates.quickShareAppOpen || root.islandShows)
+                return;
+            root.pending = [];
+            root.wantName = "";
+            wantTimer.stop();
+        }
     }
     readonly property bool wantDiscover: root.discoverers > 0 || root.pending.length > 0
 
@@ -174,7 +194,7 @@ Singleton {
         onTriggered: {
             notifyProc.command = ["notify-send", "-a", "Quick Share", "-i", "send_to_mobile",
                 Translation.tr("Couldn't find %1").arg(root.wantName),
-                Translation.tr("Open Quick Share on the phone and let it receive from everyone, then pick it from the island.")];
+                Translation.tr("Open Quick Share on the phone and let it receive from everyone, then pick it from the device list.")];
             notifyProc.running = true;
             root.wantName = "";
         }
@@ -626,7 +646,8 @@ Singleton {
         }
         root.notify("error", Translation.tr("Couldn't send to %1").arg(who), root.reason(ev.error));
         // Keep the files ready for another try, unless something else is waiting already.
-        if (root.retryable.includes(ev.error) && root.pending.length === 0 && (m.files?.length ?? 0) > 0)
+        if (root.retryable.includes(ev.error) && root.pending.length === 0 && (m.files?.length ?? 0) > 0
+                && (root.islandShows || GlobalStates.quickShareAppOpen))
             root.pending = m.files;
     }
 

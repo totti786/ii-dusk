@@ -48,20 +48,24 @@ Scope {
         function open(): void { root.requestOpen(); }
         function close(): void { root.requestClose(); }
         function toggle(): void { root.requestToggle(); }
-        // Share files from anywhere (file manager, scripts): the island's bubble takes them and
-        // lists the nearby phones to pick from.
+        // Share files from anywhere (file manager, scripts): the island's bubble, or this
+        // window without it, takes them and lists the nearby phones to pick from.
         function share(path: string): void {
             QuickShareService.stage([path]);
         }
-        // Several files at once, as a JSON array (the standalone File Manager app)
+        // Several files at once (the standalone File Manager app), as {"paths": [...]}.
+        // Not a bare array: `qs ipc call` takes the brackets off an argument that starts with
+        // one and splits it at the commas, so one file arrives as a string and more are refused.
         function shareList(paths: string): void {
+            let value = null;
             try {
-                const list = JSON.parse(paths);
-                if (Array.isArray(list) && list.length > 0)
-                    QuickShareService.stage(list);
-            } catch (e) {
-                console.warn("[quickshare] shareList needs a JSON array:", e);
-            }
+                value = JSON.parse(paths);
+            } catch (e) {}
+            const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : value?.paths;
+            if (Array.isArray(list) && list.length > 0 && list.every(p => typeof p === "string" && p !== ""))
+                QuickShareService.stage(list);
+            else
+                console.warn("[quickshare] shareList needs {\"paths\": [...]}, got:", paths);
         }
         function clear(): void { QuickShareService.pending = []; }
         function clipboard(): void { QuickShareService.shareClipboard(); }

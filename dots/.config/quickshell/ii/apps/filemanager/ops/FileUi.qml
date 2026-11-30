@@ -528,8 +528,8 @@ Item {
             root.toast(Translation.tr("Directories can’t be shared; compress them first"), "folder_zip");
             return;
         }
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "quickshare", "shareList", JSON.stringify(list)]);
-        root.toast(Translation.tr("Pick a phone on the island"), "send_to_mobile");
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "quickshare", "shareList", JSON.stringify({ paths: list })]);
+        root.toast(Translation.tr("Pick a device to send to"), "send_to_mobile");
     }
 
     function openSelection(v: var): void {

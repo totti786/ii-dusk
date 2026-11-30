@@ -23264,5 +23264,7 @@
     "Couldn't send to %1": "تعذّر الإرسال إلى %1",
     "%1 shared a Wi-Fi network": "شارك %1 شبكة Wi-Fi",
     "%1 sent a link": "أرسل %1 رابطًا",
-    "%1 sent text": "أرسل %1 نصًا"
+    "%1 sent text": "أرسل %1 نصًا",
+    "Pick a device to send to": "اختر جهازًا للإرسال إليه",
+    "Open Quick Share on the phone and let it receive from everyone, then pick it from the device list.": "افتح Quick Share على الهاتف واسمح له بالاستقبال من الجميع، ثم اختره من قائمة الأجهزة."
 }

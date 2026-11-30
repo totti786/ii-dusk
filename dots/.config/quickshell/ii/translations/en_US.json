@@ -17545,5 +17545,7 @@
     "Couldn't send to %1": "Couldn't send to %1",
     "%1 shared a Wi-Fi network": "%1 shared a Wi-Fi network",
     "%1 sent a link": "%1 sent a link",
-    "%1 sent text": "%1 sent text"
+    "%1 sent text": "%1 sent text",
+    "Pick a device to send to": "Pick a device to send to",
+    "Open Quick Share on the phone and let it receive from everyone, then pick it from the device list.": "Open Quick Share on the phone and let it receive from everyone, then pick it from the device list."
 }
