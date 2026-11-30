@@ -2,18 +2,20 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
+import Quickshell.Widgets
 
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 import "MusicFormat.js" as Fmt
 
 /**
  * An artist: the picture, who they are, play / shuffle / radio / follow, their popular songs,
  * a short bio, albums, singles and similar artists. Follow is a list kept on this machine.
  */
-Rectangle {
+Item {
     id: root
 
     property bool compact: false
@@ -31,8 +33,6 @@ Rectangle {
         root.head.monthly ? Translation.tr("%1 monthly listeners").arg(root.head.monthly) : ""
     ].filter(s => s.length > 0).join("  ·  ")
 
-    color: "transparent"
-
     function shuffled(list: var): var {
         const out = list.slice();
         for (let i = out.length - 1; i > 0; i--) {
@@ -42,17 +42,13 @@ Rectangle {
         return out;
     }
 
-    StyledText {
-        visible: MusicService.artistLoading
+    M3EEmptyState {
+        visible: MusicService.artistLoading || MusicService.artistError !== ""
         anchors.centerIn: parent
-        text: Translation.tr("Loading…")
-        color: ClockStyle.colSubtext
-    }
-    StyledText {
-        visible: !MusicService.artistLoading && MusicService.artistError !== ""
-        anchors.centerIn: parent
-        text: MusicService.artistError
-        color: ClockStyle.colError
+        shape: MaterialShape.Shape.Clover4Leaf
+        icon: MusicService.artistLoading ? "hourglass_top" : "cloud_off"
+        title: MusicService.artistLoading ? Translation.tr("Loading…") : Translation.tr("Could not open that")
+        subtitle: MusicService.artistLoading ? "" : MusicService.artistError
     }
 
     /// A row of covers with a heading: albums, singles, similar artists
@@ -65,20 +61,19 @@ Rectangle {
 
         Layout.fillWidth: true
         visible: shelf.items.length > 0
-        spacing: 10
+        spacing: 6
 
-        StyledText {
+        MusicHeading {
+            Layout.fillWidth: true
+            Layout.leftMargin: 10
             text: shelf.title
-            color: ClockStyle.colOnBackground
-            font.pixelSize: ClockStyle.textLarge
-            font.weight: Font.DemiBold
         }
         ListView {
             WheelScroll {}
             Layout.fillWidth: true
-            Layout.preferredHeight: 214
+            Layout.preferredHeight: 222
             orientation: ListView.Horizontal
-            spacing: 16
+            spacing: 4
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: shelf.items
@@ -97,44 +92,52 @@ Rectangle {
         id: flick
         WheelScroll {}
         anchors.fill: parent
+        anchors.margins: 10
         visible: !MusicService.artistLoading && MusicService.artistError === ""
+        ScrollBar.vertical: StyledScrollBar {}
         contentWidth: width
-        contentHeight: col.implicitHeight + 24
+        contentHeight: col.implicitHeight + 12
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
         ColumnLayout {
             id: col
             width: flick.width
-            spacing: 22
+            spacing: 18
 
             // ── the picture and the name ──
-            Rectangle {
+            ClippingRectangle {
+                id: hero
                 Layout.fillWidth: true
-                Layout.preferredHeight: root.compact ? 190 : 260
-                radius: ClockStyle.radiusCard
-                color: ClockStyle.colSurfaceHigh
-                clip: true
+                Layout.preferredHeight: root.compact ? 180 : 250
+                radius: AudioPlayerStyle.radiusBlock
+                color: Appearance.colors.colPrimaryContainer
+                readonly property bool pictured: banner.status === Image.Ready
+                // Over a photo the text is white on a darkened foot; otherwise it wears the container
+                readonly property color ink: hero.pictured ? "#FFFFFF" : Appearance.colors.colOnPrimaryContainer
 
+                MaterialShape {
+                    visible: !hero.pictured
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.rightMargin: -80
+                    anchors.topMargin: -90
+                    implicitSize: 320
+                    shape: MaterialShape.Shape.Cookie12Sided
+                    color: Qt.alpha(Appearance.colors.colOnPrimaryContainer, 0.07)
+                }
                 Image {
                     id: banner
                     anchors.fill: parent
                     source: Fmt.fileUrl(root.head.banner ?? "")
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    opacity: status === Image.Ready ? 1 : 0
+                    opacity: hero.pictured ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: Appearance.dur(260) } }
-                }
-                MaterialSymbol {
-                    visible: banner.status !== Image.Ready
-                    anchors.centerIn: parent
-                    text: "person"
-                    iconSize: 96
-                    color: ClockStyle.colSubtext
-                    opacity: 0.4
                 }
                 // Dark toward the bottom, so the name reads on any picture
                 Rectangle {
+                    visible: hero.pictured
                     anchors.fill: parent
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: "#00000000" }
@@ -146,15 +149,18 @@ Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
-                    anchors.margins: root.compact ? 14 : 22
+                    anchors.margins: root.compact ? 16 : 22
                     spacing: 16
                     RoundedCover {
-                        visible: (root.head.avatar ?? "") !== "" && !root.compact
-                        Layout.preferredWidth: 84
-                        Layout.preferredHeight: 84
-                        radius: Layout.preferredWidth / 2
-                        symbol: "person"
+                        visible: !root.compact
+                        Layout.preferredWidth: 96
+                        Layout.preferredHeight: 96
+                        radius: 48
+                        symbol: "artist"
                         path: root.head.avatar ?? ""
+                        seed: root.head.name ?? ""
+                        color: Appearance.colors.colSecondaryContainer
+                        symbolColor: Appearance.colors.colOnSecondaryContainer
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -162,17 +168,20 @@ Rectangle {
                         StyledText {
                             Layout.fillWidth: true
                             text: root.head.name ?? ""
-                            color: "white"
-                            font.family: ClockStyle.fontTitle
-                            font.variableAxes: ClockStyle.axesTitle
+                            horizontalAlignment: Text.AlignLeft
+                            color: hero.ink
+                            font.family: Appearance.font.family.title
                             font.pixelSize: root.compact ? 28 : 40
+                            font.variableAxes: AudioPlayerStyle.axesDisplay
                             elide: Text.ElideRight
                         }
                         StyledText {
                             Layout.fillWidth: true
                             visible: root.meta.length > 0
                             text: root.meta
-                            color: "#D9FFFFFF"
+                            horizontalAlignment: Text.AlignLeft
+                            color: hero.ink
+                            opacity: 0.85
                             elide: Text.ElideRight
                         }
                     }
@@ -182,28 +191,28 @@ Rectangle {
             // ── what to do ──
             Flow {
                 Layout.fillWidth: true
-                spacing: 10
-                ClockButton {
-                    variant: "filled"
+                spacing: 8
+                AudioPillButton {
+                    primary: true
                     symbol: "play_arrow"
                     label: Translation.tr("Play")
                     enabled: root.songs.length > 0
                     onClicked: MusicService.play(root.songs, 0)
                 }
-                ClockButton {
+                AudioPillButton {
                     symbol: "shuffle"
                     label: Translation.tr("Shuffle")
                     enabled: root.songs.length > 0
                     onClicked: MusicService.play(root.shuffled(root.songs), 0)
                 }
-                ClockButton {
+                AudioPillButton {
                     visible: (root.head.radioId ?? "") !== ""
                     symbol: "sensors"
                     label: Translation.tr("Radio")
                     onClicked: MusicService.playArtistRadio(root.head.radioId)
                 }
-                ClockButton {
-                    variant: root.followed ? "filled" : "tonal"
+                AudioPillButton {
+                    primary: root.followed
                     symbol: root.followed ? "check" : "person_add"
                     label: root.followed ? Translation.tr("Following") : Translation.tr("Follow")
                     onClicked: MusicService.toggleFollow(root.head.id ?? "", root.head.name ?? "", root.head.art ?? "")
@@ -214,12 +223,12 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.songs.length > 0
-                spacing: 6
-                StyledText {
+                spacing: 0
+                MusicHeading {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 10
+                    Layout.bottomMargin: 6
                     text: Translation.tr("Popular")
-                    color: ClockStyle.colOnBackground
-                    font.pixelSize: ClockStyle.textLarge
-                    font.weight: Font.DemiBold
                 }
                 Repeater {
                     model: root.shownSongs
@@ -233,9 +242,10 @@ Rectangle {
                         onActivated: MusicService.play(root.songs, index)
                     }
                 }
-                ClockButton {
+                AudioPillButton {
+                    Layout.topMargin: 8
+                    Layout.leftMargin: 10
                     visible: root.songs.length > 5
-                    variant: "text"
                     symbol: root.allSongs ? "expand_less" : "expand_more"
                     label: root.allSongs ? Translation.tr("Show fewer") : Translation.tr("Show all %1 songs").arg(root.songs.length)
                     onClicked: root.allSongs = !root.allSongs
@@ -257,23 +267,25 @@ Rectangle {
             ColumnLayout {
                 Layout.fillWidth: true
                 visible: (root.head.description ?? "") !== ""
-                spacing: 6
-                StyledText {
+                spacing: 8
+                MusicHeading {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 10
                     text: Translation.tr("About")
-                    color: ClockStyle.colOnBackground
-                    font.pixelSize: ClockStyle.textLarge
-                    font.weight: Font.DemiBold
                 }
                 StyledText {
                     Layout.fillWidth: true
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 10
                     text: root.head.description ?? ""
-                    color: ClockStyle.colOnSurfaceVariant
+                    horizontalAlignment: Text.AlignLeft
+                    color: Appearance.colors.colOnSurfaceVariant
                     wrapMode: Text.Wrap
                     maximumLineCount: root.bioOpen ? 40 : 3
                     elide: Text.ElideRight
                 }
-                ClockButton {
-                    variant: "text"
+                AudioPillButton {
+                    Layout.leftMargin: 10
                     symbol: root.bioOpen ? "expand_less" : "expand_more"
                     label: root.bioOpen ? Translation.tr("Less") : Translation.tr("More")
                     onClicked: root.bioOpen = !root.bioOpen

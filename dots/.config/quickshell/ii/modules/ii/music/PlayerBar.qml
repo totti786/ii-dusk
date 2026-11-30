@@ -7,187 +7,307 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 import "MusicFormat.js" as Fmt
 
-/** The strip along the bottom: what is playing, the controls, and the way into the big view. */
+/** The player bar: the song, the controls with the seek bar, and the volume */
 Rectangle {
     id: root
 
-    property bool compact: false
+    property bool shownOnScreen: true
     signal expandRequested()
+    signal pressed()
 
     readonly property var track: MusicService.track
-    implicitHeight: 92
-    readonly property real pad: 10
-    radius: ClockStyle.radiusLarge
-    color: root.track ? MusicTone.surfaceHigh : ClockStyle.colSurfaceHigh
-    Behavior on color { ColorAnimation { duration: Appearance.dur(300) } }
+    readonly property bool hasTrack: root.track !== null
+    /// Little room: the song and the controls stack, and the extras are left out
+    readonly property bool tiny: root.width < 560
+    readonly property bool roomy: root.width > 760
+    /// The song and the volume get equal room, which centres the controls
+    readonly property real sideWidth: Math.round(Math.max(170, root.width * 0.24))
 
-    MouseArea {
-        anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.expandRequested()
+    property bool seeking: false
+    property real seekValue: 0
+    readonly property real shownPos: root.seeking ? root.seekValue : MusicService.position
+
+    implicitHeight: root.tiny ? 144 : 104
+    radius: AudioPlayerStyle.radiusPane
+    color: AudioPlayerStyle.colPane
+
+    PointHandler {
+        onActiveChanged: if (active) root.pressed()
     }
 
-    RowLayout {
+    GridLayout {
         anchors.fill: parent
-        anchors.margins: root.pad
-        spacing: 14
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        anchors.topMargin: root.tiny ? 10 : 0
+        anchors.bottomMargin: root.tiny ? 10 : 0
+        columns: root.tiny ? 1 : 3
+        columnSpacing: 16
+        rowSpacing: 4
 
-        RowLayout {
-            Layout.preferredWidth: root.compact ? 190 : 300
-            Layout.maximumWidth: root.compact ? 190 : 300
+        // ── the song ──
+        Item {
+            Layout.fillWidth: root.tiny
+            Layout.preferredWidth: root.tiny ? -1 : root.sideWidth
+            Layout.maximumWidth: root.tiny ? Number.POSITIVE_INFINITY : root.sideWidth
             Layout.fillHeight: true
-            spacing: 12
-            RoundedCover {
-                Layout.alignment: Qt.AlignVCenter
-                Layout.preferredWidth: root.height - root.pad * 2
-                Layout.preferredHeight: root.height - root.pad * 2
-                radius: root.radius - root.pad
-                path: root.track?.cover || root.track?.thumb || ""
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 1
-                StyledText {
-                    Layout.fillWidth: true
-                    text: root.track ? root.track.title : Translation.tr("Nothing playing")
-                    color: root.track ? MusicTone.content : ClockStyle.colOnBackground
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+
+            RowLayout {
+                anchors.fill: parent
+                spacing: 14
+
+                // Under the artist link, so a name opens the artist and the rest the big view
+                AudioArt {
+                    Layout.preferredWidth: root.tiny ? 44 : (root.roomy ? 68 : 52)
+                    Layout.preferredHeight: Layout.preferredWidth
+                    source: Fmt.fileUrl(root.track?.cover || root.track?.thumb || "")
+                    seed: root.track?.album || root.track?.title || ""
+                    radius: root.tiny ? AudioPlayerStyle.radiusArt : AudioPlayerStyle.radiusBlock
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.expandRequested()
+                    }
                 }
-                ArtistLink {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    track: root.track
-                    artistText: MusicService.playerError !== "" ? MusicService.playerError
-                        : MusicService.loading ? Translation.tr("Loading…")
-                        : root.track?.artist ?? Translation.tr("Search for a song to start")
-                    linked: MusicService.playerError === "" && !MusicService.loading && root.track !== null
-                    color: MusicService.playerError !== "" ? ClockStyle.colError : ClockStyle.colSubtext
+                    spacing: 2
+                    StyledText {
+                        Layout.fillWidth: true
+                        text: root.hasTrack ? root.track.title : Translation.tr("Nothing playing")
+                        horizontalAlignment: Text.AlignLeft
+                        font.pixelSize: 15
+                        font.weight: Font.Bold
+                        font.variableAxes: AudioPlayerStyle.axesRound
+                        color: Appearance.colors.colOnSurface
+                        elide: Text.ElideRight
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.expandRequested()
+                        }
+                    }
+                    ArtistLink {
+                        Layout.fillWidth: true
+                        track: root.track
+                        artistText: MusicService.playerError !== "" ? MusicService.playerError
+                            : MusicService.loading ? Translation.tr("Loading…")
+                            : root.track?.artist ?? Translation.tr("Search for a song to start")
+                        linked: MusicService.playerError === "" && !MusicService.loading && root.hasTrack
+                        color: MusicService.playerError !== "" ? Appearance.colors.colError : Appearance.colors.colSubtext
+                    }
                 }
             }
         }
 
+        // ── controls and seek ──
         ColumnLayout {
             // Media controls and the seek bar read left to right in every language.
             LayoutMirroring.enabled: false
             LayoutMirroring.childrenInherit: true
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 4
 
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: 6
-                ClockIconButton {
+
+                AudioIconButton {
+                    visible: !root.tiny
+                    size: 40
+                    iconSize: 20
                     symbol: "shuffle"
-                    tooltip: Translation.tr("Shuffle")
-                    toggled: MusicService.shuffle
+                    tip: Translation.tr("Shuffle")
+                    active: MusicService.shuffle
                     onClicked: MusicService.toggleShuffle()
                 }
-                ClockIconButton {
+                AudioIconButton {
+                    size: 44
+                    iconSize: 28
                     symbol: "skip_previous"
-                    tooltip: Translation.tr("Previous")
+                    filled: true
+                    tip: Translation.tr("Previous")
+                    enabled: root.hasTrack
                     onClicked: MusicService.prev()
                 }
-                // Playing is a rounded square, stopped a pill: the corners say which, and the
-                // footprint stays put. The colour is the song's own tone.
-                RippleButton {
-                    implicitWidth: 52
-                    implicitHeight: 44
-                    buttonRadius: MusicService.playing ? ClockStyle.radiusFab : height / 2
-                    buttonRadiusPressed: ClockStyle.radiusLarge
+                // Wide and squared off while playing, a circle-ended pill when paused, in
+                // the colour of the song
+                AudioIconButton {
+                    implicitWidth: 68
+                    implicitHeight: 48
+                    buttonRadius: MusicService.playing ? 16 : 24
+                    buttonRadiusPressed: 12
+                    iconSize: 30
+                    tone: "primary"
+                    foreground: MusicTone.onPrimary
                     colBackground: MusicTone.primary
                     colBackgroundHover: ColorUtils.mix(MusicTone.primary, MusicTone.onPrimary, 0.9)
-                    colRipple: ColorUtils.mix(MusicTone.primary, MusicTone.onPrimary, 0.8)
+                    colBackgroundActive: ColorUtils.mix(MusicTone.primary, MusicTone.onPrimary, 0.8)
+                    symbol: MusicService.loading ? "hourglass_top" : MusicService.playing ? "pause" : "play_arrow"
+                    tip: MusicService.playing ? Translation.tr("Pause") : Translation.tr("Play")
                     onClicked: MusicService.toggle()
-                    contentItem: Item {
-                        MaterialSymbol {
-                            anchors.centerIn: parent
-                            text: MusicService.loading ? "hourglass_top" : MusicService.playing ? "pause" : "play_arrow"
-                            fill: 1
-                            iconSize: 26
-                            color: MusicTone.onPrimary
-                        }
-                    }
-                    StyledToolTip {
-                        text: MusicService.playing ? Translation.tr("Pause") : Translation.tr("Play")
-                    }
                 }
-                ClockIconButton {
+                AudioIconButton {
+                    size: 44
+                    iconSize: 28
                     symbol: "skip_next"
-                    tooltip: Translation.tr("Next")
+                    filled: true
+                    tip: Translation.tr("Next")
+                    enabled: root.hasTrack
                     onClicked: MusicService.next()
                 }
-                ClockIconButton {
+                AudioIconButton {
+                    visible: !root.tiny
+                    size: 40
+                    iconSize: 20
                     symbol: MusicService.repeatMode === "one" ? "repeat_one" : "repeat"
-                    tooltip: Translation.tr("Repeat")
-                    toggled: MusicService.repeatMode !== "off"
+                    tip: Translation.tr("Repeat")
+                    active: MusicService.repeatMode !== "off"
                     onClicked: MusicService.cycleRepeat()
                 }
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
-                StyledText {
-                    Layout.preferredWidth: 38
-                    horizontalAlignment: Text.AlignRight
-                    text: Fmt.time(seek.dragging ? seek.dragValue * MusicService.duration : MusicService.position)
-                    color: ClockStyle.colSubtext
-                    font.pixelSize: ClockStyle.textSmall
+                spacing: 10
+
+                component Time: StyledText {
+                    Layout.preferredWidth: 46
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                    font.variableAxes: AudioPlayerStyle.axesCondensed
+                    color: Appearance.colors.colSubtext
                 }
-                MiniSlider {
+
+                Time {
+                    horizontalAlignment: Text.AlignRight
+                    text: Fmt.time(root.hasTrack ? root.shownPos : 0)
+                }
+                Item {
                     id: seek
                     Layout.fillWidth: true
-                    wavy: true
-                    animate: MusicService.playing
-                    colFill: MusicTone.primary
-                    colTrack: MusicTone.track
-                    value: MusicService.duration > 0 ? MusicService.position / MusicService.duration : 0
-                    onMoved: v => MusicService.seek(v * MusicService.duration)
+                    implicitHeight: 20
+                    readonly property real fraction: root.hasTrack && MusicService.duration > 0
+                        ? Math.max(0, Math.min(1, root.shownPos / MusicService.duration)) : 0
+
+                    M3EWavyProgressBar {
+                        anchors.fill: parent
+                        value: seek.fraction
+                        // Still while paused, and while the window is closed
+                        running: root.shownOnScreen && MusicService.playing && !root.seeking
+                        trackColor: Appearance.colors.colSecondaryContainer
+                    }
+                    Rectangle {
+                        visible: seekArea.containsMouse || root.seeking
+                        x: Math.max(0, Math.min(seek.width - width, seek.width * seek.fraction - width / 2))
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: root.seeking ? 4 : 6
+                        height: 20
+                        radius: width / 2
+                        color: Appearance.colors.colPrimary
+                    }
+                    MouseArea {
+                        id: seekArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        preventStealing: true
+                        enabled: root.hasTrack && MusicService.duration > 0
+                        cursorShape: Qt.PointingHandCursor
+                        function value(mx: real): real {
+                            return Math.max(0, Math.min(1, mx / width)) * MusicService.duration;
+                        }
+                        // One seek, when the handle is let go
+                        onPressed: mouse => {
+                            root.seekValue = value(mouse.x);
+                            root.seeking = true;
+                        }
+                        onPositionChanged: mouse => {
+                            if (pressed)
+                                root.seekValue = value(mouse.x);
+                        }
+                        onReleased: mouse => {
+                            MusicService.seek(value(mouse.x));
+                            root.seeking = false;
+                        }
+                        onCanceled: root.seeking = false
+                    }
                 }
-                StyledText {
-                    Layout.preferredWidth: 38
+                Time {
                     text: Fmt.time(MusicService.duration)
-                    color: ClockStyle.colSubtext
-                    font.pixelSize: ClockStyle.textSmall
                 }
             }
         }
 
+        // ── this song, and the volume ──
         RowLayout {
-            visible: !root.compact
-            Layout.preferredWidth: 210
-            spacing: 8
-            Item { Layout.fillWidth: true }
-            ClockIconButton {
-                visible: root.track !== null
+            visible: !root.tiny
+            Layout.preferredWidth: root.roomy ? root.sideWidth : -1
+            Layout.maximumWidth: root.roomy ? root.sideWidth : implicitWidth
+            spacing: 0
+            // Pushes the controls to the far end of their room
+            Item {
+                Layout.fillWidth: true
+                visible: root.roomy
+            }
+            AudioIconButton {
+                visible: root.hasTrack
+                size: 38
+                iconSize: 20
                 symbol: MusicService.hasTrack && MusicService.isDownloaded(MusicService.track.id) ? "download_done"
                     : MusicService.hasTrack && MusicService.isDownloading(MusicService.track.id) ? "downloading" : "download"
-                toggled: MusicService.hasTrack && MusicService.isDownloaded(MusicService.track.id)
-                tooltip: Translation.tr("Download for offline")
-                onClicked: MusicService.toggleDownload(MusicService.track)
+                active: MusicService.hasTrack && MusicService.isDownloaded(MusicService.track.id)
+                tip: Translation.tr("Download for offline")
+                onClicked: if (MusicService.hasTrack) MusicService.toggleDownload(MusicService.track)
             }
-            ClockIconButton {
-                visible: root.track !== null
+            AudioIconButton {
+                visible: root.hasTrack
+                size: 38
+                iconSize: 20
                 symbol: "favorite"
                 filled: MusicService.hasTrack && MusicService.isFav(MusicService.track.id)
-                tooltip: Translation.tr("Favourite")
-                onClicked: MusicService.toggleFav(MusicService.track)
+                foreground: filled ? Appearance.colors.colError : Appearance.colors.colOnSurface
+                tip: filled ? Translation.tr("Remove from favourites") : Translation.tr("Favourite")
+                onClicked: if (MusicService.hasTrack) MusicService.toggleFav(MusicService.track)
             }
-            MaterialSymbol {
-                text: MusicService.volume === 0 ? "volume_off" : MusicService.volume < 50 ? "volume_down" : "volume_up"
-                iconSize: 20
-                color: ClockStyle.colSubtext
-            }
-            MiniSlider {
-                Layout.preferredWidth: 96
-                colFill: MusicTone.primary
-                colTrack: MusicTone.track
-                value: MusicService.volume / 100
-                showPercent: true
-                onMoved: v => MusicService.setVolume(Math.round(v * 100))
+            RowLayout {
+                LayoutMirroring.enabled: false
+                LayoutMirroring.childrenInherit: true
+                spacing: 4
+                AudioIconButton {
+                    property int before: 70
+                    size: 38
+                    iconSize: 20
+                    symbol: MusicService.volume === 0 ? "volume_off" : (MusicService.volume < 50 ? "volume_down" : "volume_up")
+                    tip: MusicService.volume > 0 ? Translation.tr("Mute") : Translation.tr("Unmute")
+                    onClicked: {
+                        if (MusicService.volume > 0) {
+                            before = MusicService.volume;
+                            MusicService.setVolume(0);
+                        } else {
+                            MusicService.setVolume(before);
+                        }
+                    }
+                }
+                M3ESplitTrackSlider {
+                    id: volume
+                    visible: root.roomy
+                    from: 0
+                    to: 100
+                    stepSize: 5
+                    leadingIcon: ""
+                    trailingIcon: ""
+                    trackWidth: Math.round(Math.max(70, Math.min(130, root.sideWidth - 130)))
+                    onMoved: v => MusicService.setVolume(Math.round(v))
+                    // Dragging assigns the value, so this has to be a Binding that outlives it
+                    Binding {
+                        target: volume
+                        property: "value"
+                        value: MusicService.volume
+                    }
+                }
             }
         }
     }

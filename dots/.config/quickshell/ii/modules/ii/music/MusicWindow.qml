@@ -6,7 +6,7 @@ import Quickshell
 import qs
 import qs.services
 import qs.modules.common
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 
 /** Music as an ordinary floating window (see hyprland/rules.lua). */
 FloatingWindow {
@@ -22,9 +22,9 @@ FloatingWindow {
     title: "ii Music"
     implicitWidth: Math.round(Math.min(Math.max(980, root.screenWidth * 0.62), root.screenWidth * 0.95))
     implicitHeight: Math.round(Math.min(Math.max(640, root.screenHeight * 0.78), root.screenHeight * 0.92))
-    minimumSize: Qt.size(ClockStyle.windowMinWidth, ClockStyle.windowMinHeight)
+    minimumSize: Qt.size(360, 480)
 
-    color: ClockStyle.colBackground
+    color: AudioPlayerStyle.colWindow
     visible: GlobalStates.musicOpen && !GlobalStates.screenLocked
 
     onVisibleChanged: {

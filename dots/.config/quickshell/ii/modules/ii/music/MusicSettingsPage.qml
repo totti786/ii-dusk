@@ -2,18 +2,18 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 import "MusicFormat.js" as Fmt
 
 /** How much the player keeps on disk, and whether it carries on by itself. */
-Rectangle {
+Item {
     id: root
 
-    property bool compact: false
     readonly property var s: MusicService.settings
     readonly property var sizes: MusicService.cacheSizes
     readonly property var capChoices: [
@@ -21,37 +21,123 @@ Rectangle {
         { mb: 1024, label: "1 GB" }, { mb: 2048, label: "2 GB" }, { mb: 5120, label: "5 GB" }
     ]
 
-    color: "transparent"
+    /// A row of a group: the outer corners of the group are round, the ones between rows are tight
+    component Block: Rectangle {
+        property bool first: false
+        property bool last: false
+        Layout.fillWidth: true
+        color: AudioPlayerStyle.colField
+        topLeftRadius: first ? AudioPlayerStyle.radiusBlock : AudioPlayerStyle.radiusJoin
+        topRightRadius: topLeftRadius
+        bottomLeftRadius: last ? AudioPlayerStyle.radiusBlock : AudioPlayerStyle.radiusJoin
+        bottomRightRadius: bottomLeftRadius
+    }
 
-    component Cache: RowLayout {
+    component Title: StyledText {
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignLeft
+        wrapMode: Text.Wrap
+        color: Appearance.colors.colOnSurface
+        font.pixelSize: 14
+        font.weight: Font.Bold
+    }
+
+    component Hint: StyledText {
+        Layout.fillWidth: true
+        horizontalAlignment: Text.AlignLeft
+        wrapMode: Text.Wrap
+        color: Appearance.colors.colSubtext
+        font.pixelSize: 12
+    }
+
+    component Toggle: Block {
+        id: toggle
+        property string symbol: ""
+        property string label: ""
+        property string hint: ""
+        property bool checked: false
+        signal toggled(bool checked)
+        implicitHeight: toggleRow.implicitHeight + 24
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: toggle.toggled(!toggle.checked)
+        }
+        RowLayout {
+            id: toggleRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 14
+            anchors.rightMargin: 16
+            spacing: 14
+            MaterialShapeWrappedMaterialSymbol {
+                text: toggle.symbol
+                iconSize: 18
+                padding: 9
+                shape: toggle.checked ? MaterialShape.Shape.Cookie9Sided : MaterialShape.Shape.Circle
+                color: Appearance.colors.colSecondaryContainer
+                colSymbol: Appearance.colors.colOnSecondaryContainer
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Title { text: toggle.label }
+                Hint { text: toggle.hint }
+            }
+            StyledSwitch {
+                checked: toggle.checked
+                checkable: false
+                onClicked: toggle.toggled(!toggle.checked)
+            }
+        }
+    }
+
+    component Cache: Block {
         id: row
         property string what: ""
         property string label: ""
         property string hint: ""
-        Layout.fillWidth: true
-        spacing: 12
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-            StyledText { text: row.label; color: ClockStyle.colOnBackground; font.weight: Font.Medium }
-            StyledText { text: row.hint; color: ClockStyle.colSubtext; font.pixelSize: ClockStyle.textSmall }
-        }
-        StyledText { text: Fmt.bytes(root.sizes[row.what]); color: ClockStyle.colSubtext }
-        ClockButton {
-            variant: "text"
-            label: Translation.tr("Clear")
-            onClicked: MusicService.clearCache(row.what)
+        implicitHeight: cacheRow.implicitHeight + 20
+
+        RowLayout {
+            id: cacheRow
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.leftMargin: 16
+            anchors.rightMargin: 10
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Title { text: row.label }
+                Hint { text: row.hint }
+            }
+            StyledText {
+                text: Fmt.bytes(root.sizes[row.what])
+                color: Appearance.colors.colSubtext
+                font.pixelSize: 13
+                font.variableAxes: AudioPlayerStyle.axesCondensed
+            }
+            AudioPillButton {
+                label: Translation.tr("Clear")
+                onClicked: MusicService.clearCache(row.what)
+            }
         }
     }
 
     Flickable {
-        WheelScroll {}
         id: flick
         anchors.fill: parent
+        anchors.margins: 12
         contentWidth: width
-        contentHeight: col.implicitHeight + 24
+        contentHeight: col.implicitHeight + 12
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: StyledScrollBar {}
+        WheelScroll {}
 
         ColumnLayout {
             id: col
@@ -59,56 +145,53 @@ Rectangle {
             x: Math.max(0, (flick.width - width) / 2)
             spacing: 18
 
-            StyledText {
+            Hint {
                 visible: !(root.s.ytmusicapi ?? true)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: ClockStyle.colError
+                color: Appearance.colors.colError
                 text: Translation.tr("python-ytmusicapi is not installed, so search will not work. Install it with: sudo pacman -S python-ytmusicapi")
             }
-            StyledText {
+            Hint {
                 visible: !(root.s.mpv ?? true) || !(root.s.yt_dlp ?? true)
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                color: ClockStyle.colError
+                color: Appearance.colors.colError
                 text: Translation.tr("mpv and yt-dlp are both needed to play music.")
             }
 
-            ClockFormToggle {
+            ColumnLayout {
                 Layout.fillWidth: true
-                symbol: "radio"
-                label: Translation.tr("Keep playing similar songs")
-                description: Translation.tr("When the queue runs out, continue with YouTube Music's radio")
-                checked: root.s.autoplay_radio ?? true
-                onToggled: checked => MusicService.saveSettings({ "autoplay_radio": checked })
-            }
+                spacing: 2
 
-            ClockFormToggle {
-                Layout.fillWidth: true
-                symbol: "download"
-                label: Translation.tr("Download songs I like")
-                description: Translation.tr("Liking a song also saves it for offline. Downloads use %1 now and are never removed by the limit below.").arg(Fmt.bytes(MusicService.dlBytes))
-                checked: root.s.auto_download_likes ?? false
-                onToggled: checked => MusicService.saveSettings({ "auto_download_likes": checked })
+                Toggle {
+                    first: true
+                    symbol: "radio"
+                    label: Translation.tr("Keep playing similar songs")
+                    hint: Translation.tr("When the queue runs out, continue with YouTube Music's radio")
+                    checked: root.s.autoplay_radio ?? true
+                    onToggled: checked => MusicService.saveSettings({ "autoplay_radio": checked })
+                }
+                Toggle {
+                    last: true
+                    symbol: "download"
+                    label: Translation.tr("Download songs I like")
+                    hint: Translation.tr("Liking a song also saves it for offline. Downloads use %1 now and are never removed by the limit below.").arg(Fmt.bytes(MusicService.dlBytes))
+                    checked: root.s.auto_download_likes ?? false
+                    onToggled: checked => MusicService.saveSettings({ "auto_download_likes": checked })
+                }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                StyledText { text: Translation.tr("Keep played songs on disk"); color: ClockStyle.colOnBackground; font.weight: Font.Medium }
-                StyledText {
-                    Layout.fillWidth: true
-                    wrapMode: Text.Wrap
+                MusicHeading { Layout.fillWidth: true; Layout.leftMargin: 4; text: Translation.tr("Keep played songs on disk") }
+                Hint {
+                    Layout.leftMargin: 4
                     text: Translation.tr("Saved songs start instantly and play offline. The oldest are removed when the limit is reached.")
-                    color: ClockStyle.colSubtext
-                    font.pixelSize: ClockStyle.textSmall
                 }
                 Flow {
                     Layout.fillWidth: true
                     spacing: 8
                     Repeater {
                         model: root.capChoices
-                        delegate: ClockChip {
+                        delegate: M3EChip {
                             required property var modelData
                             label: modelData.label
                             selected: (root.s.audio_cache_mb ?? 1024) === modelData.mb
@@ -120,25 +203,26 @@ Rectangle {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 12
-                StyledText { text: Translation.tr("Stored on this computer"); color: ClockStyle.colPrimary; font.weight: Font.Medium }
-                Cache { what: "audio"; label: Translation.tr("Songs"); hint: Translation.tr("Audio kept for instant and offline playback") }
+                spacing: 2
+                MusicHeading {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 4
+                    Layout.bottomMargin: 6
+                    text: Translation.tr("Stored on this computer")
+                }
+                Cache { first: true; what: "audio"; label: Translation.tr("Songs"); hint: Translation.tr("Audio kept for instant and offline playback") }
                 Cache { what: "art"; label: Translation.tr("Covers"); hint: Translation.tr("Album art, capped at %1 MB").arg(root.s.art_cache_mb ?? 200) }
                 Cache { what: "lyrics"; label: Translation.tr("Lyrics"); hint: Translation.tr("Synced and plain lyrics") }
-                Cache { what: "search"; label: Translation.tr("Searches"); hint: Translation.tr("Results are reused for an hour") }
+                Cache { last: true; what: "search"; label: Translation.tr("Searches"); hint: Translation.tr("Results are reused for an hour") }
             }
 
-            StyledText {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
+            Hint {
                 text: Translation.tr("Settings are saved to %1").arg(root.s.path ?? "")
-                color: ClockStyle.colSubtext
-                font.pixelSize: ClockStyle.textSmall
             }
-            StyledText {
+            Hint {
                 visible: MusicService.saveError !== ""
                 text: MusicService.saveError
-                color: ClockStyle.colError
+                color: Appearance.colors.colError
             }
         }
     }

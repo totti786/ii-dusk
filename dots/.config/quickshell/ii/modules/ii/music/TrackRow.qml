@@ -6,11 +6,11 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 import "MusicFormat.js" as Fmt
 
 /** One song: cover, title and artist, and what can be done with it. */
-Rectangle {
+Item {
     id: root
 
     required property var track
@@ -18,69 +18,88 @@ Rectangle {
     property bool current: MusicService.hasTrack && MusicService.track.id === root.track.id
     property bool removable: false
     property bool showIndex: false
+    /// Too little room to show the buttons beside the title
+    readonly property bool narrow: root.width < 440
+
+    readonly property color foreground: root.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+    readonly property color faded: root.current ? Qt.alpha(Appearance.colors.colOnSecondaryContainer, 0.8) : Appearance.colors.colSubtext
 
     signal activated()
     signal removeRequested()
 
-    // A handler, not the areas' hover: a button over the row takes the hover from the row's
+    // A handler, not an area's hover: a button over the row takes the hover from the row's
     // area, which hid the buttons and made the row flicker.
     readonly property bool hovered: rowHover.hovered
+
+    implicitHeight: 58
 
     HoverHandler {
         id: rowHover
     }
-    implicitHeight: 60
-    radius: ClockStyle.radiusNormal
-    color: root.current ? ClockStyle.colSecondaryContainer
-         : root.hovered ? ClockStyle.colSurfaceHigh : "transparent"
-    Behavior on color { ColorAnimation { duration: Appearance.dur(120) } }
 
-    MouseArea {
-        id: rowArea
+    Rectangle {
         anchors.fill: parent
-        hoverEnabled: true
+        anchors.topMargin: 1
+        anchors.bottomMargin: 1
+        radius: height / 2
+        color: root.current ? Appearance.colors.colSecondaryContainer
+            : (root.hovered ? AudioPlayerStyle.colHover : Qt.alpha(AudioPlayerStyle.colHover, 0))
+        Behavior on color {
+            enabled: !Appearance.reducedMotion
+            ColorAnimation { duration: 120 }
+        }
+    }
+
+    // Under the row's buttons, so theirs win
+    MouseArea {
+        anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: root.activated()
+    }
+
+    component RowButton: AudioIconButton {
+        size: 36
+        iconSize: 19
+        foreground: root.foreground
     }
 
     RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 8
-        anchors.rightMargin: 12
-        spacing: 12
+        anchors.rightMargin: root.narrow ? 12 : 18
+        spacing: root.narrow ? 8 : 12
 
         StyledText {
-            visible: root.showIndex
-            Layout.preferredWidth: 26
-            horizontalAlignment: Text.AlignRight
-            text: root.current ? "" : String(root.rowIndex + 1)
-            color: ClockStyle.colSubtext
+            visible: root.showIndex && !root.narrow
+            Layout.preferredWidth: 30
+            horizontalAlignment: Text.AlignHCenter
+            text: root.rowIndex + 1
+            font.pixelSize: 13
+            font.variableAxes: AudioPlayerStyle.axesCondensed
+            color: root.faded
         }
 
         RoundedCover {
-            Layout.preferredWidth: 44
-            Layout.preferredHeight: 44
-            radius: ClockStyle.radiusSmall - 4
+            Layout.preferredWidth: 42
+            Layout.preferredHeight: 42
+            radius: root.current ? 21 : AudioPlayerStyle.radiusArt
             path: root.track.thumb ?? ""
+            seed: root.track.album || root.track.title || ""
+            Behavior on radius {
+                enabled: !Appearance.reducedMotion
+                animation: Appearance.animation.elementMove.numberAnimation.createObject(this)
+            }
 
             Rectangle {
                 anchors.fill: parent
-                radius: ClockStyle.radiusSmall - 4
-                color: Qt.alpha(ClockStyle.colScrim, 0.4)
                 visible: root.current || root.hovered
-                Rectangle {
+                color: root.current ? Appearance.colors.colPrimary : Appearance.colors.colSecondaryContainer
+                MaterialSymbol {
                     anchors.centerIn: parent
-                    width: 30
-                    height: 30
-                    radius: width / 2
-                    color: ClockStyle.colPrimaryContainer
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: root.current && MusicService.playing ? "equalizer" : "play_arrow"
-                        fill: 1
-                        iconSize: 20
-                        color: ClockStyle.colOnPrimaryContainer
-                    }
+                    text: !root.current ? "play_arrow" : (MusicService.playing ? "equalizer" : "pause")
+                    fill: 1
+                    iconSize: 22
+                    color: root.current ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondaryContainer
                 }
             }
         }
@@ -91,16 +110,19 @@ Rectangle {
             StyledText {
                 Layout.fillWidth: true
                 text: root.track.title ?? ""
-                color: root.current ? ClockStyle.colOnSecondaryContainer : ClockStyle.colOnBackground
-                font.weight: Font.Medium
+                horizontalAlignment: Text.AlignLeft
+                color: root.foreground
+                font.pixelSize: 14
+                font.weight: root.current ? Font.Bold : Font.Medium
                 elide: Text.ElideRight
             }
             ArtistLink {
                 Layout.fillWidth: true
                 track: root.track
                 suffix: root.track.album ? " · " + root.track.album : ""
-                color: root.current ? ClockStyle.colOnSecondaryContainer : ClockStyle.colSubtext
-                hoverColor: root.current ? ClockStyle.colOnSecondaryContainer : ClockStyle.colPrimary
+                pixelSize: 12
+                color: root.faded
+                hoverColor: root.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colPrimary
             }
         }
 
@@ -109,52 +131,45 @@ Rectangle {
                 && !MusicService.isDownloading(root.track.id)
             text: "offline_pin"
             iconSize: 18
-            color: ClockStyle.colSubtext
-            opacity: 0.8
+            color: root.faded
         }
 
-        ClockIconButton {
-            visible: root.hovered && !root.removable
+        RowButton {
+            visible: root.hovered && !root.removable && !root.narrow
             symbol: "queue_music"
-            tooltip: Translation.tr("Play next")
+            tip: Translation.tr("Play next")
             onClicked: MusicService.enqueue(root.track, true)
         }
-        ClockIconButton {
+        RowButton {
             visible: root.hovered && !root.removable
             symbol: "playlist_add"
-            tooltip: Translation.tr("Add to queue")
+            tip: Translation.tr("Add to queue")
             onClicked: MusicService.enqueue(root.track, false)
         }
-        ClockIconButton {
+        RowButton {
             visible: root.removable && root.hovered && !root.current
             symbol: "close"
-            tooltip: Translation.tr("Remove from the queue")
+            tip: Translation.tr("Remove from the queue")
             onClicked: root.removeRequested()
         }
 
-        ClockIconButton {
-            id: dl
+        RowButton {
             readonly property bool done: MusicService.isDownloaded(root.track.id)
             readonly property bool busy: MusicService.isDownloading(root.track.id)
-            visible: done || busy || root.hovered
-            size: 36
-            iconSize: 20
+            visible: done || busy || (root.hovered && !root.narrow)
             symbol: done ? "download_done" : busy ? "downloading" : "download"
-            colIcon: done ? ClockStyle.colPrimary : ClockStyle.colOnSurfaceVariant
-            tooltip: done ? Translation.tr("Remove the download") : Translation.tr("Download for offline")
+            foreground: done && !root.current ? Appearance.colors.colPrimary : root.foreground
+            tip: done ? Translation.tr("Remove the download") : Translation.tr("Download for offline")
             onClicked: MusicService.toggleDownload(root.track)
         }
 
-        ClockIconButton {
-            id: heart
+        RowButton {
             readonly property bool on: MusicService.isFav(root.track.id)
             visible: on || root.hovered
-            size: 36
-            iconSize: 20
             symbol: "favorite"
             filled: on
-            colIcon: on ? ClockStyle.colError : ClockStyle.colOnSurfaceVariant
-            tooltip: on ? Translation.tr("Remove from favourites") : Translation.tr("Favourite")
+            foreground: on ? Appearance.colors.colError : root.foreground
+            tip: on ? Translation.tr("Remove from favourites") : Translation.tr("Favourite")
             onClicked: MusicService.toggleFav(root.track)
         }
 
@@ -162,8 +177,10 @@ Rectangle {
             Layout.preferredWidth: 44
             horizontalAlignment: Text.AlignRight
             text: Fmt.time(root.track.duration)
-            color: ClockStyle.colSubtext
-            font.pixelSize: ClockStyle.textSmall
+            color: root.foreground
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            font.variableAxes: AudioPlayerStyle.axesCondensed
         }
     }
 }

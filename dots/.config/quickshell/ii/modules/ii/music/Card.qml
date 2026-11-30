@@ -3,9 +3,9 @@ import QtQuick.Layouts
 
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 
-/** A cover with a title under it: a recommendation, an album, a playlist. */
+/** A cover with a title under it: a recommendation, an album, an artist. */
 Item {
     id: root
 
@@ -21,82 +21,91 @@ Item {
 
     signal activated()
 
-    implicitWidth: root.coverSize
-    implicitHeight: root.coverSize + 52
+    implicitWidth: root.coverSize + 20
+    implicitHeight: root.coverSize + 72
+
+    Rectangle {
+        anchors.fill: parent
+        radius: AudioPlayerStyle.radiusPane
+        color: hover.hovered ? AudioPlayerStyle.colHover : Qt.alpha(AudioPlayerStyle.colHover, 0)
+        Behavior on color {
+            enabled: !Appearance.reducedMotion
+            ColorAnimation { duration: 120 }
+        }
+    }
+
+    HoverHandler {
+        id: hover
+        cursorShape: Qt.PointingHandCursor
+    }
 
     MouseArea {
-        id: area
         anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
         onClicked: root.activated()
     }
 
     ColumnLayout {
         anchors.fill: parent
+        anchors.margins: 10
         spacing: 8
 
         RoundedCover {
             Layout.preferredWidth: root.coverSize
             Layout.preferredHeight: root.coverSize
-            radius: root.round ? root.coverSize / 2 : ClockStyle.radiusLarge
-            symbol: root.round ? "person" : root.symbol
+            radius: root.round ? root.coverSize / 2 : AudioPlayerStyle.radiusBlock
+            symbol: root.round ? "artist" : root.symbol
             path: root.path
-            scale: area.containsMouse ? 1.02 : 1
-            Behavior on scale { NumberAnimation { duration: Appearance.dur(140); easing.type: Easing.OutCubic } }
+            seed: root.title
 
             Rectangle {
-                anchors.fill: parent
-                radius: parent.radius
-                color: ClockStyle.colScrim
-                opacity: area.containsMouse ? 0.32 : 0
-                Behavior on opacity { NumberAnimation { duration: Appearance.dur(140) } }
-            }
-            Rectangle {
-                visible: !root.round
+                visible: !root.round && hover.hovered
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 10
-                width: 44
-                height: 44
-                radius: area.containsMouse ? ClockStyle.radiusFab : 22
-                color: ClockStyle.colPrimaryContainer
-                Behavior on radius { NumberAnimation { duration: Appearance.dur(160); easing.type: Easing.OutCubic } }
-                opacity: area.containsMouse ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Appearance.dur(140) } }
+                width: 40
+                height: 40
+                radius: 20
+                color: Appearance.colors.colPrimary
                 MaterialSymbol {
                     anchors.centerIn: parent
                     text: "play_arrow"
                     fill: 1
-                    iconSize: 26
-                    color: ClockStyle.colOnPrimaryContainer
+                    iconSize: 24
+                    color: Appearance.colors.colOnPrimary
                 }
             }
         }
-        StyledText {
+
+        ColumnLayout {
             Layout.fillWidth: true
-            text: root.title
-            color: ClockStyle.colOnBackground
-            font.weight: Font.DemiBold
-            horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
-            elide: Text.ElideRight
+            spacing: 0
+            StyledText {
+                Layout.fillWidth: true
+                text: root.title
+                color: Appearance.colors.colOnSurface
+                font.pixelSize: 14
+                font.weight: Font.Bold
+                font.variableAxes: AudioPlayerStyle.axesRound
+                horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
+                elide: Text.ElideRight
+            }
+            ArtistLink {
+                visible: root.track !== null
+                Layout.fillWidth: true
+                track: root.track
+                pixelSize: 12
+                color: Appearance.colors.colSubtext
+            }
+            StyledText {
+                visible: root.track === null
+                Layout.fillWidth: true
+                text: root.subtitle
+                color: Appearance.colors.colSubtext
+                font.pixelSize: 12
+                horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
+                elide: Text.ElideRight
+            }
         }
-        ArtistLink {
-            visible: root.track !== null
-            Layout.fillWidth: true
-            Layout.topMargin: -6
-            track: root.track
-            color: ClockStyle.colOnSurfaceVariant
-        }
-        StyledText {
-            visible: root.track === null
-            Layout.fillWidth: true
-            Layout.topMargin: -6
-            text: root.subtitle
-            color: ClockStyle.colOnSurfaceVariant
-            font.pixelSize: ClockStyle.textSmall
-            horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
-            elide: Text.ElideRight
-        }
+        Item { Layout.fillHeight: true }
     }
 }

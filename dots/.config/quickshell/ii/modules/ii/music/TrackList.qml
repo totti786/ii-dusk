@@ -6,7 +6,6 @@ import QtQuick.Controls
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
 
 /**
  * A scrolling list of songs. `asQueue` decides what a click means: false plays that song
@@ -28,7 +27,7 @@ ListView {
     spacing: 2
     topMargin: root.padding
     bottomMargin: root.padding
-    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+    ScrollBar.vertical: StyledScrollBar {}
 
     delegate: TrackRow {
         required property var modelData

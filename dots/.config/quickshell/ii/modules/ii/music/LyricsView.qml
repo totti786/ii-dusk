@@ -8,7 +8,7 @@ import QtQuick.Effects
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 import "../../common/functions/LyricsKaraoke.js" as Karaoke
 
 /**
@@ -22,7 +22,7 @@ import "../../common/functions/LyricsKaraoke.js" as Karaoke
 Item {
     id: root
 
-    property color accent: ClockStyle.colPrimary
+    property color accent: Appearance.colors.colPrimary
 
     // Lyrics come from the same place as the media overlay's (LyricsService: BetterLyrics,
     // LRCLIB, lrcmux, NetEase, then YouTube Music and Genius text) whenever the Music player is
@@ -56,7 +56,7 @@ Item {
             root.currentLine.end, root.nextLine?.t)
         : []
     readonly property string currentHtml: root.currentRanges.length > 0
-        ? Karaoke.karaokeHtml(root.currentLine.text, root.currentRanges, root.position, MusicTone.content, 0.38)
+        ? Karaoke.karaokeHtml(root.currentLine.text, root.currentRanges, root.position, root.accent, 0.38)
         : ""
 
     // The player only reports its position now and then; the fill needs it often
@@ -113,10 +113,11 @@ Item {
         onTriggered: { root.userScrolling = false; root.followTarget(); }
     }
 
-    ClockEmptyState {
+    M3EEmptyState {
         anchors.centerIn: parent
         visible: root.lines.length === 0
-        symbol: root.loading ? "hourglass_top" : "lyrics"
+        shape: MaterialShape.Shape.SoftBurst
+        icon: root.loading ? "hourglass_top" : "lyrics"
         title: root.loading ? Translation.tr("Finding lyrics…")
             : MusicService.hasTrack ? Translation.tr("No lyrics for this song") : Translation.tr("Nothing playing")
     }
@@ -142,7 +143,7 @@ Item {
             topMargin: root.synced ? height * 0.34 : 24
             bottomMargin: root.synced ? height * 0.5 : 24
             spacing: root.synced ? 14 : 2
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: StyledScrollBar {}
 
             // Rows are built as they come into view and the height of the list grows with them,
             // so the target moves; keep aiming at the sung line
@@ -174,9 +175,11 @@ Item {
                     text: row.active && root.currentHtml.length > 0 ? root.currentHtml
                         : (row.modelData.text.length > 0 ? row.modelData.text : "♪")
                     wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignLeft
+                    font.family: Appearance.font.family.title
                     font.pixelSize: root.synced ? 30 : 18
-                    font.variableAxes: ({ "wght": root.synced ? 700 : 480 })
-                    color: row.active ? MusicTone.content : MusicTone.contentVariant
+                    font.variableAxes: root.synced ? AudioPlayerStyle.axesDisplay : AudioPlayerStyle.axesRound
+                    color: row.active ? root.accent : Appearance.colors.colOnSurface
                     opacity: !root.synced ? 0.9
                         : row.active ? 1 : Math.max(0.16, 0.5 - row.distance * 0.1)
                     transformOrigin: Item.Left

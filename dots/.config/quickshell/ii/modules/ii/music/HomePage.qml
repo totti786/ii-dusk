@@ -2,17 +2,17 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 
 /** Recently played, and what YouTube Music suggests. */
-Rectangle {
+Item {
     id: root
 
-    property bool compact: false
     /// The play history without repeats, newest first
     readonly property var uniqueHistory: {
         const seen = {};
@@ -44,132 +44,111 @@ Rectangle {
         }
         return list;
     }
-    readonly property string greeting: {
-        const h = new Date().getHours();
-        return h < 5 ? Translation.tr("Still up?") : h < 12 ? Translation.tr("Good morning")
-            : h < 18 ? Translation.tr("Good afternoon") : Translation.tr("Good evening");
-    }
-
-    color: "transparent"
+    readonly property bool bare: root.shelves.length === 0 && root.quickPicks.length === 0
 
     Component.onCompleted: {
         MusicService.loadHome();
         MusicService.loadLibrary();
     }
 
-    ClockEmptyState {
-        visible: root.shelves.length === 0 && !MusicService.homeLoading
+    M3EEmptyState {
+        visible: root.bare
         anchors.centerIn: parent
-        symbol: MusicService.homeError !== "" ? "cloud_off" : "library_music"
-        title: MusicService.homeError !== "" ? Translation.tr("Could not reach YouTube Music") : Translation.tr("Nothing here yet")
-        subtitle: MusicService.homeError !== "" ? MusicService.homeError : Translation.tr("Search for a song and it will show up here")
-    }
-
-    StyledText {
-        visible: MusicService.homeLoading && root.shelves.length === 0
-        anchors.centerIn: parent
-        text: Translation.tr("Loading…")
-        color: ClockStyle.colSubtext
+        shape: MaterialShape.Shape.Flower
+        icon: MusicService.homeLoading ? "hourglass_top" : MusicService.homeError !== "" ? "cloud_off" : "library_music"
+        title: MusicService.homeLoading ? Translation.tr("Loading…")
+            : MusicService.homeError !== "" ? Translation.tr("Could not reach YouTube Music") : Translation.tr("Nothing here yet")
+        subtitle: MusicService.homeLoading ? ""
+            : MusicService.homeError !== "" ? MusicService.homeError : Translation.tr("Search for a song and it will show up here")
     }
 
     Flickable {
-        WheelScroll {}
         id: flick
         anchors.fill: parent
-        topMargin: 4
+        anchors.margins: 10
         contentWidth: width
-        contentHeight: column.implicitHeight + 24
+        contentHeight: column.implicitHeight + 12
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: StyledScrollBar {}
+        WheelScroll {}
 
         ColumnLayout {
             id: column
             width: flick.width
-            spacing: 22
+            spacing: 18
 
-            // ── Greeting and quick picks ──
-            ColumnLayout {
+            // ── quick picks ──
+            GridLayout {
+                visible: root.quickPicks.length > 0
                 Layout.fillWidth: true
-                spacing: 14
+                Layout.topMargin: 2
+                columns: flick.width > 720 ? 3 : (flick.width > 440 ? 2 : 1)
+                columnSpacing: 8
+                rowSpacing: 8
 
-                ColumnLayout {
-                    spacing: 0
-                    StyledText {
-                        text: root.greeting
-                        color: ClockStyle.colOnBackground
-                        font.family: ClockStyle.fontTitle
-                        font.variableAxes: ClockStyle.axesTitle
-                        font.pixelSize: 34
-                    }
-                    StyledText {
-                        visible: root.quickPicks.length > 0
-                        text: Translation.tr("Pick up where you left off")
-                        color: ClockStyle.colSubtext
-                    }
-                }
+                Repeater {
+                    model: root.quickPicks
+                    delegate: Rectangle {
+                        id: pick
+                        required property var modelData
+                        readonly property bool current: MusicService.track?.id === modelData.id
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        implicitHeight: 72
+                        radius: AudioPlayerStyle.radiusBlock
+                        color: pick.current ? Appearance.colors.colSecondaryContainer
+                            : pickArea.containsMouse ? AudioPlayerStyle.colFieldFocus : AudioPlayerStyle.colField
+                        Behavior on color {
+                            enabled: !Appearance.reducedMotion
+                            ColorAnimation { duration: 120 }
+                        }
 
-                GridLayout {
-                    visible: root.quickPicks.length > 0
-                    Layout.fillWidth: true
-                    columns: root.compact ? 2 : 3
-                    columnSpacing: 10
-                    rowSpacing: 10
+                        MouseArea {
+                            id: pickArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: MusicService.playOne(pick.modelData)
+                        }
 
-                    Repeater {
-                        model: root.quickPicks
-                        delegate: Rectangle {
-                            id: pick
-                            required property var modelData
-                            readonly property bool current: MusicService.track?.id === modelData.id
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            implicitHeight: 64
-                            radius: ClockStyle.radiusNormal
-                            color: pick.current ? ClockStyle.colSecondaryContainer
-                                : pickArea.containsMouse ? ClockStyle.colSurfaceHighest : ClockStyle.colSurfaceHigh
-                            Behavior on color { ColorAnimation { duration: Appearance.dur(120) } }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                spacing: 12
-                                RoundedCover {
-                                    Layout.preferredWidth: 64
-                                    Layout.preferredHeight: 64
-                                    radius: ClockStyle.radiusNormal
-                                    path: pick.modelData.thumb ?? ""
-                                }
-                                ColumnLayout {
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 12
+                            RoundedCover {
+                                Layout.preferredWidth: 56
+                                Layout.preferredHeight: 56
+                                radius: AudioPlayerStyle.radiusArt
+                                path: pick.modelData.thumb ?? ""
+                                seed: pick.modelData.title
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                Layout.rightMargin: 4
+                                spacing: 0
+                                StyledText {
                                     Layout.fillWidth: true
-                                    Layout.rightMargin: 12
-                                    spacing: 0
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        text: pick.modelData.title
-                                        color: pick.current ? ClockStyle.colOnSecondaryContainer : ClockStyle.colOnBackground
-                                        font.weight: Font.Medium
-                                        horizontalAlignment: Text.AlignLeft
-                                        elide: Text.ElideRight
-                                    }
-                                    ArtistLink {
-                                        Layout.fillWidth: true
-                                        track: pick.modelData
-                                        color: ClockStyle.colOnSurfaceVariant
-                                    }
+                                    text: pick.modelData.title
+                                    color: pick.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                                    font.pixelSize: 14
+                                    font.weight: Font.Bold
+                                    horizontalAlignment: Text.AlignLeft
+                                    elide: Text.ElideRight
                                 }
-                                MaterialSymbol {
-                                    Layout.rightMargin: 14
-                                    visible: pick.current && MusicService.playing
-                                    text: "equalizer"
-                                    iconSize: 20
-                                    color: ClockStyle.colPrimary
+                                ArtistLink {
+                                    Layout.fillWidth: true
+                                    track: pick.modelData
+                                    pixelSize: 12
+                                    color: pick.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
                                 }
                             }
-                            MouseArea {
-                                id: pickArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: MusicService.playOne(pick.modelData)
+                            MaterialSymbol {
+                                Layout.rightMargin: 8
+                                visible: pick.current && MusicService.playing
+                                text: "equalizer"
+                                iconSize: 20
+                                color: Appearance.colors.colPrimary
                             }
                         }
                     }
@@ -182,20 +161,19 @@ Rectangle {
                     id: shelf
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 10
+                    spacing: 6
 
-                    StyledText {
+                    MusicHeading {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
                         text: shelf.modelData.title
-                        color: ClockStyle.colOnBackground
-                        font.pixelSize: ClockStyle.textLarge
-                        font.weight: Font.DemiBold
                     }
                     ListView {
                         WheelScroll {}
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 214
+                        Layout.preferredHeight: 222
                         orientation: ListView.Horizontal
-                        spacing: 16
+                        spacing: 4
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         model: shelf.modelData.tracks

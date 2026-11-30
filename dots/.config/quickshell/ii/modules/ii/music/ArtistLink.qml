@@ -5,11 +5,10 @@ import QtQuick
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
-import qs.modules.ii.clock.components
 
 /**
  * A song's artist names; each one opens that artist's page. The text is drawn whole (so it
- * elides like any label) and a hover line shows which name is under the pointer. Songs saved
+ * elides like any label) and the name under the pointer is drawn again in the accent colour. Songs saved
  * before artist ids were kept have none, so their whole artist text is searched for instead.
  */
 Item {
@@ -19,9 +18,9 @@ Item {
     property string artistText: root.track?.artist ?? ""
     /// Plain text after the names, e.g. " · Album", never a link
     property string suffix: ""
-    property color color: ClockStyle.colSubtext
-    property color hoverColor: ClockStyle.colPrimary
-    property int pixelSize: ClockStyle.textSmall
+    property color color: Appearance.colors.colSubtext
+    property color hoverColor: Appearance.colors.colPrimary
+    property int pixelSize: Appearance.font.pixelSize.smaller
     property bool linked: true
 
     readonly property var refs: root.track?.artistRefs ?? []
@@ -61,20 +60,23 @@ Item {
         id: label
         anchors.fill: parent
         text: root.artistText + (root.suffix.length > 0 && root.artistText.length > 0 ? root.suffix : root.suffix.replace(/^ · /, ""))
-        color: root.hovered >= 0 ? root.hoverColor : root.color
+        color: root.color
+        horizontalAlignment: Text.AlignLeft
         font.pixelSize: root.pixelSize
         elide: Text.ElideRight
-        Behavior on color { ColorAnimation { duration: Appearance.dur(100) } }
     }
 
-    // The line under the hovered name
-    Rectangle {
+    // The name under the pointer
+    StyledText {
         visible: root.hovered >= 0
         x: root.hovered >= 0 ? root.segmentX(root.hovered) : 0
-        width: root.hovered >= 0 ? Math.min(fm.advanceWidth(root.names[root.hovered]), label.width - x) : 0
-        y: label.baselineOffset + 2
-        height: 1
+        width: root.hovered >= 0 ? Math.min(fm.advanceWidth(root.names[root.hovered]) + 1, label.width - x) : 0
+        height: label.height
+        verticalAlignment: label.verticalAlignment
+        text: root.hovered >= 0 ? root.names[root.hovered] : ""
         color: root.hoverColor
+        font: label.font
+        elide: Text.ElideRight
     }
 
     MouseArea {
