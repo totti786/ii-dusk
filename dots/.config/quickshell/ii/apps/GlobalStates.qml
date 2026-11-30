@@ -13,6 +13,8 @@ Singleton {
     id: root
 
     // Panels: none of them exist in an app.
+    property bool audioPlayerOpen: false
+    property bool musicOpen: false
     property bool cheatsheetOpen: false
     property bool clockAppOpen: false
     property string clockAppPendingTab: ""

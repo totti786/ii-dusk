@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 
 import qs
-import qs.modules.ii.clock.components
+import qs.modules.ii.audioPlayer.components
 import qs.services
 
 FloatingWindow {
@@ -22,7 +22,7 @@ FloatingWindow {
     implicitHeight: Math.round(Math.min(Math.max(660, root.screenHeight * 0.78), root.screenHeight * 0.95))
     minimumSize: Qt.size(720, 520)
 
-    color: ClockStyle.colBackground
+    color: AudioPlayerStyle.colWindow
     visible: GlobalStates.audioPlayerOpen && !GlobalStates.screenLocked
 
     property bool wasVisible: false
