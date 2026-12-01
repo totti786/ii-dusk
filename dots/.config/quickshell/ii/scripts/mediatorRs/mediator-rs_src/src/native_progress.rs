@@ -482,6 +482,90 @@ pub fn checkpoint(show_id: &str, episode_id: &str, position: f64, duration: f64,
     write(&cur, is_current)
 }
 
+/// The AniList id saved for a show, so a source can check it is playing the same one.
+pub fn show_anilist_id(show_id: &str) -> i64 {
+    recent(usize::MAX).iter().filter(|s| s["show_id"] == show_id).find_map(|s| s["anilist_id"].as_i64().filter(|n| *n > 0)).unwrap_or(0)
+}
+
+fn migrated_path() -> PathBuf {
+    state_dir().join("anime-migrated.json")
+}
+
+/// The id a saved anime position is filed under now: `(show, episode)`.
+pub fn current_ids(show_id: &str, episode_id: &str) -> (String, String) {
+    let map = crate::fileio::read_json(&migrated_path());
+    let show = map["shows"][show_id].as_str().unwrap_or(show_id).to_string();
+    let episode = map["episodes"][format!("{show_id}|{episode_id}")].as_str().unwrap_or(episode_id).to_string();
+    (show, episode)
+}
+
+/// Positions saved from the old hianime.at source move to the add-on that replaced it: the show
+/// is known by its title there and an episode by its number. Runs once; the originals are copied
+/// to `native-episodes.before-ani-cli` first.
+pub fn migrate_anime(successor: &str) {
+    if migrated_path().exists() {
+        return;
+    }
+    let old = |s: &Value| !is_empty(s) && !s["show_id"].as_str().unwrap_or("").contains(':');
+    let saved: Vec<(PathBuf, Value)> = episode_files().into_iter().filter_map(|p| read(&p).map(|v| (p, clean(&v)))).filter(|(_, s)| old(s)).collect();
+    let current = load();
+    // every show gets one new id, taken from its most recent title
+    let mut shows: Map<String, Value> = Map::new();
+    let mut episodes: Map<String, Value> = Map::new();
+    let mut all: Vec<&Value> = saved.iter().map(|(_, s)| s).chain(old(&current).then_some(&current)).collect();
+    all.sort_by(|a, b| b["updated_at"].as_f64().partial_cmp(&a["updated_at"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+    for state in &all {
+        let show = state["show_id"].as_str().unwrap_or("");
+        let title = state["title"].as_str().unwrap_or("");
+        if !shows.contains_key(show) && !title.is_empty() && title != show {
+            shows.insert(show.into(), json!(format!("{successor}:{title}")));
+        }
+        for e in state["episodes"].as_array().into_iter().flatten() {
+            if let (Some(id), Some(number)) = (e["id"].as_str(), e["number"].as_str().filter(|n| !n.is_empty())) {
+                episodes.insert(format!("{show}|{id}"), json!(number));
+            }
+        }
+        if let (Some(id), Some(number)) = (state["episode_id"].as_str(), state["episode_number"].as_str().filter(|n| !n.is_empty())) {
+            episodes.insert(format!("{show}|{id}"), json!(number));
+        }
+    }
+    let moved = |state: &Value| -> Option<Value> {
+        let show = state["show_id"].as_str()?;
+        let new_show = shows.get(show)?.clone();
+        let number = |id: &str| episodes.get(&format!("{show}|{id}")).cloned();
+        let mut out = state.clone();
+        out["episode_id"] = number(state["episode_id"].as_str()?)?;
+        out["show_id"] = new_show;
+        out["session"] = empty();
+        out["episodes"] = state["episodes"].as_array().into_iter().flatten().filter_map(|e| {
+            let mut e = e.clone();
+            e["id"] = number(e["id"].as_str()?)?;
+            Some(e)
+        }).collect::<Vec<_>>().into();
+        Some(out)
+    };
+    let backup = state_dir().join("native-episodes.before-ani-cli");
+    for (path, state) in &saved {
+        let Some(new) = moved(state) else { continue };
+        let Some(name) = path.file_name() else { continue };
+        if fs::create_dir_all(&backup).and_then(|_| fs::copy(path, backup.join(name))).is_err() {
+            return; // without a copy nothing is touched, and the next run tries again
+        }
+        let target = episode_path(new["show_id"].as_str().unwrap_or(""), new["episode_id"].as_str().unwrap_or(""));
+        if atomic_write_text(&target, &new.to_string(), 0o600).is_ok() {
+            let _ = fs::remove_file(path);
+        }
+    }
+    if old(&current) {
+        if let Some(new) = moved(&current) {
+            if fs::create_dir_all(&backup).and_then(|_| fs::copy(state_path(), backup.join("native-stream.json"))).is_ok() {
+                let _ = atomic_write_text(&state_path(), &new.to_string(), 0o600);
+            }
+        }
+    }
+    let _ = atomic_write_text(&migrated_path(), &json!({"shows": shows, "episodes": episodes}).to_string(), 0o600);
+}
+
 pub fn json_state() -> Value {
     json!({"ok": true, "state": load()})
 }

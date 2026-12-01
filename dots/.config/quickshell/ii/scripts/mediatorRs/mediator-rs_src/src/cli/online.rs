@@ -1,13 +1,14 @@
 //! The `stream-*`, `stremio` and `stream` commands: native streaming from the command line
 //! (port of `mediator/cli_stream.py`).
 use super::{die, fmt_g, Cmd, Ctx, Res, StremioCmd};
-use crate::anime_provider::{Provider, ProviderError};
+use crate::source::ProviderError;
 use crate::native_play::{native_play, provider_json, Options};
-use crate::{anilist, native_progress as np, stremio};
+use crate::{anilist, anime, native_progress as np, stremio};
 use serde_json::{json, Value};
 use std::io::Write;
 
 pub fn run(cmd: Cmd, ctx: &mut Ctx) -> Res {
+    np::migrate_anime(anime::SUCCESSOR);
     match cmd {
         Cmd::Stream { query, search, episode, season, dub, quality, skip, select, no_sync, dry_run } => stream(ctx, &query, search, episode, season, dub, quality.unwrap_or_default(), skip, select, no_sync, dry_run),
         Cmd::StreamSearch { query, f } => search(&query, f.json),
@@ -78,7 +79,7 @@ fn stream(ctx: &mut Ctx, query: &str, search: bool, episode: Option<i64>, season
 }
 
 fn search(query: &str, json_out: bool) -> Res {
-    match Provider::new().search(query) {
+    match anime::search(query) {
         Err(ProviderError(e)) => {
             if json_out {
                 provider_json(&json!({"ok": false, "error": e, "results": []}));
@@ -105,7 +106,9 @@ fn s(v: &Value) -> String {
 }
 
 fn episodes(provider_id: &str, json_out: bool, tsv: bool) -> Res {
-    match Provider::new().episodes(provider_id) {
+    let (provider_id, _) = np::current_ids(provider_id, "");
+    let provider_id = provider_id.as_str();
+    match anime::episodes(provider_id) {
         Err(ProviderError(e)) => {
             if json_out {
                 provider_json(&json!({"ok": false, "error": e, "episodes": []}));
@@ -132,20 +135,25 @@ fn episodes(provider_id: &str, json_out: bool, tsv: bool) -> Res {
 
 /// Resolve one episode to a playable URL without starting a player (downloaders use this).
 fn resolve(ctx: &Ctx, provider_id: &str, episode_id: &str, dub: bool, quality: &str) -> Res {
+    let (provider_id, episode_id) = &np::current_ids(provider_id, episode_id);
     let run = || -> Result<Value, ProviderError> {
+        // the downloader takes one address, so a stream needing a second audio file will not do
         if stremio::is_show(provider_id) {
             // movies and series: the direct HLS stream (torrents are downloaded by qBittorrent)
             if !ctx.cfg.streaming.hls {
                 return Err(ProviderError("direct streams are turned off in the settings".into()));
             }
-            let stream = stremio::hls_stream(&stremio::Endpoints::default(), provider_id, episode_id, true).map_err(|e| ProviderError(e.to_string()))?;
-            return Ok(json!({"ok": true, "url": stream["url"], "referer": stream["referer"].as_str().unwrap_or(""), "subtitles": "",
+            let quality = crate::config::quality_name(quality).unwrap_or_else(|| ctx.cfg.streaming.quality.clone());
+            let wanted = stremio::Direct { quality: &quality, check: true, self_contained: true, original: true, ..stremio::Direct::default() };
+            let stream = stremio::hls_stream(provider_id, episode_id, wanted).map_err(|e| ProviderError(e.to_string()))?;
+            return Ok(json!({"ok": true, "url": stream["url"], "referer": stream["referer"].as_str().unwrap_or(""), "subtitles": stream["subtitles"].as_str().unwrap_or(""),
+                "origin": stream["origin"].as_str().unwrap_or(""), "height": stream["height"].as_i64().unwrap_or(0), "tracks": stream["tracks"],
                 "quality": stream["quality"].as_str().filter(|q| !q.is_empty()).unwrap_or("hls"), "episode": {"id": episode_id}}));
         }
-        let provider = Provider::new();
-        let eps = provider.episodes(provider_id)?;
-        let (source, episode) = provider.resolve(provider_id, episode_id, dub, quality, Some(&eps))?;
-        Ok(json!({"ok": true, "url": source.url, "referer": source.referer, "subtitles": source.subtitles, "quality": source.quality, "episode": episode}))
+        anime::episodes(provider_id)?; // fills the episode's description
+        let found = anime::resolve(provider_id, episode_id, dub, quality, &[], true)?;
+        let source = found.source;
+        Ok(json!({"ok": true, "url": source.url, "referer": source.referer, "subtitles": source.subtitles, "quality": source.quality, "episode": found.episode}))
     };
     match run() {
         Ok(v) => {
@@ -239,7 +247,7 @@ fn forget(show_ids: &[String], json_out: bool) -> Res {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn stream_play(ctx: &mut Ctx, provider_id: String, episode_id: String, title: String, poster: String, dub: bool, quality: String, start: Option<f64>, anilist_id: Option<i64>, season: Option<i64>, total: Option<i64>, single: bool, mut no_sync: bool, dry_run: bool, json_out: bool, allow_torrent: bool) -> Res {
+pub(super) fn stream_play(ctx: &mut Ctx, provider_id: String, episode_id: String, title: String, poster: String, dub: bool, quality: String, start: Option<f64>, anilist_id: Option<i64>, season: Option<i64>, total: Option<i64>, single: bool, mut no_sync: bool, dry_run: bool, json_out: bool, allow_torrent: bool) -> Res {
     let anilist_id = anilist_id.unwrap_or(0);
     let mut season = season;
     let total = total.unwrap_or(0);
@@ -256,7 +264,7 @@ fn stream_play(ctx: &mut Ctx, provider_id: String, episode_id: String, title: St
         season = Some(if anilist_id != 0 || no_sync { 1 } else { 0 });
     }
     Ok(native_play(&ctx.cfg, &provider_id, &episode_id, Options {
-        title, poster, dub, quality: if quality.is_empty() { "best".into() } else { quality }, start, anilist_id, season: season.unwrap_or(0), total,
+        title, poster, dub, quality, start, anilist_id, season: season.unwrap_or(0), total,
         no_sync, dry_run, json_output: json_out, lazy_title, queue_next: !single, allow_torrent,
     }))
 }
@@ -288,9 +296,10 @@ fn resume(ctx: &mut Ctx, no_sync: bool, dry_run: bool, json_out: bool, single: b
     if episode_id.is_empty() {
         return die("no episode to resume");
     }
-    let q = str_of(&state["quality"]);
+    // an anime picks its quality when started; movies and series follow the setting
+    let q = if stremio::is_show(&str_of(&state["show_id"])) { String::new() } else { str_of(&state["quality"]) };
     Ok(native_play(&ctx.cfg, &str_of(&state["show_id"]), &episode_id, Options {
-        title: str_of(&state["title"]), poster: str_of(&state["poster"]), dub: state["dub"].as_bool().unwrap_or(false), quality: if q.is_empty() { "best".into() } else { q },
+        title: str_of(&state["title"]), poster: str_of(&state["poster"]), dub: state["dub"].as_bool().unwrap_or(false), quality: q,
         start: None, anilist_id: int_of(&state["anilist_id"]), season: int_of(&state["season"]), total: int_of(&state["total"]),
         no_sync, dry_run, json_output: json_out, queue_next: !single, ..Options::default()
     }))

@@ -2,7 +2,7 @@
 //! inside it. A front end sends `script-message mediator-goto <episode-id> [torrent]` to mpv's
 //! socket; the episode is resolved while the current one keeps playing and then loaded into the
 //! same window. A switch that fails leaves, or puts back, what was playing.
-use crate::anime_provider::{ProviderError, Source};
+use crate::source::{ProviderError, Source};
 use crate::native_player::{label, titled_entry, ResolveNext};
 use crate::player;
 use serde_json::{json, Value};
@@ -14,9 +14,13 @@ use std::thread::Scope;
 use std::time::{Duration, Instant};
 
 pub const MESSAGE: &str = "mediator-goto";
+/// `script-message mediator-quality <best|1080|720|480>`: the same episode, another quality.
+pub const QUALITY_MESSAGE: &str = "mediator-quality";
 
 /// Resolves an episode a front end asked for; the flag says a torrent was explicitly accepted.
 pub type ResolveGoto<'a> = &'a (dyn Fn(&str, bool) -> Result<(Value, Source), ProviderError> + Sync);
+/// Resolves an episode again in the quality named.
+pub type Requality<'a> = &'a (dyn Fn(&str, &str) -> Result<(Value, Source), ProviderError> + Sync);
 /// Told how a requested switch went: `switching`, then `switched` or `switch_failed`.
 pub type Report<'a> = &'a (dyn Fn(Value) + Sync);
 /// Stream URL -> (episode id, episode, player title)
@@ -33,8 +37,9 @@ struct Held {
     /// the player's own `idle` and `force-window`
     idle: Value,
     window: Value,
-    /// what was playing before, to go back to
+    /// what was playing before, to go back to, and how far into it
     back: Option<String>,
+    at: Option<f64>,
 }
 
 #[derive(PartialEq)]
@@ -53,10 +58,11 @@ pub struct Playlist<'a> {
     by_url: &'a Mutex<ByUrl>,
     done: &'a AtomicBool,
     window: i64,
-    /// the player was started with a user agent and origin for the whole run
-    global_headers: bool,
+    /// the stream the player was started with: its user agent and origin hold for the whole run
+    first: Source,
     resolve_next: ResolveNext<'a>,
     resolve_goto: Option<ResolveGoto<'a>>,
+    requality: Option<Requality<'a>>,
     report: Option<Report<'a>>,
     open_timeout: Duration,
     sources: Mutex<HashMap<String, Source>>,
@@ -78,6 +84,7 @@ pub struct Setup<'a> {
     pub window: i64,
     pub resolve_next: ResolveNext<'a>,
     pub resolve_goto: Option<ResolveGoto<'a>>,
+    pub requality: Option<Requality<'a>>,
     pub report: Option<Report<'a>>,
 }
 
@@ -87,14 +94,22 @@ fn entry_options(label: &str, source: &Source) -> String {
     if !source.subtitles.is_empty() {
         opts.push(format!("sub-file={}", player::kv_value(&source.subtitles)));
     }
+    if !source.audio.is_empty() {
+        opts.push(format!("audio-file={}", player::kv_value(&source.audio)));
+    }
+    if source.hls_hint() {
+        opts.push("demuxer-lavf-format=hls".to_string());
+    }
+    if source.bandwidth > 0 {
+        opts.push(format!("hls-bitrate={}", source.bandwidth));
+    }
     if !source.referer.is_empty() {
         opts.push(format!("referrer={}", player::kv_value(&source.referer)));
-        if let Ok(u) = url::Url::parse(&source.referer) {
-            if let Some(h) = u.host_str() {
-                let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
-                opts.push(format!("user-agent={}", player::kv_value(crate::http::UA)));
-                opts.push(format!("http-header-fields={}", player::kv_value(&format!("Origin: {}://{h}{port}", u.scheme()))));
-            }
+    }
+    if source.needs_headers() {
+        opts.push(format!("user-agent={}", player::kv_value(crate::http::UA)));
+        if let Some(origin) = source.origin_header() {
+            opts.push(format!("http-header-fields={}", player::kv_value(&format!("Origin: {origin}"))));
         }
     }
     opts.join(",")
@@ -104,8 +119,8 @@ impl<'a> Playlist<'a> {
     pub fn new(s: Setup<'a>) -> Self {
         Playlist {
             sock: s.sock, name: s.name, episodes: s.episodes, order: s.order, by_url: s.by_url, done: s.done, window: s.window,
-            global_headers: !s.first.referer.is_empty(),
-            resolve_next: s.resolve_next, resolve_goto: s.resolve_goto, report: s.report,
+            first: s.first.clone(),
+            resolve_next: s.resolve_next, resolve_goto: s.resolve_goto, requality: s.requality, report: s.report,
             open_timeout: Duration::from_secs(45),
             sources: Mutex::new(HashMap::from([(s.first.url.clone(), s.first)])),
             feed: Mutex::new(Feed { pending: s.queue.into(), generation: 0 }),
@@ -205,9 +220,11 @@ impl<'a> Playlist<'a> {
 
     fn append(&self, episode_id: &str, episode: Value, source: Source) -> bool {
         let title = self.remember(episode_id, episode, &source);
-        // its own subtitle file (and headers the player was not started with) can only travel as
+        // its own files (and headers the player was not started with) can only travel as
         // loadfile options
-        if !source.subtitles.is_empty() || (!self.global_headers && !source.referer.is_empty()) {
+        let other_headers = source.needs_headers()
+            && (source.origin_header() != self.first.origin_header() || source.referer_origin() != self.first.referer_origin());
+        if !source.subtitles.is_empty() || !source.audio.is_empty() || source.hls_hint() || source.edl || source.bandwidth > 0 || other_headers {
             self.command(&[json!("loadfile"), json!(source.url), json!("append"), json!(-1), json!(entry_options(&title, &source))])
         } else {
             // a one-entry m3u gives the playlist menu the episode's name, not its URL
@@ -235,7 +252,17 @@ impl<'a> Playlist<'a> {
                     Ok(_) => {
                         let msg = serde_json::from_slice::<Value>(&line).unwrap_or(Value::Null);
                         line.clear();
-                        if msg["event"] != "client-message" || msg["args"][0] != MESSAGE {
+                        if msg["event"] != "client-message" {
+                            continue;
+                        }
+                        if msg["args"][0] == QUALITY_MESSAGE && self.requality.is_some() {
+                            let Some(quality) = msg["args"][1].as_str().map(String::from) else { continue };
+                            let ticket = self.latest.fetch_add(1, Ordering::SeqCst) + 1;
+                            self.tell(json!({"ok": true, "quality_switching": quality}));
+                            scope.spawn(move || self.change_quality(&quality, ticket));
+                            continue;
+                        }
+                        if msg["args"][0] != MESSAGE {
                             continue;
                         }
                         let Some(episode_id) = msg["args"][1].as_str().filter(|e| !e.is_empty()).map(String::from) else { continue };
@@ -292,7 +319,8 @@ impl<'a> Playlist<'a> {
         if held.is_none() {
             let idle = self.get("idle").unwrap_or(json!(false));
             let window = self.get("force-window").unwrap_or(json!(false));
-            *held = Some(Held { idle, window, back });
+            let at = self.get("time-pos").and_then(|t| t.as_f64());
+            *held = Some(Held { idle, window, back, at });
         }
         self.command(&[json!("set_property"), json!("idle"), json!("yes")]);
         self.command(&[json!("set_property"), json!("force-window"), json!("yes")]);
@@ -307,13 +335,12 @@ impl<'a> Playlist<'a> {
 
     /// Puts back what was playing before a switch that did not work out.
     fn go_back(&self, feed: &mut Feed, failed: Option<&str>, ticket: u64) {
-        let Some(back) = self.held.lock().unwrap().as_ref().map(|h| h.back.clone()) else { return };
+        let Some((back, at)) = self.held.lock().unwrap().as_ref().map(|h| (h.back.clone(), h.at)) else { return };
         let Some(back) = back else { return };
         let episode = self.by_url.lock().unwrap().get(&back).map(|v| v.0.clone());
         feed.generation += 1;
         feed.pending = episode.map(|e| self.after(&e)).unwrap_or_default();
-        // saved progress puts it back where it was
-        if self.replace(&back) && self.wait_open(&back, failed, ticket) == Opened::Yes {
+        if self.replace(&back, at) && self.wait_open(&back, failed, ticket) == Opened::Yes {
             self.let_go();
         }
     }
@@ -344,10 +371,101 @@ impl<'a> Playlist<'a> {
         Opened::No
     }
 
-    fn replace(&self, url: &str) -> bool {
+    fn replace(&self, url: &str, at: Option<f64>) -> bool {
         let Some(source) = self.sources.lock().unwrap().get(url).cloned() else { return false };
         let title = self.by_url.lock().unwrap().get(url).map(|v| v.2.clone()).unwrap_or_else(|| self.name.to_string());
-        self.command(&[json!("loadfile"), json!(url), json!("replace"), json!(-1), json!(entry_options(&title, &source))])
+        let mut options = entry_options(&title, &source);
+        if let Some(at) = at.filter(|at| *at > 0.0) {
+            options.push_str(&format!(",start={at:.2}"));
+        }
+        self.command(&[json!("loadfile"), json!(url), json!("replace"), json!(-1), json!(options)])
+    }
+
+    // ── quality ─────────────────────────────────────────────────────────────
+
+    /// Says which picture is playing, whenever that changes.
+    pub fn watch_video(&self) {
+        self.wait_for_player();
+        let mut said = None;
+        while !self.done.load(Ordering::SeqCst) {
+            let path = self.get("path").and_then(|p| p.as_str().map(String::from));
+            let picture = self.get("video-params").map(|v| crate::source::rung(v["w"].as_i64().unwrap_or(0), v["h"].as_i64().unwrap_or(0)));
+            if let (Some(path), Some(height)) = (path, picture.filter(|h| *h > 0)) {
+                let now = Some((path.clone(), height));
+                if said != now {
+                    said = now;
+                    self.tell(json!({"ok": true, "video": height, "url": path}));
+                }
+            }
+            self.nap(Duration::from_secs(1));
+        }
+    }
+
+    /// Looks up the episodes that follow again: what is queued has the old quality.
+    fn requeue(&self, feed: &mut Feed, episode_id: &str) {
+        self.command(&[json!("playlist-clear")]); // all but the one playing
+        feed.generation += 1;
+        feed.pending = self.after(episode_id);
+    }
+
+    /// Plays this episode in another quality, from where it is. It keeps playing while a link is
+    /// looked for, and stays when nothing different turns up.
+    fn change_quality(&self, quality: &str, ticket: u64) {
+        let Some(requality) = self.requality else { return };
+        let failed = |reason: &str| self.tell(json!({"ok": true, "quality_failed": quality, "reason": reason}));
+        let Some(episode_id) = self.playing().1 else { return failed("nothing is playing") };
+        let name = if quality == "best" { "the best quality".to_string() } else { format!("{quality}p") };
+        self.osd(&format!("Looking for {name}\u{2026}"), 600_000);
+        let found = self.lookup(|| requality(&episode_id, quality));
+        if self.stale(ticket) {
+            return;
+        }
+        let mut feed = self.feed.lock().unwrap();
+        if self.stale(ticket) {
+            return;
+        }
+        let (previous, playing) = self.playing();
+        if playing.as_deref() != Some(episode_id.as_str()) {
+            // the player moved on during the lookup: the new quality starts with what follows
+            if let Some(now) = playing {
+                self.requeue(&mut feed, &now);
+            }
+            self.osd("", 1);
+            return failed("the episode changed meanwhile; it applies from the next one");
+        }
+        let (episode, source) = match found {
+            Ok(found) => found,
+            Err(e) => {
+                self.osd("Couldn't change the quality", 5000);
+                return failed(&e.0);
+            }
+        };
+        let now = previous.as_ref().and_then(|p| self.sources.lock().unwrap().get(p).map(|s| s.height)).unwrap_or(0);
+        if source.height != 0 && source.height == now {
+            self.requeue(&mut feed, &episode_id);
+            self.osd(&format!("Playing {now}p"), 3000);
+            return self.tell(json!({"ok": true, "quality_kept": quality, "height": now}));
+        }
+        let (url, height) = (source.url.clone(), source.height);
+        self.hold_open(previous.clone());
+        self.remember(&episode_id, episode, &source);
+        feed.generation += 1;
+        feed.pending = self.after(&episode_id);
+        let at = self.get("time-pos").and_then(|t| t.as_f64());
+        let accepted = self.replace(&url, at);
+        match if accepted { self.wait_open(&url, previous.as_deref(), ticket) } else { Opened::No } {
+            Opened::Yes => {
+                self.let_go();
+                self.osd(&if height > 0 { format!("Playing {height}p") } else { String::new() }, 3000);
+                self.tell(json!({"ok": true, "quality_switched": quality, "height": height}));
+            }
+            Opened::Superseded => {}
+            Opened::No => {
+                failed("that stream would not open");
+                self.go_back(&mut feed, Some(&url), ticket);
+                self.osd("Couldn't change the quality", 5000);
+            }
+        }
     }
 
     fn switch(&self, episode_id: &str, torrent: bool, ticket: u64) {
@@ -386,7 +504,7 @@ impl<'a> Playlist<'a> {
                 self.hold_open(previous.clone());
                 feed.generation += 1;
                 feed.pending = self.after(episode_id);
-                let accepted = self.replace(&source.url);
+                let accepted = self.replace(&source.url, None);
                 (source.url, accepted)
             }
             (None, Some(Err(e))) => {

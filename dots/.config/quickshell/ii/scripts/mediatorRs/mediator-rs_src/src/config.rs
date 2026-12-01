@@ -96,6 +96,19 @@ pub struct Streaming {
     pub stremio: bool,
     /// when a direct stream fails, ask before playing a torrent instead of switching silently
     pub ask_before_torrent: bool,
+    /// the picture wanted from a direct stream: "best", "1080", "720" or "480"
+    pub quality: String,
+    /// set for one run, never saved: the address goes to other people (Watch Together)
+    pub remote_only: bool,
+}
+
+pub const QUALITIES: [&str; 4] = ["best", "1080", "720", "480"];
+
+/// "720p", " Best " or 720 as the settings spell it; `None` for anything else.
+pub fn quality_name(text: &str) -> Option<String> {
+    let text = text.trim().to_lowercase();
+    let text = text.strip_suffix('p').unwrap_or(&text);
+    QUALITIES.contains(&text).then(|| text.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -137,7 +150,7 @@ impl Default for Config {
                 token: String::new(), user_id: 0, username: String::new(), client_id: String::new(),
                 auto: true, add_missing: false, rewatch: false, complete: true, dates: true,
             },
-            streaming: Streaming { hls: false, prefer_stremio: false, stremio: true, ask_before_torrent: true },
+            streaming: Streaming { hls: false, prefer_stremio: false, stremio: true, ask_before_torrent: true, quality: "best".into(), remote_only: false },
             auto_fetch: true,
         }
     }
@@ -241,6 +254,10 @@ pub fn parse(text: &str) -> Config {
         stremio: b(st, "stremio", c.streaming.stremio),
         prefer_stremio: b(st, "prefer_stremio", c.streaming.prefer_stremio),
         ask_before_torrent: b(st, "ask_before_torrent", c.streaming.ask_before_torrent),
+        // `quality = 720` is as good as `quality = "720"`
+        quality: st.and_then(|t| t.get("quality")).and_then(|v| v.as_str().map(String::from).or_else(|| v.as_integer().map(|n| n.to_string())))
+            .and_then(|q| quality_name(&q)).unwrap_or(c.streaming.quality),
+        remote_only: false,
     };
     let al = tbl(&data, "anilist");
     let d = c.anilist.clone();
@@ -312,7 +329,7 @@ pub fn update_section(section: &str, values: &[(String, Value)], path: &Path) ->
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind { Str, Float, Bool }
+enum Kind { Str, Float, Bool, Quality }
 
 fn setting_kind(key: &str) -> Option<Kind> {
     use Kind::*;
@@ -323,6 +340,7 @@ fn setting_kind(key: &str) -> Option<Kind> {
         "jellyfin.url" | "jellyfin.username" | "jellyfin.user_id" | "jellyfin.token" => Str,
         "jellyfin.include" => Bool,
         "streaming.hls" | "streaming.stremio" | "streaming.prefer_stremio" | "streaming.ask_before_torrent" => Bool,
+        "streaming.quality" => Quality,
         "anilist.token" | "anilist.username" | "anilist.client_id" => Str,
         "anilist.auto" | "anilist.add_missing" | "anilist.rewatch" | "anilist.complete" | "anilist.dates" => Bool,
         _ => return None,
@@ -338,7 +356,7 @@ pub fn settings_view(c: &Config) -> Value {
         "posters": {"auto_fetch": c.auto_fetch},
         "jellyfin": {"url": c.jellyfin.url, "username": c.jellyfin.username, "user_id": c.jellyfin.user_id,
             "token_set": !c.jellyfin.token.is_empty(), "include": c.jellyfin.include, "configured": c.jellyfin.configured()},
-        "streaming": {"hls": c.streaming.hls, "stremio": c.streaming.stremio, "prefer_stremio": c.streaming.prefer_stremio, "ask_before_torrent": c.streaming.ask_before_torrent},
+        "streaming": {"hls": c.streaming.hls, "stremio": c.streaming.stremio, "prefer_stremio": c.streaming.prefer_stremio, "ask_before_torrent": c.streaming.ask_before_torrent, "quality": c.streaming.quality},
         "anilist": {"username": c.anilist.username, "user_id": c.anilist.user_id, "token_set": !c.anilist.token.is_empty(),
             "configured": c.anilist.configured(), "client_id": c.anilist.client_id, "auto": c.anilist.auto,
             "add_missing": c.anilist.add_missing, "rewatch": c.anilist.rewatch, "complete": c.anilist.complete,
@@ -368,6 +386,8 @@ pub fn apply_settings(patch: &serde_json::Map<String, Value>, path: &Path) -> Re
                 json!(x)
             }
             Kind::Str => json!(match raw { Value::String(t) => t.trim().to_string(), o => o.to_string() }),
+            Kind::Quality => json!(quality_name(&match raw { Value::String(t) => t.clone(), o => o.to_string() })
+                .ok_or_else(|| format!("{key}: expected one of {}", QUALITIES.join(", ")))?),
         };
         if key == "jellyfin.url" {
             let u = val.as_str().unwrap_or("").trim_end_matches('/').to_string();
@@ -412,6 +432,21 @@ mod tests {
     }
 
     #[test]
+    fn stream_quality_is_one_of_a_few() {
+        assert_eq!(parse("").streaming.quality, "best");
+        assert_eq!(parse("[streaming]\nquality = 720\n").streaming.quality, "720");
+        assert_eq!(parse("[streaming]\nquality = \"1080p\"\n").streaming.quality, "1080");
+        assert_eq!(parse("[streaming]\nquality = \"huge\"\n").streaming.quality, "best");
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("c.toml");
+        apply_settings(json!({"streaming.quality": "480P"}).as_object().unwrap(), &p).unwrap();
+        assert_eq!(load_from(&p).streaming.quality, "480");
+        apply_settings(json!({"streaming.quality": 720}).as_object().unwrap(), &p).unwrap();
+        assert_eq!(load_from(&p).streaming.quality, "720");
+        assert!(apply_settings(json!({"streaming.quality": "8k"}).as_object().unwrap(), &p).unwrap_err().contains("best, 1080, 720, 480"));
+    }
+
+    #[test]
     fn update_keeps_comments_and_adds_missing() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("c.toml");
@@ -432,22 +467,6 @@ mod tests {
         let p = d.path().join("c.toml");
         for patch in [json!({"nope.x": 1}), json!({"streaming.hls": "yes"}), json!({"playback.speed": -1})] {
             assert!(apply_settings(patch.as_object().unwrap(), &p).is_err());
-        }
-    }
-
-    #[test]
-    fn python_reads_what_rust_wrote() {
-        let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("c.toml");
-        apply_settings(json!({"jellyfin.url": "jf.local/", "anilist.auto": false}).as_object().unwrap(), &p).unwrap();
-        let out = std::process::Command::new("python3")
-            .current_dir("..")
-            .args(["-c", "import sys;from mediator import config as c;x=c.load(sys.argv[1]);print(x.jellyfin.url,x.anilist.auto)"])
-            .arg(&p).output();
-        if let Ok(o) = out {
-            if o.status.success() {
-                assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "https://jf.local False");
-            }
         }
     }
 }

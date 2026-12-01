@@ -36,7 +36,9 @@ Item {
     readonly property bool hasError: String(
         MediatorService.streamError || MediatorService.nativeStateError || "").trim() !== ""
     readonly property bool askTorrent: MediatorService.directFailed !== null
+    readonly property bool changingQuality: MediatorService.qualityPending !== ""
     readonly property bool showStatus: !root.askTorrent && (root.hasError || root.switching
+        || root.changingQuality || MediatorService.qualityNote !== ""
         || (MediatorService.streamBusy && !root.active)
         || MediatorService.nativeStateBusy)
     readonly property real progress: Math.max(0, Math.min(1,
@@ -59,11 +61,40 @@ Item {
         return m ? Number(m[1]) : 0;
     }
 
+    // Direct movie and series streams come in several qualities; a torrent is what it is
+    readonly property bool hasQuality: root.hasCurrent && !root.isLocal && !root.askTorrent
+        && String(root.saved?.show_id ?? "").startsWith("stremio:")
+        && (!root.active || MediatorService.nativeVideoDirect)
+    readonly property string qualityLabel: root.changingQuality
+        ? MediatorService.qualityName(MediatorService.qualityPending)
+        : root.active && MediatorService.nativeVideoHeight > 0
+            ? `${MediatorService.nativeVideoHeight}p`
+            : MediatorService.qualityName(MediatorService.streamQuality)
+    property bool qualityListOpen: false
+    property real qualityReveal: 0
+    readonly property real clampedQualityReveal: Math.max(0, Math.min(1, root.qualityReveal))
+
     implicitWidth: root.cardWidth
     implicitHeight: body.implicitHeight + root.contentPadding * 2
 
+    Behavior on qualityReveal {
+        enabled: !Appearance.reducedMotion
+        animation: Appearance.animation.elementMove.numberAnimation.createObject(root)
+    }
+
+    onQualityListOpenChanged: {
+        root.qualityReveal = root.qualityListOpen ? 1 : 0;
+        if (root.qualityListOpen)
+            root.episodeListOpen = false;
+    }
+    onHasQualityChanged: if (!root.hasQuality) root.qualityListOpen = false
+
     // Passive: attaches to a Syncplay session that exists, never starts one.
-    Component.onCompleted: if (Config.options.syncplay?.enable ?? true) SyncplayService.watch()
+    Component.onCompleted: {
+        MediatorService.loadSettings();
+        if (Config.options.syncplay?.enable ?? true)
+            SyncplayService.watch();
+    }
     Component.onDestruction: if (Config.options.syncplay?.enable ?? true) SyncplayService.unwatch()
 
     Behavior on episodeReveal {
@@ -71,7 +102,11 @@ Item {
         animation: Appearance.animation.elementMove.numberAnimation.createObject(root)
     }
 
-    onEpisodeListOpenChanged: root.episodeReveal = root.episodeListOpen ? 1 : 0
+    onEpisodeListOpenChanged: {
+        root.episodeReveal = root.episodeListOpen ? 1 : 0;
+        if (root.episodeListOpen)
+            root.qualityListOpen = false;
+    }
 
     function posterSourceFor(path): string {
         const value = String(path ?? "").trim();
@@ -118,6 +153,12 @@ Item {
             return error;
         if (MediatorService.streamResolving)
             return String(MediatorService.streamMessage || "Opening episode…");
+        if (root.changingQuality)
+            return Translation.tr("Looking for %1…").arg(
+                MediatorService.qualityPending === "best" ? Translation.tr("the best quality")
+                    : MediatorService.qualityName(MediatorService.qualityPending));
+        if (MediatorService.qualityNote !== "")
+            return MediatorService.qualityNote;
         if (MediatorService.streamBusy && !root.active)
             return "Loading episode…";
         if (MediatorService.nativeStateBusy)
@@ -213,7 +254,7 @@ Item {
         anchors.fill: parent
         anchors.margins: root.contentPadding
         implicitWidth: root.cardWidth - root.contentPadding * 2
-        spacing: 8 * root.clampedEpisodeReveal
+        spacing: 8 * Math.max(root.clampedEpisodeReveal, root.clampedQualityReveal)
 
         Item {
             id: heroFrame
@@ -225,7 +266,8 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.topMargin: 6
-                anchors.rightMargin: SyncplayService.connected ? 100 : 42
+                anchors.rightMargin: (SyncplayService.connected ? 100 : 42)
+                    + (root.hasQuality ? qualityButton.width + 6 : 0)
                 spacing: 3
 
                 StyledText {
@@ -323,6 +365,49 @@ Item {
                     text: "open_in_new"
                     iconSize: 15
                     color: "#F2FFFFFF"
+                }
+            }
+
+            // The picture playing, or the one wanted; opens the choices
+            RippleButton {
+                id: qualityButton
+                animationsEnabled: !Appearance.reducedMotion
+                visible: root.hasQuality
+                anchors.right: parent.right
+                anchors.rightMargin: SyncplayService.connected ? 36 + roomButton.width + 6 : 36
+                anchors.top: parent.top
+                height: 30
+                width: qualityRow.implicitWidth + 20
+                padding: 0
+                buttonRadius: Appearance.rounding.full
+                colBackground: "#66000000"
+                colBackgroundHover: "#88000000"
+                onClicked: root.qualityListOpen = !root.qualityListOpen
+
+                contentItem: Item {
+                    Row {
+                        id: qualityRow
+                        anchors.centerIn: parent
+                        spacing: 2
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.qualityLabel
+                            font.pixelSize: Appearance.font.pixelSize.smallest
+                            font.weight: Font.DemiBold
+                            font.features: ({ "tnum": 1 })
+                            color: "#F2FFFFFF"
+                        }
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.changingQuality ? "hourglass_top"
+                                : (root.qualityListOpen ? "expand_less" : "expand_more")
+                            iconSize: 15
+                            color: "#F2FFFFFF"
+                        }
+                    }
+                }
+                StyledToolTip {
+                    text: Translation.tr("Quality")
                 }
             }
 
@@ -604,8 +689,60 @@ Item {
         }
 
         Item {
+            id: qualityFrame
+            visible: root.hasQuality && root.clampedQualityReveal > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: 44 * root.clampedQualityReveal
+            clip: true
+            opacity: root.clampedQualityReveal
+
+            RowLayout {
+                LayoutMirroring.enabled: false
+                LayoutMirroring.childrenInherit: true
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 6
+                spacing: 6
+
+                Repeater {
+                    model: ["best", "1080", "720", "480"]
+
+                    delegate: RippleButton {
+                        id: qualityChoice
+                        required property string modelData
+                        readonly property bool selected: MediatorService.streamQuality === modelData
+                        animationsEnabled: !Appearance.reducedMotion
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1   // equal shares
+                        Layout.preferredHeight: 32
+                        buttonRadius: Appearance.rounding.full
+                        colBackground: selected ? Appearance.colors.colPrimary : root.chip
+                        colBackgroundHover: selected ? Appearance.colors.colPrimaryHover : root.chipHover
+                        colRipple: selected ? Appearance.colors.colPrimaryActive : Qt.alpha(root.shelfText, 0.14)
+                        enabled: !root.busy && !root.changingQuality && !root.switching
+                        opacity: enabled ? 1 : 0.45
+                        onClicked: {
+                            MediatorService.setStreamQuality(modelData);
+                            root.qualityListOpen = false;
+                        }
+                        contentItem: StyledText {
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            text: MediatorService.qualityName(qualityChoice.modelData)
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.weight: qualityChoice.selected ? Font.DemiBold : Font.Normal
+                            color: qualityChoice.selected ? Appearance.colors.colOnPrimary : root.shelfText
+                        }
+                    }
+                }
+            }
+        }
+
+        Item {
             id: episodeListFrame
             visible: root.hasCurrent && root.episodes.length > 0 && !root.isMovie
+                && root.clampedEpisodeReveal > 0
             Layout.fillWidth: true
             Layout.preferredHeight: root.episodeListHeight * root.clampedEpisodeReveal
             clip: true

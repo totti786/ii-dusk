@@ -17,10 +17,13 @@ use std::io::{BufRead, IsTerminal, Write};
 
 pub fn run(cmd: Cmd, ctx: &mut Ctx) -> Res {
     match cmd {
+        Cmd::Mark { words, span, unwatched } => {
+            super::typed::include_jellyfin(ctx);
+            mark(ctx, &words.join(" "), span, !unwatched)
+        }
         Cmd::List { k, f } => list(ctx, k.kind, f.json, f.tsv),
         Cmd::Show { query, all, f } => show(ctx, &query, all, f.json, f.tsv),
         Cmd::Continue { query, dry_run, rewatch, detach, json } => cont(ctx, &query, dry_run, rewatch, detach, json),
-        Cmd::Play { query, span, one, path, resume, detach } => play(ctx, &query, span, one, path, resume, detach),
         Cmd::Playlist { query, span, specials, output } => playlist(ctx, &query, span, specials, output),
         Cmd::Watched { query, span } => mark(ctx, &query, span, true),
         Cmd::Unwatched { query, span } => mark(ctx, &query, span, false),
@@ -176,7 +179,7 @@ fn ago(ts: f64) -> String {
 
 /// Re-fetch any server listing older than its TTL in a detached process, so the next call finds it
 /// fresh. The caller already answered from the cache and must not wait on the network.
-fn refresh_jellyfin_behind(ctx: &Ctx) {
+pub(super) fn refresh_jellyfin_behind(ctx: &Ctx) {
     if !ctx.cfg.jellyfin.configured() {
         return;
     }
@@ -206,9 +209,24 @@ fn refresh_jellyfin_behind(ctx: &Ctx) {
 
 fn list(ctx: &mut Ctx, kind: Option<String>, json: bool, tsv: bool) -> Res {
     ctx.kinds = kinds_of(&kind);
+    if !json && !tsv {
+        super::typed::include_jellyfin(ctx);
+    }
     if json && ctx.jellyfin {
         // the shell opens on this: a cached server listing is shown at once, however old, and refreshed behind it
         ctx.jellyfin_any_age = true;
+    }
+    // typed without a kind: what you are in the middle of comes first
+    if !json && !tsv && kind.is_none() {
+        crate::native_progress::migrate_anime(crate::anime::SUCCESSOR);
+        let pending = super::typed::in_progress(ctx, 8);
+        if !pending.is_empty() {
+            println!("Continue watching  (mediator next, or mediator play <title>)");
+            for c in &pending {
+                println!("  {}  ·  {}", c.name, c.next);
+            }
+            println!("\nLibrary");
+        }
     }
     let rows: Vec<(&Title, HashMap<String, Progress>)> = ctx.titles().iter().map(|t| (t, ctx.state().for_title(&t.id).unwrap_or_default())).collect();
     if json {
@@ -353,7 +371,7 @@ fn history(ctx: &mut Ctx, n: i64, clear: bool, yes: bool, json: bool, tsv: bool)
 
 // ---- playback ----
 
-fn launch(ctx: &mut Ctx, t: &Title, queue: &[Entry], start: f64, detach: bool) -> Res {
+pub(super) fn launch(ctx: &mut Ctx, t: &Title, queue: &[Entry], start: f64, detach: bool) -> Res {
     if queue.is_empty() {
         warn("mediator: nothing to play");
         return Ok(1);
@@ -418,7 +436,7 @@ fn cont(ctx: &mut Ctx, query: &str, dry_run: bool, rewatch: bool, detach: bool, 
     launch(ctx, &t, &plan.queue, plan.position, detach)
 }
 
-fn play(ctx: &mut Ctx, query: &str, span: Span, one: bool, path: Option<String>, resume: bool, detach: bool) -> Res {
+pub(super) fn play(ctx: &mut Ctx, query: &str, span: Span, one: bool, path: Option<String>, resume: bool, detach: bool) -> Res {
     let t = pick_title(ctx, query)?;
     let mut queue: Vec<Entry> = if let Some(p) = &path {
         match t.entries.iter().find(|e| &e.path == p) {

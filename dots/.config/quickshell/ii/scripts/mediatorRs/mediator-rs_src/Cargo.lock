@@ -845,7 +845,6 @@ dependencies = [
 name = "mediator"
 version = "0.1.0"
 dependencies = [
- "base64",
  "clap",
  "fancy-regex",
  "html-escape",

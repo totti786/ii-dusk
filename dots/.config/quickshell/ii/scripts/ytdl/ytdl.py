@@ -449,6 +449,21 @@ def fail_job(job, cfg, message):
     notify(cfg, "Download failed", message)
 
 
+def stream_format(job):
+    """For a stream another app resolved: the picture size it chose, and for a manifest the very
+    tracks (left to itself yt-dlp takes whichever language comes first). None: use the preset."""
+    height = int(job.get("height") or 0)
+    tracks = [t for t in job.get("tracks") or [] if re.fullmatch(r"[A-Za-z0-9_.-]+", str(t))]
+    if not height and not tracks:
+        return None
+    choices = ["+".join(tracks)] if tracks else []
+    if height:
+        english = f"bv*[height<={height}]+ba[language^=en]/" if tracks else ""
+        choices.append(f"{english}bv*[height<={height}]+ba/b[height<={height}]")
+    choices.append("bv*+ba/b")
+    return ["-f", "/".join(choices), "--merge-output-format", "mkv"]
+
+
 def resolve_job(job, cfg):
     """Ask the owning app for the real URL now that the job has a slot. False = job failed."""
     try:
@@ -462,6 +477,8 @@ def resolve_job(job, cfg):
         return False
     job["url"], job["referer"] = data["url"], data.get("referer") or ""
     job["subtitle_url"] = data.get("subtitles") or ""
+    job["origin"] = data.get("origin") or ""
+    job["height"], job["tracks"] = data.get("height") or 0, data.get("tracks") or []
     write_job(job)
     return True
 
@@ -645,7 +662,8 @@ def cmd_work(args):
         else "%(title)s.%(ext)s"
     if job.get("name"):
         template = job["name"].replace("%", "%%") + ".%(ext)s"
-    cmd = base_cmd(cfg) + preset["args"] + [
+    chosen = stream_format(job) if job.get("resolve") else None
+    cmd = base_cmd(cfg) + (chosen or preset["args"]) + [
         "--newline", "--progress", "--no-warnings", "-N", "4", "-P", job["dir"], "-o", template,
         "--progress-template", PROGRESS,
         "--print", "before_dl:ytdlTitle|%(title)s", "--print", "after_move:ytdlFile|%(filepath)s",
@@ -657,6 +675,8 @@ def cmd_work(args):
         cmd += ["--embed-thumbnail", "--embed-metadata"]
     if job.get("referer"):
         cmd += ["--referer", job["referer"]]
+    if job.get("origin"):
+        cmd += ["--add-headers", "Origin:" + job["origin"]]
     cmd.append(job["url"])
 
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)

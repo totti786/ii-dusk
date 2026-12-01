@@ -195,6 +195,13 @@
             ]
         },
         {
+            "id": "anime-streaming",
+            "tier": "optional",
+            "label": "Anime streaming",
+            "description": "Mediator finds and plays anime through ani-cli.",
+            "packages": [{ "arch": "ani-cli", "aur": true, "fedora": null, "bin": "ani-cli" }]
+        },
+        {
             "id": "phone-screen",
             "tier": "optional",
             "label": "Phone as a monitor",

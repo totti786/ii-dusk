@@ -211,17 +211,4 @@ mod tests {
         let hit = s.get("/old/dir/ep_1%.mkv", 777).unwrap();
         assert!(hit.is_some());
     }
-
-    #[test]
-    fn python_db_is_readable() {
-        let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("progress.db");
-        let ok = std::process::Command::new("python3").current_dir("..")
-            .args(["-c", "import sys;from mediator.state import State;State(sys.argv[1]).put('/x.mkv','t',7,70,False)"])
-            .arg(&p).status().map(|s| s.success()).unwrap_or(false);
-        if ok {
-            let s = State::open(&p).unwrap();
-            assert_eq!(s.get("/x.mkv", 0).unwrap().unwrap().position, 7.0);
-        }
-    }
 }

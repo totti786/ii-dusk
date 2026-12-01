@@ -1,6 +1,6 @@
 //! Changing episode inside a real mpv, without video or audio output. Needs mpv and ffmpeg:
 //! `cargo test --test episode_switch -- --ignored`
-use mediator::anime_provider::{Provider, ProviderError, Source};
+use mediator::source::{ProviderError, Source};
 use mediator::native_player::{play, Play};
 use mediator::{native_progress as np, player};
 use serde_json::{json, Value};
@@ -10,6 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SHOW: &str = "test:show";
+
+/// Both tests use this process's player socket and environment.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn get(sock: &str, property: &str) -> Option<Value> {
     let r = player::ipc_command(sock, &[json!("get_property"), json!(property)], 3.0)?;
@@ -60,6 +63,7 @@ impl Drop for Quit {
 #[test]
 #[ignore = "needs mpv and ffmpeg"]
 fn switches_episodes_in_the_same_player() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     for (key, sub) in [("HOME", "home"), ("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data")] {
         let path = dir.path().join(sub);
@@ -85,6 +89,13 @@ fn switches_episodes_in_the_same_player() {
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     serve(host, std::fs::read(file("e1")).unwrap(), asked.clone());
 
+    let sound = dir.path().join("sound.m4a").to_string_lossy().into_owned();
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "120", &sound])
+        .status()
+        .unwrap();
+    assert!(made.success());
+
     // a referer makes every later load carry the whole set of per-file options
     let source = |path: String| {
         let mut s = Source::new(path);
@@ -96,6 +107,11 @@ fn switches_episodes_in_the_same_player() {
         match id {
             "gone" => Err(ProviderError("no source".into())),
             "broken" => Ok((episode, source(file("missing")))),
+            "e5" => {
+                let mut s = source(file(id));
+                s.audio = sound.clone();
+                Ok((episode, s))
+            }
             "stall" => Ok((episode, source(web.replace("web.mkv", "stall")))),
             "web" => {
                 let mut s = Source::new(web.clone());
@@ -199,6 +215,18 @@ fn switches_episodes_in_the_same_player() {
             assert_eq!(get(&sock, "pid").unwrap(), pid, "one player the whole time");
             assert_eq!(get(&sock, "media-title"), Some(json!("Show S01E02")));
 
+            // a source with its sound in a second file gets it, and the next one does not
+            let tracks = || -> Vec<String> {
+                get(&sock, "track-list").and_then(|l| l.as_array().cloned()).unwrap_or_default().iter()
+                    .filter(|t| t["type"] == "audio").map(|t| t["external-filename"].as_str().unwrap_or("").to_string()).collect()
+            };
+            goto("e5");
+            arrived("e5");
+            until("the separate audio", || tracks() == [sound.clone()]);
+            goto("e6");
+            until("switched to e6 again", || playing() == file("e6"));
+            until("no audio left over", || tracks().is_empty());
+
             // a stream host gets that source's own headers, not the first one's
             asked.lock().unwrap().clear(); // the stalled load asked this host too
             goto("web");
@@ -210,7 +238,7 @@ fn switches_episodes_in_the_same_player() {
             assert!(request.contains(&format!("User-Agent: {}", mediator::http::UA)), "{request}");
             assert_eq!(get(&sock, "pid").unwrap(), pid);
         });
-        let result = play(&Provider::new(), SHOW, "e1", Play {
+        let result = play(SHOW, "e1", Play {
             title: "Show".into(),
             terminal: Some(false),
             finish_tail: 2.0,
@@ -227,4 +255,209 @@ fn switches_episodes_in_the_same_player() {
     });
     // nothing that failed to open was credited to the episode being watched
     assert!(np::load_episode(SHOW, "e1")["position"].as_f64().unwrap() >= 38.0);
+}
+
+#[test]
+#[ignore = "needs mpv"]
+fn a_stream_that_never_starts_is_given_up_on() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    for (key, sub) in [("HOME", "home"), ("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config")] {
+        let path = dir.path().join(sub);
+        std::fs::create_dir_all(&path).unwrap();
+        std::env::set_var(key, path);
+    }
+    std::env::set_var("MEDIATOR_MPV", "mpv --no-config --vo=null --ao=null");
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/stall", host.local_addr().unwrap());
+    serve(host, vec![], Arc::default());
+    let episode = json!({"id": "1", "number": "1", "title": ""});
+    let began = Instant::now();
+    let result = play("test:stall", "1", Play {
+        terminal: Some(false),
+        direct: Some((vec![episode.clone()], episode, Source::new(url))),
+        start_timeout: Some(Duration::from_secs(4)),
+        ..Play::default()
+    });
+    assert_eq!(result.unwrap_err().0, "the stream did not start within 4 s");
+    assert!(began.elapsed() < Duration::from_secs(15), "{:?}", began.elapsed());
+}
+
+/// Serves the files below `root`.
+fn serve_files(root: std::path::PathBuf) -> String {
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}/", host.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in host.incoming().flatten() {
+            let root = root.clone();
+            std::thread::spawn(move || {
+                let mut out = stream.try_clone().unwrap();
+                let mut lines = BufReader::new(stream);
+                let (mut first, mut line) = (String::new(), String::new());
+                lines.read_line(&mut first).ok()?;
+                while lines.read_line(&mut line).unwrap_or(0) > 2 {
+                    line.clear();
+                }
+                let path = first.split_whitespace().nth(1)?.trim_start_matches('/').split('?').next()?.to_string();
+                let (status, body) = std::fs::read(root.join(path)).map(|b| ("200 OK", b)).unwrap_or(("404 Not Found", vec![]));
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                out.write_all(head.as_bytes()).and_then(|_| out.write_all(&body)).ok()
+            });
+        }
+    });
+    base
+}
+
+fn ffmpeg(dir: &std::path::Path, args: &str) {
+    // \u{1} stands for a space inside one argument
+    let args_list: Vec<String> = args.split_whitespace().map(|a| a.replace('\u{1}', " ")).collect();
+    let made = std::process::Command::new("ffmpeg").current_dir(dir).args(["-loglevel", "error"]).args(&args_list).status().unwrap();
+    assert!(made.success(), "{args}");
+}
+
+#[test]
+#[ignore = "needs mpv and ffmpeg"]
+fn changes_quality_in_the_same_player() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    for (key, sub) in [("HOME", "home"), ("XDG_RUNTIME_DIR", "run"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config")] {
+        let path = dir.path().join(sub);
+        std::fs::create_dir_all(&path).unwrap();
+        std::env::set_var(key, path);
+    }
+    std::env::remove_var("MEDIATOR_CACHE_DIR");
+    std::env::set_var("MEDIATOR_MPV", "mpv --no-config --vo=null --ao=null");
+    // pieces at two sizes, and an HLS playlist listing both of them
+    let www = dir.path().join("www");
+    let sizes = [("big", "640x360"), ("small", "426x240")];
+    for (name, size) in sizes {
+        std::fs::create_dir_all(www.join(name)).unwrap();
+        ffmpeg(&www.join(name), &format!("-f lavfi -i testsrc=size={size}:rate=5 -f lavfi -i sine -t 90 -c:v mpeg2video -g 20 -c:a aac -f dash -seg_duration 4 out.mpd"));
+    }
+    std::fs::create_dir_all(www.join("hls")).unwrap();
+    ffmpeg(&www.join("hls"), "-f lavfi -i testsrc=size=640x360:rate=5 -t 90 -filter_complex [0:v]split=2[a][b];[b]scale=426:240[c] -map [a] -map [c] -c:v mpeg2video -b:v:0 900k -b:v:1 200k -f hls -hls_time 4 -hls_playlist_type vod -master_pl_name master.m3u8 -var_stream_map v:0\u{1}v:1 v%v.m3u8");
+    let web = serve_files(www.clone());
+    let saved = mediator::config::cache_dir().join("vidy/dash");
+    std::fs::create_dir_all(&saved).unwrap();
+    for (name, _) in sizes {
+        // the pieces ffmpeg wrote, listed the way the add-on lists them for mpv
+        let q = |piece: &str| {
+            let link = format!("{web}{name}/{piece}");
+            format!("%{}%{link}", link.len())
+        };
+        let mut list = String::from("# mpv EDL v0\n");
+        for track in 0..2 {
+            if track > 0 {
+                list += "!new_stream\n";
+            }
+            list += &format!("!no_clip\n!mp4_dash,init={}\n", q(&format!("init-stream{track}.m4s")));
+            let mut n = 1;
+            while www.join(name).join(format!("chunk-stream{track}-{n:05}.m4s")).exists() {
+                list += &format!("{},length=4.000000\n", q(&format!("chunk-stream{track}-{n:05}.m4s")));
+                n += 1;
+            }
+            assert!(n > 20, "{name} track {track}: {n} pieces");
+        }
+        std::fs::write(saved.join(format!("{name}.edl")), list).unwrap();
+    }
+    let file = |name: &str| saved.join(format!("{name}.edl")).to_string_lossy().into_owned();
+    let pieces = |name: &str, height: i64| Source::from_json(&json!({"url": file(name), "format": "edl", "height": height})).unwrap();
+    // the smaller variant's own bandwidth, as an add-on would read it from the playlist
+    let master = std::fs::read_to_string(www.join("hls/master.m3u8")).unwrap();
+    let small_rate: i64 = master.lines().find(|l| l.contains("RESOLUTION=426x240")).and_then(|l| l.split("BANDWIDTH=").nth(1)?.split(',').next()?.parse().ok()).unwrap();
+    let listed = Source::from_json(&json!({"url": format!("{web}hls/master.m3u8"), "hls": true, "height": 238, "bandwidth": small_rate})).unwrap();
+
+    let episodes: Vec<Value> = (1..=3).map(|n| json!({"id": format!("e{n}"), "number": format!("S01E0{n}"), "title": ""})).collect();
+    let asked_next: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
+    let quality = Mutex::new("best".to_string());
+    let episode = |id: &str| episodes.iter().find(|e| e["id"] == id).cloned().unwrap();
+    let resolve_next = |id: &str| -> Result<(Value, Source), ProviderError> {
+        asked_next.lock().unwrap().push((id.to_string(), quality.lock().unwrap().clone()));
+        let mut s = Source::new(format!("{web}hls/v0.m3u8?{id}-{}", quality.lock().unwrap()));
+        s.hls = true;
+        Ok((episode(id), s))
+    };
+    let requality = |id: &str, wanted: &str| -> Result<(Value, Source), ProviderError> {
+        *quality.lock().unwrap() = wanted.to_string();
+        match wanted {
+            "240" => Ok((episode(id), pieces("small", 240))),
+            "720" => Ok((episode(id), pieces("small", 240))),
+            "480" => Ok((episode(id), pieces("missing", 480))),
+            "360" => Ok((episode(id), listed.clone())),
+            _ => Err(ProviderError("no source".into())),
+        }
+    };
+    let reports: Mutex<Vec<Value>> = Mutex::new(vec![]);
+    let report = |v: Value| reports.lock().unwrap().push(v);
+    let sock = player::socket_path();
+
+    std::thread::scope(|sc| {
+        let driver = sc.spawn(|| {
+            let _quit = Quit(sock.clone());
+            let playing = || get(&sock, "path").and_then(|p| p.as_str().map(String::from)).unwrap_or_default();
+            let position = || get(&sock, "time-pos").and_then(|p| p.as_f64()).unwrap_or(-1.0);
+            let picture = || get(&sock, "video-params").and_then(|v| v["h"].as_i64()).unwrap_or(0);
+            let ask = |q: &str| {
+                player::ipc_command(&sock, &[json!("script-message"), json!("mediator-quality"), json!(q)], 3.0);
+            };
+            let said = |key: &str, q: &str| reports.lock().unwrap().iter().find(|r| r[key] == q).cloned();
+            let video = |h: i64| reports.lock().unwrap().iter().rev().find(|r| r.get("video").is_some()).is_some_and(|r| r["video"] == h);
+
+            until("the list of pieces", || playing() == file("big") && picture() == 360 && position() >= 0.0);
+            until("it is reported", || video(360));
+            let pid = get(&sock, "pid").unwrap();
+            for to in [70, 12, 40] {
+                player::ipc_command(&sock, &[json!("seek"), json!(to), json!("absolute")], 3.0);
+                until("the seek", || position() >= f64::from(to) - 1.0 && position() < f64::from(to) + 6.0);
+            }
+            until("both tracks", || get(&sock, "track-list").is_some_and(|t| t.as_array().is_some_and(|t| t.len() == 2)));
+            until("the queue", || asked_next.lock().unwrap().len() >= 2);
+
+            ask("240");
+            until("the smaller one", || said("quality_switched", "240").is_some());
+            assert_eq!(said("quality_switched", "240").unwrap()["height"], 240);
+            until("from the same place", || playing() == file("small") && picture() == 240 && position() >= 39.0);
+            until("it is reported again", || video(240));
+            until("what follows is looked up again", || asked_next.lock().unwrap().iter().filter(|(_, q)| q == "240").count() == 2);
+
+            // nothing different to be had: playback is left alone
+            let before = position();
+            ask("720");
+            until("kept", || said("quality_kept", "720").is_some());
+            assert!(playing() == file("small") && position() >= before);
+
+            ask("best");
+            until("not found", || said("quality_failed", "best").is_some());
+            assert_eq!(playing(), file("small"));
+
+            // found but will not open: back to where it was
+            let before = position();
+            ask("480");
+            until("refused", || said("quality_failed", "480").is_some());
+            until("back", || playing() == file("small") && position() >= before - 1.0);
+            until("idle put back", || get(&sock, "idle") == Some(json!(false)));
+
+            // a playlist that lists several is told which one to play
+            let before = position();
+            ask("360");
+            until("the listed one", || said("quality_switched", "360").is_some());
+            until("its smaller variant", || picture() == 240 && playing().ends_with("master.m3u8") && position() >= before - 1.0);
+            assert_eq!(get(&sock, "pid").unwrap(), pid, "one player the whole time");
+            assert_eq!(get(&sock, "media-title"), Some(json!("Show S01E01")));
+        });
+        let result = play(SHOW, "e1", Play {
+            title: "Show".into(),
+            terminal: Some(false),
+            finish_tail: 2.0,
+            direct: Some((episodes.clone(), episodes[0].clone(), pieces("big", 360))),
+            queue: vec!["e2".into(), "e3".into()],
+            order: vec!["e1".into(), "e2".into(), "e3".into()],
+            resolve_next: Some(&resolve_next),
+            requality: Some(&requality),
+            report: Some(&report),
+            ..Play::default()
+        });
+        driver.join().unwrap();
+        assert!(result.is_ok(), "{:?}", result.err().map(|e| e.0));
+    });
 }

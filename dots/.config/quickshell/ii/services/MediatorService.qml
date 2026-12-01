@@ -10,7 +10,7 @@ import qs.modules.common
 import qs.services
 
 /**
- * Bridge to the `mediator` CLI (~/Projects/mediator). It does the library scanning,
+ * Bridge to the `mediator` CLI (scripts/mediator). It does the library scanning,
  * progress tracking and mpv launching; this only runs it with --json and keeps the
  * results for the browser window. Nothing here knows how episodes are parsed.
  */
@@ -183,6 +183,19 @@ Singleton {
     property var switchRequest: null
     /// The episode playing carries on meanwhile, so its controls stay usable
     readonly property bool switchingInPlayer: root.switchRequest !== null
+    // Quality of direct movie and series streams: one setting, changeable while one plays
+    readonly property string streamQuality: String(root.settings?.streaming?.quality ?? "best")
+    /// The picture the worker says is playing (720 for 720p); 0 until it has said
+    property int nativeVideoHeight: 0
+    property bool nativeVideoDirect: true
+    /// The quality being looked for in the running player
+    property string qualityPending: ""
+    property string qualityNote: ""
+    /// The running player can reload its episode in another quality: its worker is ours to ask
+    readonly property bool qualityLive: root.nativeActive && root.nativeWorkerActive && root.workerSwitches
+        && root.nativeControlPid > 0 && !root.watchTogether
+        && !(SyncplayService.mediatorOwned && SyncplayService.connected)
+        && String(root.nativeState?.show_id ?? "").startsWith("stremio:")
     /// The torrent question is about a start that never played. After a failed switch inside the
     /// player, what was playing still is, so the pill and bubble keep showing that.
     readonly property bool directFailedStart: root.directFailed !== null
@@ -1007,6 +1020,7 @@ Singleton {
         root.directFailed = null;
         root._dropStreamNotice();
         root._forgetSwitch();
+        root._forgetQuality();
         mprisStartFallback.stop();
         root.workerSwitches = false;
         root._lastLaunch = payload;
@@ -1034,7 +1048,8 @@ Singleton {
             command.push("--dub");
         if (payload.allowTorrent)
             command.push("--allow-torrent");
-        if (String(payload.quality ?? "").trim() !== "")
+        // movies and series follow the streaming.quality setting
+        if (!String(payload.showId).startsWith("stremio:") && String(payload.quality ?? "").trim() !== "")
             command.push("--quality", String(payload.quality).trim());
         // Prefer an explicit AniList id from the streaming section. Otherwise, once
         // this show has matched, reuse that identity for later episodes instead of
@@ -1094,7 +1109,8 @@ Singleton {
             && !(SyncplayService.mediatorOwned && SyncplayService.connected)
             && running !== null && String(payload.showId) === String(running.showId)
             && Boolean(payload.dub) === Boolean(running.dub)
-            && String(payload.quality) === String(running.quality);
+            && (String(payload.showId).startsWith("stremio:")
+                || String(payload.quality) === String(running.quality));
     }
 
     /// A `script-message` straight to the player's own socket, where the worker listens
@@ -1109,6 +1125,7 @@ Singleton {
     function _switchInPlayer(payload: var, torrent: bool): void {
         root.directFailed = null;
         root._dropStreamNotice();
+        root._forgetQuality();   // the new request overtakes it in the player
         root.switchRequest = { "payload": payload, "torrent": torrent };
         root.streamResolving = true;
         root.streamMessage = "Switching episode…";
@@ -1165,6 +1182,65 @@ Singleton {
         else
             root.streamError = reason || "Could not change episode.";
         root._announceFailed(root.streamError, failed);
+    }
+
+    function qualityName(quality: string): string {
+        return quality === "best" ? Translation.tr("Best") : `${quality}p`;
+    }
+
+    /// Saves the quality for every movie and series, and asks a running player for it
+    function setStreamQuality(quality: string): void {
+        if (root.qualityPending !== "" || root.switchRequest !== null)
+            return;
+        root.qualityNote = "";
+        qualityNoteTimer.stop();
+        const streaming = Object.assign({}, root.settings?.streaming ?? {}, { "quality": quality });
+        root.settings = Object.assign({}, root.settings ?? {}, { "streaming": streaming });
+        qualitySaveProc.wanted = quality;
+        if (!qualitySaveProc.running)
+            qualitySaveProc.save();
+        if (root.qualityLive && root.nativeVideoDirect) {
+            root.qualityPending = quality;
+            qualityProc.command = root._scriptMessage(["mediator-quality", quality]);
+            qualityProc.running = true;
+            qualityAckTimer.restart();
+        } else if (root.nativeActive) {
+            root._noteQuality(Translation.tr("Applies the next time you press play"));
+        }
+    }
+
+    function _noteQuality(text: string): void {
+        root.qualityNote = text;
+        qualityNoteTimer.restart();
+    }
+
+    function _forgetQuality(): void {
+        qualityAckTimer.stop();
+        qualityTimer.stop();
+        qualityNoteTimer.stop();
+        root.qualityPending = "";
+        root.qualityNote = "";
+    }
+
+    /// The worker's lines about a quality change
+    function _qualityReply(reply: var): void {
+        const quality = String(reply.quality_switching ?? reply.quality_switched
+            ?? reply.quality_kept ?? reply.quality_failed ?? "");
+        if (root.qualityPending === "" || quality !== root.qualityPending)
+            return;
+        qualityAckTimer.stop();
+        if (reply.quality_switching !== undefined) {
+            qualityTimer.restart();
+            return;
+        }
+        root._forgetQuality();
+        const height = Number(reply.height ?? 0);
+        if (reply.quality_failed !== undefined)
+            root._noteQuality(Translation.tr("Couldn't change the quality: %1").arg(String(reply.reason ?? "")));
+        else if (height > 0 && quality !== "best" && String(height) !== quality)
+            root._noteQuality(Translation.tr("Closest found: %1").arg(`${height}p`));
+        else if (reply.quality_kept !== undefined && height > 0)
+            root._noteQuality(Translation.tr("Already the best found: %1").arg(`${height}p`));
     }
 
     function dismissDirectFailed(): void {
@@ -2101,6 +2177,61 @@ Singleton {
         onTriggered: root._switchUnanswered()
     }
 
+    Process {
+        id: qualitySaveProc
+        property string wanted: ""
+        property string saving: ""
+        function save(): void {
+            saving = wanted;
+            command = [root.binary, "config", "set", "streaming.quality", saving];
+            running = true;
+        }
+        onExited: (code, status) => {
+            if (qualitySaveProc.wanted !== qualitySaveProc.saving) {
+                Qt.callLater(qualitySaveProc.save);
+                return;
+            }
+            if (code !== 0)
+                root._noteQuality(Translation.tr("Couldn't save the quality setting"));
+            root.loadSettings();
+        }
+    }
+
+    Process {
+        id: qualityProc
+        onExited: (code, status) => {
+            if (code !== 0 && root.qualityPending !== "") {
+                root._forgetQuality();
+                root._noteQuality(Translation.tr("Applies the next time you press play"));
+            }
+        }
+    }
+
+    // A player started before this was added does not answer
+    Timer {
+        id: qualityAckTimer
+        interval: 4000
+        onTriggered: {
+            root._forgetQuality();
+            root._noteQuality(Translation.tr("Applies the next time you press play"));
+        }
+    }
+
+    Timer {
+        id: qualityTimer
+        interval: 150000
+        onTriggered: {
+            root._forgetQuality();
+            root._noteQuality(Translation.tr("Mediator gave no answer about the quality."));
+        }
+    }
+
+    Timer {
+        id: qualityNoteTimer
+        interval: 8000
+        onTriggered: root.qualityNote = ""
+    }
+
     // Long: a slow source can take minutes to say no
     Timer {
         id: switchTimer
@@ -2276,6 +2407,16 @@ Singleton {
                     root._switchReply(parsed);
                     return;
                 }
+                if (parsed?.video !== undefined) {
+                    root.nativeVideoHeight = Number(parsed.video ?? 0);
+                    root.nativeVideoDirect = parsed.direct !== false;
+                    return;
+                }
+                if (parsed?.quality_switching !== undefined || parsed?.quality_switched !== undefined
+                        || parsed?.quality_kept !== undefined || parsed?.quality_failed !== undefined) {
+                    root._qualityReply(parsed);
+                    return;
+                }
                 if (parsed?.progress && !providerPlayProc.hasStarted)
                     root.streamMessage = String(parsed.progress);
                 if (parsed?.direct_failed)
@@ -2302,6 +2443,9 @@ Singleton {
             if (!waitingForMpris)
                 nativeStopWatchdog.stop();
             root._forgetSwitch();
+            root._forgetQuality();
+            root.nativeVideoHeight = 0;
+            root.nativeVideoDirect = true;
             mprisStartFallback.stop();
             root.workerSwitches = false;
             // the player closed: a question about changing its episode goes with it

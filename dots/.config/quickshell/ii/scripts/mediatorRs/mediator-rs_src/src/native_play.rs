@@ -1,14 +1,15 @@
 //! Playing a native (online) episode: Stremio movies and series, and provider anime
 //! (port of `mediator/native_play.py`). Resolves the stream, starts mpv through `Provider::play`,
 //! queues the episodes after it, and pushes finished episodes to AniList.
-use crate::anilist;
-use crate::anime_provider::{Provider, ProviderError, Source};
+use crate::{anilist, anime};
+use crate::source::{ProviderError, Source};
 use crate::config::{Config, Streaming};
 use crate::errors::StreamError;
-use crate::native_player::Play;
+use crate::native_player::{self, Play};
 use crate::stremio::{self, Endpoints};
 use serde_json::{json, Value};
-use std::time::Instant;
+use std::sync::Mutex;
+use std::time::Duration;
 
 /// Prefix of the error `run` returns when a direct stream failed and the user should decide.
 const DIRECT_FAILED: &str = "\u{1}direct-failed:";
@@ -17,6 +18,16 @@ pub const QUEUE_WINDOW: i64 = 2; // episodes kept queued behind the one playing
 
 /// How long the detached stopper waits before stopping an idle Stremio server.
 pub const STOP_DELAY: f64 = 90.0;
+
+/// How long a direct stream may take to show a picture.
+const START_LIMIT: f64 = 45.0;
+/// Other servers tried when an anime stream will not open.
+const SERVER_RETRIES: usize = 2;
+
+fn start_limit() -> Duration {
+    let secs = std::env::var("MEDIATOR_START_TIMEOUT").ok().and_then(|v| v.parse::<f64>().ok()).filter(|s| *s > 0.0 && s.is_finite());
+    Duration::from_secs_f64(secs.unwrap_or(START_LIMIT))
+}
 
 pub fn provider_json(value: &Value) {
     println!("{}", value);
@@ -103,14 +114,16 @@ impl Default for Options {
 }
 
 fn to_source(ep: &Endpoints, stream: &Value) -> Result<Source, StreamError> {
-    let mut s = Source::new(stremio::stream_url(ep, stream)?);
-    s.referer = stream["referer"].as_str().unwrap_or("").into();
+    // a direct stream carries its headers and files; a torrent only an address on the server
+    let mut s = Source::from_json(stream).unwrap_or_default();
+    s.url = stremio::stream_url(ep, stream)?;
     s.quality = stream["quality"].as_str().filter(|q| !q.is_empty()).unwrap_or("best").into();
     Ok(s)
 }
 
 /// Play one native episode; returns the process exit code. Errors are printed like the Python CLI.
 pub fn native_play(cfg: &Config, provider_id: &str, episode_id: &str, o: Options) -> i32 {
+    let (provider_id, episode_id) = &crate::native_progress::current_ids(provider_id, episode_id);
     let ep = Endpoints::default();
     let is_stremio = stremio::is_show(provider_id);
     let session = if is_stremio && !o.dry_run { stremio::register_session() } else { None };
@@ -173,6 +186,17 @@ fn confirm_torrent(reason: &str) -> bool {
 
 /// What a GUI client is told about a switch: the failing URL is replaced by `direct`.
 fn switch_report(mut message: Value, ask: bool, server: &str) -> Value {
+    // the picture being played: the front end only needs to know whether it is a direct stream
+    if message.get("video").is_some() {
+        let url = message.as_object_mut().and_then(|m| m.remove("url")).and_then(|u| u.as_str().map(String::from)).unwrap_or_default();
+        message["direct"] = json!(!url.starts_with(server));
+        return message;
+    }
+    if message.get("quality_failed").is_some() {
+        let reason = message["reason"].as_str().unwrap_or("").trim_start_matches(DIRECT_FAILED).to_string();
+        message["reason"] = json!(reason);
+        return message;
+    }
     if message.get("switch_failed").is_none() {
         return message;
     }
@@ -194,44 +218,73 @@ fn switch_report(mut message: Value, ask: bool, server: &str) -> Value {
 fn progress(o: &Options, text: &str) {
     if o.json_output && !o.dry_run {
         provider_json(&json!({"ok": true, "progress": text}));
+    } else if !o.dry_run && std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+        eprintln!("{text}");
     }
+}
+
+/// Direct streams and nothing else, without asking anyone.
+fn direct_only(cfg: &Config) -> Streaming {
+    Streaming { hls: true, prefer_stremio: false, stremio: false, ask_before_torrent: false, ..cfg.streaming.clone() }
 }
 
 fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Options, is_stremio: bool, leave: &dyn Fn()) -> Result<i32, ProviderError> {
     let kind = if is_stremio && provider_id.matches(':').count() >= 2 { provider_id.split(':').nth(1).unwrap_or("") } else { "" };
     let speed = cfg.speed_for(match kind { "series" => "shows", "movie" => "movies", _ => "anime" });
     let mut direct: Option<(Vec<Value>, Value, Source)> = None;
+    // the quality of direct streams: asked for on the command line, else the setting; the player
+    // may change it while it runs
+    let wanted = Mutex::new(crate::config::quality_name(&o.quality).unwrap_or_else(|| cfg.streaming.quality.clone()));
+    let with_quality = |base: &Streaming| Streaming { quality: wanted.lock().unwrap().clone(), remote_only: cfg.player == "syncplay", ..base.clone() };
     // direct stream first with torrents behind it: tell the user instead of switching silently
     let ask = is_stremio && !o.dry_run && !o.allow_torrent && cfg.player != "syncplay" && cfg.streaming.hls && cfg.streaming.stremio
         && !cfg.streaming.prefer_stremio && cfg.streaming.ask_before_torrent;
     if is_stremio {
         progress(o, if o.allow_torrent || !cfg.streaming.hls || cfg.streaming.prefer_stremio { "Finding a torrent…" } else { "Finding a direct stream…" });
         let hand_picked = stremio::recall(provider_id, episode_id).map(|s| s["chosen"].as_bool().unwrap_or(false)).unwrap_or(false);
-        let direct_only = Streaming { hls: true, prefer_stremio: false, stremio: false, ask_before_torrent: false };
-        let st = if ask && !hand_picked { &direct_only } else { &cfg.streaming };
-        let r = stremio::resolve(ep, provider_id, episode_id, Some(st)).map_err(|e| {
-            if std::ptr::eq(st, &direct_only) { ProviderError(format!("{DIRECT_FAILED}{}", e.0)) } else { ProviderError(e.to_string()) }
+        let direct_first = ask && !hand_picked;
+        let st = if direct_first { direct_only(cfg) } else { cfg.streaming.clone() };
+        let r = stremio::resolve(ep, provider_id, episode_id, Some(&with_quality(&st))).map_err(|e| {
+            if direct_first { ProviderError(format!("{DIRECT_FAILED}{}", e.0)) } else { ProviderError(e.to_string()) }
         })?;
         let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
         progress(o, "Opening the player…");
         direct = Some((r.episodes, r.episode, src));
     }
+    // anime: the add-on lists the episodes and finds the stream
+    let mut options = o.clone();
+    if !is_stremio {
+        progress(o, "Finding a stream…");
+        let episodes = anime::episodes(provider_id)?;
+        if !episodes.iter().any(|e| e["id"] == episode_id) {
+            return Err(ProviderError("that episode does not belong to the selected anime".into()));
+        }
+        let found = anime::resolve(provider_id, episode_id, o.dub, &o.quality, &[], false)?;
+        // the add-on knows which show this is: better than whatever the title search guessed
+        if found.anilist_id != 0 {
+            if found.anilist_id != o.anilist_id {
+                options.anilist_id = found.anilist_id;
+                options.total = 0;
+                options.season = o.season.max(1);
+            }
+            options.lazy_title.clear();
+        }
+        progress(o, "Opening the player…");
+        direct = Some((episodes, found.episode, found.source));
+    }
+    let o = &options;
+
     let announced = std::cell::Cell::new(false);
+    let started = std::cell::Cell::new(false); // any stream of this run showed something
     let syncplay_args = if cfg.player == "syncplay" { Some(cfg.syncplay_args.clone()) } else { None };
 
     // a series plays as one mpv playlist: later episodes are appended while it plays
-    let provider = Provider::new();
-    let mut provider_eps: Vec<Value> = vec![];
     let mut queue_ids: Vec<String> = vec![];
     let mut order_ids: Vec<String> = vec![];
     if o.queue_next && (syncplay_args.is_none() || crate::native_player::syncplay_control().is_some()) && !o.dry_run {
-        let ids: Vec<String> = if let (Some(d), "series") = (&direct, kind) {
-            d.0.iter().filter_map(|e| e["id"].as_str().map(String::from)).collect()
-        } else if !is_stremio {
-            provider_eps = provider.episodes(provider_id).unwrap_or_default();
-            provider_eps.iter().filter_map(|e| e["id"].as_str().map(String::from)).collect()
-        } else {
-            vec![]
+        let ids: Vec<String> = match &direct {
+            Some(d) if kind != "movie" => d.0.iter().filter_map(|e| e["id"].as_str().map(String::from)).collect(),
+            _ => vec![],
         };
         if let Some(i) = ids.iter().position(|x| x == episode_id) {
             queue_ids = ids[i + 1..].to_vec();
@@ -241,10 +294,10 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
 
     let resolve_next = |eid: &str| -> Result<(Value, Source), ProviderError> {
         if !is_stremio {
-            let (source, e) = provider.resolve(provider_id, eid, o.dub, &o.quality, if provider_eps.is_empty() { None } else { Some(&provider_eps) })?;
-            return Ok((e, source));
+            let found = anime::resolve(provider_id, eid, o.dub, &o.quality, &[], false)?;
+            return Ok((found.episode, found.source));
         }
-        let r = stremio::resolve(ep, provider_id, eid, Some(&cfg.streaming)).map_err(|e| ProviderError(e.to_string()))?;
+        let r = stremio::resolve(ep, provider_id, eid, Some(&with_quality(&cfg.streaming))).map_err(|e| ProviderError(e.to_string()))?;
         let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
         Ok((r.episode, src))
     };
@@ -257,11 +310,19 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         if !ask_on_switch || allow_torrent || hand_picked() {
             return resolve_next(eid);
         }
-        let direct_only = Streaming { hls: true, prefer_stremio: false, stremio: false, ask_before_torrent: false };
-        let r = stremio::resolve(ep, provider_id, eid, Some(&direct_only)).map_err(|e| ProviderError(format!("{DIRECT_FAILED}{}", e.0)))?;
+        let r = stremio::resolve(ep, provider_id, eid, Some(&with_quality(&direct_only(cfg)))).map_err(|e| ProviderError(format!("{DIRECT_FAILED}{}", e.0)))?;
         let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
         Ok((r.episode, src))
     };
+    // another quality for the episode playing: a direct stream or nothing, never a torrent
+    let requality = |eid: &str, quality: &str| -> Result<(Value, Source), ProviderError> {
+        let quality = crate::config::quality_name(quality).ok_or_else(|| ProviderError(format!("unknown quality: {quality}")))?;
+        *wanted.lock().unwrap() = quality;
+        let r = stremio::resolve(ep, provider_id, eid, Some(&with_quality(&direct_only(cfg)))).map_err(|e| ProviderError(e.0))?;
+        let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
+        Ok((r.episode, src))
+    };
+    let can_requality = is_stremio && cfg.streaming.hls;
     let report = |message: Value| {
         if o.json_output {
             // `direct`: the direct stream is what failed, so the GUI can offer a torrent
@@ -269,54 +330,94 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         }
     };
 
-    let play = |direct: Option<(Vec<Value>, Value, Source)>, watched: Option<Box<dyn FnMut(&Value) + '_>>| -> Result<i32, ProviderError> {
-        let announce: Option<Box<dyn FnMut() + '_>> = if o.json_output && !o.dry_run {
+    let play = |direct: (Vec<Value>, Value, Source)| -> Result<i32, ProviderError> {
+        let announce: Option<Box<dyn FnMut() + '_>> = if o.dry_run {
+            None
+        } else {
             Some(Box::new(|| {
+                started.set(true);
                 // the GUI consumes this line before the long-running mpv process exits
-                if !announced.get() {
+                if o.json_output && !announced.get() {
                     announced.set(true);
                     // `goto`: this player takes `mediator-goto` requests
                     println!("{}", json!({"ok": true, "started": true, "pid": std::process::id(), "goto": syncplay_args.is_none()}));
                 }
             }))
-        } else {
-            None
         };
-        Provider::new().play(provider_id, episode_id, Play {
+        let watched = (!is_stremio).then(|| {
+            native_sync_callback(cfg, Mapping { anilist_id: o.anilist_id, season: o.season, total: o.total }, o.no_sync, o.lazy_title.clone())
+        });
+        // torrents may rightly take minutes to find peers; Syncplay starts the player on its own
+        let limit = (syncplay_args.is_none() && !direct.2.url.starts_with(&ep.server)).then(start_limit);
+        native_player::play(provider_id, episode_id, Play {
+            start_timeout: limit,
             title: o.title.clone(), poster: o.poster.clone(), dub: o.dub,
             quality: if o.quality.is_empty() { "best".into() } else { o.quality.clone() },
             start: o.start, dry_run: o.dry_run, on_resolved: announce,
             finish_ratio: cfg.finish_ratio, finish_tail: cfg.finish_tail,
             anilist_id: o.anilist_id, season: o.season, total: o.total,
-            direct, speed, on_watched: watched, syncplay: syncplay_args.clone(),
+            direct: Some(direct), speed, on_watched: watched, syncplay: syncplay_args.clone(),
             queue: queue_ids.clone(), order: order_ids.clone(), queue_window: QUEUE_WINDOW,
             resolve_next: Some(&resolve_next), resolve_goto: Some(&resolve_goto), report: Some(&report),
+            requality: can_requality.then_some(&requality as _),
             leave: Some(&leave), ..Play::default()
         })
     };
 
-    let watched = if direct.is_some() { None } else {
-        Some(native_sync_callback(cfg, Mapping { anilist_id: o.anilist_id, season: o.season, total: o.total }, o.no_sync, o.lazy_title.clone()))
-    };
-    let began = Instant::now();
-    let hls_played = direct.as_ref().map(|d| !d.2.url.starts_with(&ep.server)).unwrap_or(false);
-    match play(direct, watched) {
-        Err(e) => {
-            // a direct stream that resolved but would not open falls back to a torrent while Stremio
-            // is enabled; a stream that played is never retried
-            if !(is_stremio && hls_played && cfg.streaming.stremio && !o.dry_run && syncplay_args.is_none() && began.elapsed().as_secs_f64() < 45.0) {
-                return Err(e);
-            }
-            if ask {
-                return Err(ProviderError(format!("{DIRECT_FAILED}{}", e.0)));
-            }
-            eprintln!("mediator: the direct stream would not play ({}); trying torrents instead", e.0);
-            let fallback = Streaming { hls: false, prefer_stremio: false, stremio: true, ask_before_torrent: false };
-            let r = stremio::resolve(ep, provider_id, episode_id, Some(&fallback)).map_err(|e| ProviderError(e.to_string()))?;
-            let mut src = Source::new(stremio::stream_url(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?);
-            src.quality = r.stream["quality"].as_str().filter(|q| !q.is_empty()).unwrap_or("best").into();
-            play(Some((r.episodes, r.episode, src)), None)
+    let Some(mut first) = direct else { return Err(ProviderError("there is no stream to play".into())) };
+    let hls_played = !first.2.url.starts_with(&ep.server);
+    let mut failed_servers: Vec<String> = vec![];
+    loop {
+        let server = first.2.server.clone();
+        let (list, item) = (first.0.clone(), first.1.clone());
+        let error = match play(first) {
+            Err(e) => e,
+            ok => return ok,
+        };
+        // a stream that played is never retried
+        if started.get() || o.dry_run || syncplay_args.is_some() {
+            return Err(error);
         }
-        ok => ok,
+        if !is_stremio {
+            // the same episode from another server
+            if server.is_empty() || failed_servers.len() >= SERVER_RETRIES {
+                return Err(error);
+            }
+            failed_servers.push(server);
+            progress(o, "Trying another server…");
+            eprintln!("mediator: the stream would not play ({}); trying another server", error.0);
+            let next = anime::resolve(provider_id, episode_id, o.dub, &o.quality, &failed_servers, false).map_err(|_| error.clone())?;
+            first = (anime::episodes(provider_id)?, next.episode, next.source);
+            continue;
+        }
+        // another direct link: one that passed its check can still refuse to play
+        if hls_played && !server.is_empty() && failed_servers.len() < SERVER_RETRIES {
+            failed_servers.push(server);
+            progress(o, "Trying another link…");
+            eprintln!("mediator: the stream would not play ({}); trying another link", error.0);
+            let quality = wanted.lock().unwrap().clone();
+            let again = stremio::Direct { quality: &quality, check: true, skip: &failed_servers, ..stremio::Direct::default() };
+            let other = stremio::hls_stream(provider_id, episode_id, again).and_then(|s| to_source(ep, &s));
+            match other {
+                Ok(source) => {
+                    first = (list, item, source);
+                    continue;
+                }
+                Err(e) => eprintln!("mediator: no other direct link: {e}"),
+            }
+        }
+        // a direct stream that resolved but would not open falls back to a torrent while Stremio
+        // is enabled
+        if !(hls_played && cfg.streaming.stremio) {
+            return Err(error);
+        }
+        if ask {
+            return Err(ProviderError(format!("{DIRECT_FAILED}{}", error.0)));
+        }
+        eprintln!("mediator: the direct stream would not play ({}); trying torrents instead", error.0);
+        let fallback = Streaming { hls: false, stremio: true, ..direct_only(cfg) };
+        let r = stremio::resolve(ep, provider_id, episode_id, Some(&fallback)).map_err(|e| ProviderError(e.to_string()))?;
+        let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
+        return play((r.episodes, r.episode, src));
     }
 }

@@ -18,7 +18,7 @@ pub fn run(cmd: Cmd, ctx: &mut Ctx) -> Res {
         Cmd::Info { query, kind, cached, refresh, verbose } => info(ctx, query, kind, cached, refresh, verbose),
         Cmd::Probe { query, refresh, verbose } => probe(ctx, &query, refresh, verbose),
         Cmd::Daemon { action } => daemon(&action),
-        Cmd::Config { action, json } => config_cmd(ctx, &action, json),
+        Cmd::Config { action, key, value, json } => config_cmd(ctx, &action, key.zip(value), json),
         Cmd::Jellyfin { action, url, user, json } => jellyfin(ctx, &action, url, user, json),
         Cmd::Anilist { action, query, value, limit, all, pending, fetch, dry_run, season, client_id, token_stdin, json, verbose } =>
             anilist(ctx, &action, query, value, limit, all, pending, fetch, dry_run, season, client_id, token_stdin, json, verbose),
@@ -182,9 +182,17 @@ fn daemon(action: &str) -> Res {
     }
 }
 
-fn config_cmd(ctx: &Ctx, action: &str, json_out: bool) -> Res {
+fn config_cmd(ctx: &Ctx, action: &str, typed: Option<(String, String)>, json_out: bool) -> Res {
+    if action != "set" && typed.is_some() {
+        return die("to change a setting: mediator config set KEY VALUE");
+    }
     if action == "set" {
-        let raw = match std::env::var("MEDIATOR_CONFIG_PATCH").ok().filter(|v| !v.is_empty()) {
+        // a typed `KEY VALUE`: true, false and numbers mean what they say, the rest is text
+        let typed = typed.map(|(key, value)| {
+            let value = serde_json::from_str::<Value>(&value).ok().filter(|v| v.is_boolean() || v.is_number()).unwrap_or_else(|| json!(value));
+            json!({ key: value }).to_string()
+        });
+        let raw = match typed.or_else(|| std::env::var("MEDIATOR_CONFIG_PATCH").ok().filter(|v| !v.is_empty())) {
             Some(r) => r,
             None if std::io::stdin().is_terminal() => String::new(),
             None => {

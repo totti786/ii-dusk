@@ -1,6 +1,7 @@
-//! Mediator, Rust rewrite. Modules are added slice by slice (see ../RUST_PLAN.md).
+//! Mediator: local libraries, Jellyfin and online streams, played in mpv.
 pub mod anilist;
-pub mod anime_provider;
+pub mod addon;
+pub mod anime;
 pub mod browse;
 pub mod catalog;
 pub mod cli;
@@ -11,7 +12,6 @@ pub mod episode_switch;
 pub mod errors;
 pub mod fileio;
 pub mod housekeeping;
-pub mod html;
 pub mod info;
 pub mod jellyfin;
 pub mod http;
@@ -30,7 +30,7 @@ pub mod resume;
 pub mod state;
 pub mod selection;
 pub mod session;
+pub mod source;
 pub mod stream;
 pub mod stremio;
 pub mod ui;
-pub mod vidy;

@@ -1,0 +1,669 @@
+#!/usr/bin/env -S python3 -I
+"""Mediator add-on: direct streams for movies and series from vidy.st.
+
+When the site changes, edit this file: nothing has to be rebuilt. To keep your own copy, put it
+at ~/.config/mediator/addons/vidy, which wins over this one.
+
+    vidy info                 -> what this add-on provides
+    vidy resolve  < request   -> {"streams": [...]} or {"error": "..."}
+
+The request is JSON on stdin: {"kind": "movie"|"series", "imdb": "tt…", "season": 1,
+"episode": 1, "quality": "best"|"1080"|"720"|"480", "skip": ["chicago"], "remote_only": false,
+"cache_dir": "…", "deadline": 90}. Mirrors are asked one at a time, the ones that worked last
+first, and every link's real resolution is read from the stream itself (the site only says
+"Auto"). The search stops at the first link with the wanted quality; without one it looks at a
+few more working mirrors and answers with the closest. "skip" names links that would not play.
+"Slow down" (HTTP 429) from the site stops the search. Mediator tries the next add-on or
+torrents when this one fails, and kills it after the deadline.
+
+Links are HLS playlists or DASH manifests. The player's own reader for DASH (ffmpeg's) takes
+20 s and more to open one and can freeze the whole player on a seek, so a manifest is turned into
+an mpv EDL instead: one picture and one sound track, whose pieces mpv fetches itself. It is saved
+in the cache. "remote_only" asks for links another machine can open, which leaves those out;
+"original" asks for the manifest itself and the ids of the two tracks, for a downloader.
+
+vidy.st is a web player in front of a sources API (api.wecollege.net/<city>/sources, mirrors of
+one backend). A rotating seed is fetched first; the answer is base64url(b"mvm1" ^ keystream +
+JSON), with the cipher taken from the site's own script. The API wants a TMDB id, which Cinemeta
+gives for an IMDb id.
+"""
+import base64
+import collections
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+API = os.environ.get("MEDIATOR_VIDY_API") or "https://api.wecollege.net"
+SITE = os.environ.get("MEDIATOR_VIDY_SITE") or "https://www.vidy.st"
+CINEMETA = os.environ.get("MEDIATOR_CINEMETA") or "https://v3-cinemeta.strem.io"
+CITIES = ("miami", "boise", "nashville", "chicago", "vegas", "reno", "oakland", "seattle",
+          "phoenix", "atlanta", "portland", "austin", "dallas", "munich", "berlin", "paris",
+          "delhi", "cancun")
+UA = "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0"
+TIMEOUT = 8.0
+MAX_BYTES = 4 * 1024 * 1024
+FFPROBE = os.environ.get("MEDIATOR_FFPROBE") or "ffprobe"
+PROBE_BYTES = 600_000       # of the first segment: enough to read the picture's size
+RUNGS = (2160, 1440, 1080, 720, 576, 480, 360, 240)
+BEST = 1080                 # for "best" the search stops here: nothing higher has been seen
+LINKS_PER_MIRROR = 3
+MAX_SEGMENTS = 20_000
+ENOUGH_MIRRORS = 3          # working mirrors compared when none has the wanted quality
+EXTRA_MIRRORS = 6           # and mirrors asked after the first working one, at the most
+SPARE = 20.0                # seconds that must be left to look further with a link in hand
+REUSE = 1800.0              # how long found links are offered again for another quality
+DASH_KEEP = 2 * 86400.0
+
+MAGIC = b"mvm1"
+U32 = 0xFFFFFFFF
+K1 = 2654435769
+
+
+class Failed(Exception):
+    """Something to tell the user. `fatal` means other mirrors would fail the same way."""
+
+    def __init__(self, message, fatal=False):
+        super().__init__(message)
+        self.fatal = fatal
+
+
+# -- the site's keystream cipher ------------------------------------------------------------
+def rotl(x, n):
+    n &= 31
+    return ((x << n) | (x >> (32 - n))) & U32 if n else x & U32
+
+
+def fmix(h):
+    h ^= h >> 16
+    h = (h * 2246822507) & U32
+    h ^= h >> 13
+    h = (h * 3266489909) & U32
+    return h ^ (h >> 16)
+
+
+def keystream(seed, media_id, length):
+    fnv = 2166136261
+    for ch in seed:
+        fnv = ((fnv ^ ord(ch)) * 16777619) & U32
+    s = fmix(fmix(fnv) ^ fmix((media_id & U32) ^ K1))
+    table = {}  # sparse, 61 slots: whether a slot was ever set changes the result
+    for e in range(8):
+        slot = s % 61
+        s = rotl((s + K1) & U32, 7 + (e & 7))
+        table[slot] = s ^ fmix(s)
+        s = fmix((s + slot) & U32)
+    acc = fmix(2779096485 ^ s)
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        d = acc % 61
+        word = (table.get(d, 0) ^ (K1 * (counter + 1))) & U32
+        mixed = (acc ^ word) | ((acc & word) if d in table else 0)
+        mixed = rotl((mixed + acc) & U32, d) ^ rotl(acc, d * 7)
+        acc = fmix((mixed + K1) & U32)
+        table[d] = acc
+        out += acc.to_bytes(4, "little")
+        counter += 1
+    return bytes(out[:length])
+
+
+def decrypt(payload, seed, media_id):
+    broke = "the answer did not decrypt (the site changed its seed or cipher)"
+    try:
+        raw = base64.urlsafe_b64decode(payload.strip() + "=" * (-len(payload.strip()) % 4))
+    except ValueError:
+        raise Failed(broke, fatal=True) from None
+    data = bytes(a ^ b for a, b in zip(raw, keystream(seed, media_id, len(raw))))
+    if data[:4] != MAGIC:
+        raise Failed(broke, fatal=True)
+    try:
+        return json.loads(data[4:].decode("utf-8"))
+    except ValueError:
+        raise Failed("the decrypted answer was not JSON", fatal=True) from None
+
+
+# -- requests -------------------------------------------------------------------------------
+class Budget:
+    def __init__(self, seconds):
+        self.end = time.monotonic() + seconds
+
+    def left(self):
+        return self.end - time.monotonic()
+
+
+def get(url, headers, budget, cap=MAX_BYTES):
+    """One request, never retried here: the next mirror is the retry."""
+    left = budget.left()
+    if left < 1:
+        raise Failed("ran out of time", fatal=True)
+    request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "*/*", **headers})
+    try:
+        with urllib.request.urlopen(request, timeout=min(TIMEOUT, left)) as answer:
+            return answer.read(cap)
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            raise Failed("HTTP 429: asked to slow down; try again in a few minutes", fatal=True) from None
+        if e.code in (401, 403):
+            raise Failed(f"HTTP {e.code}: refused the request (blocked, or the service changed)") from None
+        raise Failed(f"HTTP {e.code}") from None
+    except TimeoutError:
+        raise Failed("timed out") from None
+    except urllib.error.URLError as e:
+        raise Failed("timed out" if isinstance(e.reason, TimeoutError) else str(e.reason)) from None
+    except OSError as e:
+        raise Failed(str(e)) from None
+
+
+def get_json(url, headers, budget, what):
+    try:
+        return json.loads(get(url, headers, budget))
+    except ValueError:
+        raise Failed(f"{what} answered with invalid JSON") from None
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read(64).strip()
+    except OSError:
+        return ""
+
+
+def write_text(path, text):
+    """Best effort: nothing depends on what is cached."""
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        temp = f"{path}.{os.getpid()}"
+        with open(temp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(temp, path)
+    except OSError:
+        pass
+
+
+def title_info(kind, imdb, cache_dir, budget):
+    """TMDB id, title and year for an IMDb id. Cached for good: the mapping does not change."""
+    path = os.path.join(cache_dir, "vidy", f"{imdb}.json") if cache_dir else ""
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                cached = json.load(f)
+            if cached.get("tmdb"):
+                return cached
+        except (OSError, ValueError, AttributeError):
+            pass
+    try:
+        meta = get_json(f"{CINEMETA}/meta/{kind}/{imdb}.json", {"Accept": "application/json"},
+                        budget, "Cinemeta").get("meta") or {}
+    except Failed as e:
+        raise Failed(f"could not look up the title at Cinemeta: {e}") from None
+    info = {"tmdb": str(meta.get("moviedb_id") or ""), "title": meta.get("name") or "",
+            "year": str(meta.get("releaseInfo") or "")[:4]}
+    if not info["tmdb"].isdigit():
+        raise Failed(f"Cinemeta has no TMDB id for {imdb}")
+    write_text(path, json.dumps(info))
+    return info
+
+
+def ask(city, params, media_id, headers, budget):
+    """The sources one mirror lists."""
+    seed = get_json(f"{API}/seed?mediaId={media_id}", headers, budget, "the seed endpoint")
+    seed = seed.get("seed") if isinstance(seed, dict) else None
+    if not isinstance(seed, str):
+        raise Failed("the seed endpoint gave no seed")
+    query = urllib.parse.urlencode(dict(params, seed=seed), quote_via=urllib.parse.quote)
+    body = get(f"{API}/{city}/sources?{query}", headers, budget)
+    answer = decrypt(body.decode("utf-8", "replace"), seed, media_id)
+    return (answer.get("sources") if isinstance(answer, dict) else None) or []
+
+
+# -- what a link holds ----------------------------------------------------------------------
+def rung(width, height):
+    """The usual name of a picture size: 1920x800 is 1080p, 854x480 and 720x486 are 480p."""
+    value = max(int(height or 0), round(int(width or 0) * 9 / 16))
+    nearest = min(RUNGS, key=lambda r: abs(r - value)) if value else 0
+    return nearest if nearest and abs(nearest - value) <= nearest * 0.08 else value
+
+
+def probe_segment(url, text, headers, budget):
+    """The resolution of a playlist that does not say it, from the start of its first segment.
+    0 when it cannot be read (encrypted, no ffprobe): the link is still playable."""
+    if re.search(r"#EXT-X-KEY:(?!.*METHOD=NONE)", text):
+        return 0
+    segment = next((line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")), "")
+    if not segment or budget.left() < 4:
+        return 0
+    wanted = dict(headers, Range=f"bytes=0-{PROBE_BYTES - 1}")
+    try:
+        data = b""
+        init = re.search(r'#EXT-X-MAP:.*?URI="([^"]+)"', text)
+        if init:
+            data = get(urllib.parse.urljoin(url, init[1]), wanted, budget, PROBE_BYTES)
+        data += get(urllib.parse.urljoin(url, segment), wanted, budget, PROBE_BYTES)
+        done = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
+                               "stream=width,height", "-of", "csv=p=0", "-"], input=data,
+                              capture_output=True, timeout=max(1.0, min(10.0, budget.left())))
+        width, height = done.stdout.decode(errors="replace").split()[0].split(",")[:2]
+        return rung(int(width), int(height))
+    except (Failed, OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return 0
+
+
+def hls_variants(url, text, headers, budget):
+    """[(rung, bandwidth)] of an HLS playlist."""
+    variants = []
+    for line in text.splitlines():
+        if not line.startswith("#EXT-X-STREAM-INF:"):
+            continue
+        size = re.search(r"RESOLUTION=(\d+)x(\d+)", line)
+        rate = re.search(r"(?:^|[:,])BANDWIDTH=(\d+)", line)
+        variants.append((rung(size[1], size[2]) if size else 0, int(rate[1]) if rate else 0))
+    return variants or [(probe_segment(url, text, headers, budget), 0)]
+
+
+def tag(name):
+    return "{urn:mpeg:dash:schema:mpd:2011}" + name
+
+
+def kind_of(adaptation):
+    first = adaptation.find(tag("Representation"))
+    described = (adaptation.get("contentType") or adaptation.get("mimeType")
+                 or (first.get("mimeType") if first is not None else "") or "")
+    return "video" if "video" in described else "audio" if "audio" in described else ""
+
+
+def number(element, name):
+    try:
+        return int(element.get(name) or 0)
+    except ValueError:
+        return 0
+
+
+def size_of(adaptation, representation):
+    return rung(number(representation, "width") or number(adaptation, "width"),
+                number(representation, "height") or number(adaptation, "height"))
+
+
+def read_manifest(body):
+    if b"<!DOCTYPE" in body or b"<!ENTITY" in body:
+        raise Failed("link is a manifest Mediator will not read")
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        raise Failed("link is a broken manifest") from None
+    if root.tag != tag("MPD") or root.get("type") == "dynamic":
+        raise Failed("link is not a film or episode")
+    if next(root.iter(tag("ContentProtection")), None) is not None:
+        raise Failed("link is encrypted")
+    return root
+
+
+def dash_variants(root):
+    variants = [(size_of(a, r), number(r, "bandwidth")) for a in root.iter(tag("AdaptationSet"))
+                if kind_of(a) == "video" for r in a.findall(tag("Representation"))]
+    if not variants:
+        raise Failed("link has no video")
+    return variants
+
+
+def audio_rank(adaptation):
+    main = any(r.get("value") == "main" for r in adaptation.findall(tag("Role")))
+    english = (adaptation.get("lang") or "").lower().startswith("en")
+    return (main and english, english, main)
+
+
+def q(text):
+    """A value inside an mpv EDL, which counts bytes instead of escaping anything."""
+    return f"%{len(text.encode())}%{text}"
+
+
+def address(element, base):
+    found = element.find(tag("BaseURL"))
+    return urllib.parse.urljoin(base, (found.text or "").strip()) if found is not None else base
+
+
+def seconds_of(text):
+    """"PT1H2M3.5S" in seconds."""
+    found = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?", text or "")
+    if not found:
+        return 0.0
+    days, hours, minutes, seconds = (float(x or 0) for x in found.groups())
+    return days * 86400 + hours * 3600 + minutes * 60 + seconds
+
+
+def segments(adaptation, representation, base, total):
+    """(address of the opening piece, [(address, seconds)]) of one track."""
+    unplayable = Failed("link is laid out in a way Mediator cannot play")
+    template, timeline = {}, None
+    for owner in (adaptation, representation):
+        found = owner.find(tag("SegmentTemplate"))
+        if found is not None:
+            template.update(found.attrib)
+            listed = found.find(tag("SegmentTimeline"))
+            timeline = listed if listed is not None else timeline
+    if "media" not in template or "initialization" not in template:
+        raise unplayable
+    try:
+        scale = int(template.get("timescale") or 1)
+        first = int(template.get("startNumber") or 1)
+        spans = []      # (start, length) in the track's own units
+        if timeline is not None:
+            at = 0
+            for entry in timeline.findall(tag("S")):
+                at, length, more = int(entry.get("t") or at), int(entry.get("d")), int(entry.get("r") or 0)
+                if more < 0 or len(spans) + more >= MAX_SEGMENTS:
+                    raise unplayable
+                for _ in range(more + 1):
+                    spans.append((at, length))
+                    at += length
+        else:
+            length = int(template["duration"])
+            end = int(total * scale)
+            if length <= 0 or end <= 0 or end / length > MAX_SEGMENTS:
+                raise unplayable
+            spans = [(at, min(length, end - at)) for at in range(0, end, length)]
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        raise unplayable from None
+    if not spans or scale <= 0:
+        raise unplayable
+
+    def filled(pattern, index=0, start=0):
+        values = {"RepresentationID": representation.get("id") or "", "Bandwidth": number(representation, "bandwidth"),
+                  "Number": first + index, "Time": start}
+
+        def value(match):
+            if not match[1]:
+                return "$"
+            found = values[match[1]]
+            return str(found).zfill(int(match[2])) if match[2] else str(found)
+        link = urllib.parse.urljoin(base, re.sub(r"\$(?:(RepresentationID|Bandwidth|Number|Time)(?:%0(\d{1,2})d)?)?\$",
+                                                 value, pattern))
+        # the list comes from the site: nothing in it may name a file on this machine
+        if not link.startswith(("http://", "https://")) or any(ord(c) < 32 for c in link):
+            raise unplayable
+        return link
+
+    return filled(template["initialization"]), [(filled(template["media"], index, start), length / scale)
+                                                 for index, (start, length) in enumerate(spans)]
+
+
+def pick_tracks(root, height):
+    """[(set, track)]: one picture of `height`, then one sound track when there is any."""
+    periods = root.findall(tag("Period"))
+    if len(periods) != 1:
+        raise Failed("link is laid out in a way Mediator cannot play")
+    period = periods[0]
+    total = seconds_of(period.get("duration") or root.get("mediaPresentationDuration"))
+    pictures, sounds = [], []
+    for adaptation in period.findall(tag("AdaptationSet")):
+        for representation in adaptation.findall(tag("Representation")):
+            entry = (adaptation, representation)
+            if kind_of(adaptation) == "video" and size_of(*entry) == height:
+                pictures.append(entry)
+            elif kind_of(adaptation) == "audio":
+                sounds.append(entry)
+    keep = []
+    if pictures:
+        keep.append(max(pictures, key=lambda e: number(e[1], "bandwidth")))
+    if sounds:
+        keep.append(max(sounds, key=lambda e: (audio_rank(e[0]), number(e[1], "bandwidth"))))
+    if not pictures:
+        raise Failed("link has no video")
+    return keep
+
+
+def edl_from_manifest(body, url, height):
+    """An mpv EDL playing one picture of `height` and one sound track of a manifest."""
+    root = read_manifest(body)
+    keep = pick_tracks(root, height)
+    periods = root.findall(tag("Period"))
+    period = periods[0]
+    total = seconds_of(period.get("duration") or root.get("mediaPresentationDuration"))
+    lines = ["# mpv EDL v0"]
+    for track, (adaptation, representation) in enumerate(keep):
+        base = url
+        for element in (root, period, adaptation, representation):
+            base = address(element, base)
+        opening, pieces = segments(adaptation, representation, base, total)
+        if track:
+            lines.append("!new_stream")
+        lines += ["!no_clip", f"!mp4_dash,init={q(opening)}"]
+        lines += [f"{q(link)},length={length:.6f}" for link, length in pieces]
+    return "\n".join(lines) + "\n"
+
+
+def inspect(url, headers, budget):
+    """Fetch a link and read the qualities it offers."""
+    try:
+        body = get(url, headers, budget)
+    except Failed as e:
+        raise Failed(f"link failed: {e}") from None
+    text = body.lstrip(b"\xef\xbb\xbf \r\n")
+    if text.startswith(b"#EXTM3U"):
+        return "hls", body, hls_variants(url, text.decode("utf-8", "replace"), headers, budget)
+    if b"<MPD" in text[:2000]:
+        return "dash", body, dash_variants(read_manifest(body))
+    raise Failed("link is not a playlist")
+
+
+# -- choosing -------------------------------------------------------------------------------
+class Want:
+    def __init__(self, quality):
+        digits = str(quality or "").strip().lower().rstrip("p")
+        self.best = not (digits.isdigit() and int(digits) > 0)
+        self.height = BEST if self.best else int(digits)
+        self.name = "best" if self.best else str(self.height)
+
+    def pick(self, heights):
+        """Which of a link's qualities to play: the highest not above what was asked."""
+        known = [h for h in heights if h]
+        if not known:
+            return 0
+        below = [h for h in known if h <= self.height * 1.1]
+        return max(known) if self.best else max(below) if below else min(known)
+
+    def met(self, height):
+        if self.best:
+            return height >= self.height * 0.9
+        return abs(height - self.height) <= self.height * 0.1
+
+    def score(self, height):
+        """Higher is closer. A link of unknown quality comes after every known one."""
+        if not height:
+            return (0, 0, 0)
+        return (1, height, 0) if self.best else (1, -abs(height - self.height), height)
+
+
+def save_edl(cache_dir, url, height, body):
+    folder = os.path.join(cache_dir, "vidy", "dash")
+    path = os.path.join(folder, f"{hashlib.sha1(url.encode()).hexdigest()[:16]}-{height}.edl")
+    write_text(path, edl_from_manifest(body, url, height))
+    if not os.path.isfile(path):
+        raise Failed("could not save the list of pieces")
+    forget_old(folder, DASH_KEEP)      # the links inside expire anyway
+    return path
+
+
+def forget_old(folder, age):
+    try:
+        for entry in os.scandir(folder):
+            if time.time() - entry.stat().st_mtime > age:
+                os.unlink(entry.path)
+    except OSError:
+        pass
+
+
+def candidate(url, name, want, headers, budget, cache_dir, remote_only, original):
+    """A playable stream for one link, with its score; Failed when there is none."""
+    kind, body, variants = inspect(url, headers, budget)
+    if kind == "dash" and not original and (remote_only or not cache_dir):
+        raise Failed("link needs a local file")
+    height = want.pick([h for h, _ in variants])
+    stream = {"url": url, "quality": f"{height}p" if height else "hls", "height": height,
+              "heights": sorted({h for h, _ in variants if h}, reverse=True),
+              "referer": headers["Referer"], "origin": headers["Origin"], "server": name}
+    if kind == "dash" and original:
+        # for a downloader: the manifest itself, and which of its tracks to take
+        ids = [track.get("id") or "" for _, track in pick_tracks(read_manifest(body), height)]
+        stream.update(format="dash", tracks=ids)
+    elif kind == "dash":
+        stream.update(url=save_edl(cache_dir, url, height, body), format="edl")
+    else:
+        stream["hls"] = True
+        # a playlist that lists several: the player is told which one to take
+        rates = [rate for h, rate in variants if h == height and rate]
+        if len({h for h, _ in variants}) > 1 and rates:
+            stream["bandwidth"] = max(rates)
+    return want.score(height), stream, url
+
+
+def reused(path, want, skip, headers, budget, cache_dir, remote_only, original):
+    """A link found a little while ago that has the quality now asked for: changing quality
+    then costs the site no new requests."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            saved = json.load(f)
+        if not 0 <= time.time() - saved["at"] < REUSE:
+            return None
+        links = [(str(link["server"]), str(link["url"]), [int(h) for h in link["heights"]])
+                 for link in saved["links"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    for name, url, heights in links:
+        if name in skip or not want.met(want.pick(heights)):
+            continue
+        try:
+            _, stream, _ = candidate(url, name, want, headers, budget, cache_dir, remote_only, original)
+        except Failed:
+            continue
+        if want.met(stream["height"]):
+            return stream
+    return None
+
+
+def resolve(request):
+    kind = request.get("kind")
+    imdb = str(request.get("imdb") or "")
+    if kind not in ("movie", "series") or not (imdb.startswith("tt") and imdb[2:].isdigit()):
+        raise Failed("this add-on needs a movie or series with an IMDb id")
+    # leave Mediator's deadline a margin, so our own explanation arrives before the kill
+    budget = Budget(max(float(request.get("deadline") or 40) - 3, 5))
+    want = Want(request.get("quality"))
+    remote_only = bool(request.get("remote_only"))
+    original = bool(request.get("original"))
+    cache_dir = str(request.get("cache_dir") or "")
+    referer = f"{SITE}/"
+    headers = {"Origin": SITE, "Referer": referer}
+    # links Mediator already found unplayable; carry on after the mirror that gave the last one
+    skip = [str(name) for name in request.get("skip") or []]
+    # season 0 holds the specials and must stay 0
+    season, episode = (int(request.get(k) or 0) if kind == "series" else 0 for k in ("season", "episode"))
+    store = os.path.join(cache_dir, "vidy") if cache_dir else ""
+    links = os.path.join(store, "links", f"{imdb}-{season}-{episode}.json") if store else ""
+    if links and (stream := reused(links, want, skip, headers, budget, cache_dir, remote_only, original)):
+        return {"streams": [stream]}
+
+    info = title_info(kind, imdb, cache_dir, budget)
+    media_id = int(info["tmdb"])
+    params = {"title": info["title"], "mediaType": "movie" if kind == "movie" else "tv",
+              "year": info["year"], "tmdbId": media_id, "imdbId": imdb, "enc": "2"}
+    if kind == "series":
+        params["seasonId"] = season
+        params["episodeId"] = episode
+    order = list(CITIES)
+    last = skip[-1].split("#")[0] if skip else ""
+    if last in order:
+        start = order.index(last) + 1
+        order = order[start:] + order[:start]
+    elif store:
+        # asking first what had this quality, then what worked last, spares the site most
+        # requests; the others are all still tried when these fail
+        hints = [read_text(os.path.join(store, name)) for name in (f"mirror-{want.name}", "mirror")]
+        first = [city for city in dict.fromkeys(hints) if city in order]
+        order = first + [city for city in order if city not in first]
+
+    problems, stopped, found = [], "", []
+    working = extra = 0
+    for city in order:
+        if found:
+            if working >= ENOUGH_MIRRORS or extra >= EXTRA_MIRRORS or budget.left() < SPARE:
+                break
+            extra += 1
+        got = []
+        try:
+            sources = ask(city, params, media_id, headers, budget)
+            if not sources:
+                problems.append("nothing listed")
+            for index, source in enumerate(sources, 1):
+                name = city if index == 1 else f"{city}#{index}"
+                url = str(source.get("url") or "") if isinstance(source, dict) else ""
+                if name in skip or not url.startswith(("http://", "https://")):
+                    continue
+                try:
+                    got.append(candidate(url, name, want, headers, budget, cache_dir, remote_only, original))
+                except Failed as e:
+                    problems.append(str(e))
+                    continue
+                if want.met(got[-1][1]["height"]) or len(got) >= LINKS_PER_MIRROR:
+                    break
+        except Failed as e:
+            problems.append(str(e))
+            if e.fatal:
+                stopped = f"{city}: {e}"
+        found += got
+        working += bool(got)
+        if stopped or any(want.met(c[1]["height"]) for c in got):
+            break
+
+    if found:
+        # closest first; between equals the one found first
+        found.sort(key=lambda c: c[0], reverse=True)
+        best = found[0][1]
+        if store:
+            city = best["server"].split("#")[0]
+            write_text(os.path.join(store, "mirror"), city)
+            if want.met(best["height"]):
+                write_text(os.path.join(store, f"mirror-{want.name}"), city)
+            write_text(links, json.dumps({"at": time.time(), "links": [
+                {"server": stream["server"], "url": url, "heights": stream["heights"]} for _, stream, url in found]}))
+            forget_old(os.path.dirname(links), REUSE)
+        return {"streams": [stream for _, stream, _ in found]}
+    if stopped:
+        raise Failed(f"stopped looking: {stopped}")
+    if problems and set(problems) == {"nothing listed"}:
+        raise Failed(f"no source for this title on any of the {len(order)} mirrors")
+    counts = ", ".join(f"{reason} x{n}" for reason, n in collections.Counter(problems).most_common(4))
+    raise Failed(f"no playable link on any of the {len(order)} mirrors ({counts or 'all tried already'})")
+
+
+def main(argv):
+    verb = argv[1] if len(argv) > 1 else ""
+    if verb == "info":
+        return {"api": 1, "name": "vidy", "label": "Direct stream (vidy.st)",
+                "provides": ["movie", "series"]}
+    if verb != "resolve":
+        raise Failed(f"unknown request '{verb}'")
+    try:
+        request = json.load(sys.stdin)
+    except ValueError:
+        raise Failed("the request was not JSON") from None
+    return resolve(request)
+
+
+if __name__ == "__main__":
+    try:
+        reply, code = main(sys.argv), 0
+    except Failed as error:
+        reply, code = {"error": str(error)}, 1
+    print(json.dumps(reply))
+    sys.exit(code)

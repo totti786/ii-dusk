@@ -2,8 +2,8 @@
 //! (port of `mediator/native_player.py`). mpv cannot give each queued playlist entry its own start
 //! time or referer, so queued entries join through small titled playlist files, the player's origin
 //! is the referer for the whole run, and a resumed episode is sought once it opens.
-use crate::anime_provider::{Provider, ProviderError, Source};
-use crate::episode_switch::{ByUrl, Playlist, Report, ResolveGoto, Setup};
+use crate::source::{ProviderError, Source};
+use crate::episode_switch::{ByUrl, Playlist, Report, Requality, ResolveGoto, Setup};
 use crate::{native_progress as np, player};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -212,10 +212,13 @@ pub struct Play<'a> {
     pub resolve_next: Option<ResolveNext<'a>>,
     /// Resolves an episode asked for while playing (see `episode_switch`)
     pub resolve_goto: Option<ResolveGoto<'a>>,
+    pub requality: Option<Requality<'a>>,
     pub report: Option<Report<'a>>,
     /// Called if the player closes normally while a lookup is still running. A process that only
     /// serves this player finishes up and exits there; if it returns, `play` waits as usual.
     pub leave: Option<&'a dyn Fn()>,
+    /// Give up when the first stream shows nothing for this long.
+    pub start_timeout: Option<Duration>,
 }
 
 impl Default for Play<'_> {
@@ -223,7 +226,7 @@ impl Default for Play<'_> {
         Play { title: String::new(), poster: String::new(), dub: false, quality: "best".into(), start: None, dry_run: false, terminal: None,
             on_resolved: None, on_ready_pid: None, finish_ratio: 0.9, finish_tail: 120.0, anilist_id: 0, season: 0, total: 0, on_watched: None,
             direct: None, speed: 1.0, syncplay: None, queue: vec![], order: vec![], queue_window: 2, resolve_next: None,
-            resolve_goto: None, report: None, leave: None }
+            resolve_goto: None, requality: None, report: None, leave: None, start_timeout: None }
     }
 }
 
@@ -235,18 +238,14 @@ fn g(x: f64) -> String {
     if x == x.trunc() { format!("{}", x as i64) } else { format!("{x}") }
 }
 
-pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, ProviderError> {
+/// Play an already resolved episode (`Play::direct`) and what follows it.
+pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, ProviderError> {
     let mpv = player::mpv_command();
     if crate::notify::which(&mpv[0]).is_none() && std::env::var("MEDIATOR_MPV").is_err() {
         return Err(ProviderError("mpv is required for native streaming".into()));
     }
-    let (episodes, episode, source) = match o.direct.take() {
-        Some(d) => d,
-        None => {
-            let eps = provider.episodes(title_id)?;
-            let (s, e) = provider.resolve(title_id, episode_id, o.dub, &o.quality, Some(&eps))?;
-            (eps, e, s)
-        }
+    let Some((episodes, episode, source)) = o.direct.take() else {
+        return Err(ProviderError("there is no stream to play".into()));
     };
     let saved = np::load_episode(title_id, episode_id);
     let same = saved["show_id"] == title_id && saved["episode_id"] == episode_id;
@@ -277,16 +276,25 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
     ];
     // Direct (scraped) streams check the player's identity: hosts answer 403 to mpv's own agent
     // and want an Origin beside the Referer, like a browser embed sends.
-    if let Ok(u) = url::Url::parse(&source.referer) {
-        if let Some(h) = u.host_str() {
-            flags.push(format!("--user-agent={}", crate::http::UA));
-            flags.push(format!("--http-header-fields=Origin: {}://{}{}", u.scheme(), h, u.port().map(|p| format!(":{p}")).unwrap_or_default()));
+    if source.needs_headers() {
+        flags.push(format!("--user-agent={}", crate::http::UA));
+        if let Some(origin) = source.origin_header() {
+            flags.push(format!("--http-header-fields=Origin: {origin}"));
         }
     }
     flags.extend(player::script_flags());
     flags.extend(player::NETWORK_CACHE.iter().map(|s| s.to_string()));
     if !source.subtitles.is_empty() {
         flags.push(format!("--sub-file={}", source.subtitles));
+    }
+    if !source.audio.is_empty() {
+        flags.push(format!("--audio-file={}", source.audio));
+    }
+    if source.hls_hint() {
+        flags.push("--demuxer-lavf-format=hls".into());
+    }
+    if source.bandwidth > 0 {
+        flags.push(format!("--hls-bitrate={}", source.bandwidth));
     }
     if start > 0.0 && o.syncplay.is_some() && !feeding {
         flags.push(format!("--start={start:.2}")); // syncplay hands mpv plain options, no per-file groups
@@ -314,7 +322,7 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
         cmd.extend(mpv[1..].iter().cloned());
         cmd.extend(flags);
     } else {
-        let is_per_file = |f: &String| f.starts_with("--referrer=") || f.starts_with("--force-media-title=") || f.starts_with("--sub-file=");
+        let is_per_file = |f: &String| ["--referrer=", "--force-media-title=", "--sub-file=", "--audio-file=", "--demuxer-lavf-format=", "--hls-bitrate="].iter().any(|p| f.starts_with(p));
         let mut per_file: Vec<String> = flags.iter().filter(|f| is_per_file(f)).cloned().collect();
         flags.retain(|f| !is_per_file(f));
         if !source.referer.is_empty() && !(o.queue.is_empty() && o.order.is_empty()) {
@@ -369,11 +377,11 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
     let order = std::mem::take(&mut o.order);
     let resolve_next = o.resolve_next;
     let queue_window = o.queue_window;
-    let (resolve_goto, report, leave) = (o.resolve_goto, o.report, o.leave);
+    let (resolve_goto, requality, report, leave) = (o.resolve_goto, o.requality, o.report, o.leave);
     // mpv's own playlist is ours to feed and change; in a Syncplay room it is the room's
     let playlist = resolve_next.filter(|_| !syncplay_on).map(|resolve_next| Playlist::new(Setup {
         sock: &sock, name: &name, episodes: &episodes, order: &order, queue: queue.clone(), first: source.clone(),
-        by_url: &by_url, done: &done, window: queue_window, resolve_next, resolve_goto, report,
+        by_url: &by_url, done: &done, window: queue_window, resolve_next, resolve_goto, requality, report,
     }));
 
     let wrap_up = || {
@@ -383,7 +391,26 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
         }
     };
 
+    let started = AtomicBool::new(false);
+    let gave_up = AtomicBool::new(false);
+    let start_timeout = o.start_timeout;
+
     let result = std::thread::scope(|sc| {
+        // a stream that never shows anything must not leave a black window waiting for good
+        if let Some(limit) = start_timeout {
+            let (started, gave_up, done, sock) = (&started, &gave_up, &done, &sock);
+            sc.spawn(move || {
+                let end = Instant::now() + limit;
+                while !started.load(Ordering::SeqCst) && !done.load(Ordering::SeqCst) {
+                    if Instant::now() >= end {
+                        gave_up.store(true, Ordering::SeqCst);
+                        // until the socket exists there is nobody to tell, so keep trying
+                        let _ = player::ipc_command(sock, &[json!("quit")], 3.0);
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+        }
         let switch_to = |eid: &str, ep: &Value, ep_label: &str, path: &str| {
             let previous = std::mem::replace(&mut *current.lock().unwrap(), eid.to_string());
             np::finish_session(title_id, &previous, &sock);
@@ -409,6 +436,7 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
         if let Some(playlist) = &playlist {
             sc.spawn(move || playlist.feed());
             sc.spawn(move || playlist.listen(sc));
+            sc.spawn(move || playlist.watch_video());
         }
 
         if feeding && start > 0.0 {
@@ -572,7 +600,15 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
         };
         let res = player::run_external(&cmd, checkpoint, player::RunOptions {
             sock_path: Some(sock.clone()), terminal: o.terminal,
-            on_ready: on_resolved.take().map(|mut f| Box::new(move || f()) as Box<dyn FnMut()>),
+            on_ready: {
+                let (started, mut then) = (&started, on_resolved.take());
+                Some(Box::new(move || {
+                    started.store(true, Ordering::SeqCst);
+                    if let Some(f) = then.as_mut() {
+                        f();
+                    }
+                }) as Box<dyn FnMut() + '_>)
+            },
             on_ready_pid: on_ready_pid.take(), on_path: Some(Box::new(on_path)), ..Default::default()
         });
         done.store(true, Ordering::SeqCst);
@@ -586,17 +622,14 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
         res
     });
     wrap_up();
+    if gave_up.load(Ordering::SeqCst) && !started.load(Ordering::SeqCst) {
+        let secs = start_timeout.map(|t| t.as_secs().max(1)).unwrap_or(0);
+        return Err(ProviderError(format!("the stream did not start within {secs} s")));
+    }
     match result {
         Ok(0) => Ok(0),
         Ok(rc) => Err(ProviderError(format!("mpv exited with code {rc}"))),
         Err(e) => Err(ProviderError(format!("could not start mpv: {e}"))),
-    }
-}
-
-impl Provider {
-    /// Play an episode in mpv (see `native_player::play`).
-    pub fn play(&self, title_id: &str, episode_id: &str, o: Play) -> Result<i32, ProviderError> {
-        play(self, title_id, episode_id, o)
     }
 }
 

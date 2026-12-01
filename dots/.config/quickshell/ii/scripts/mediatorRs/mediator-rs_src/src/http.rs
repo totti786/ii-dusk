@@ -94,11 +94,13 @@ pub struct Request<'a> {
     pub body: Option<&'a [u8]>,
     pub timeout: f64,
     pub user_agent: &'a str,
+    /// how often to wait out HTTP 429 and ask again
+    pub rate_retries: usize,
 }
 
 impl<'a> Request<'a> {
     pub fn get(url: &'a str) -> Self {
-        Request { url, headers: vec![], body: None, timeout: 15.0, user_agent: UA }
+        Request { url, headers: vec![], body: None, timeout: 15.0, user_agent: UA, rate_retries: RATE_RETRIES }
     }
     pub fn header(mut self, k: &'a str, v: &'a str) -> Self {
         self.headers.push((k, v));
@@ -112,6 +114,11 @@ impl<'a> Request<'a> {
         self.user_agent = ua;
         self
     }
+    /// No second try when the host says to slow down.
+    pub fn once(mut self) -> Self {
+        self.rate_retries = 0;
+        self
+    }
     pub fn post(mut self, body: &'a [u8]) -> Self {
         self.body = Some(body);
         self
@@ -121,14 +128,14 @@ impl<'a> Request<'a> {
     /// `Retry-After` (capped), so a burst of parallel lookups slows down together.
     pub fn send(&self) -> Result<Vec<u8>, HttpError> {
         let host = host_key(self.url);
-        for attempt in 0..=RATE_RETRIES {
+        for attempt in 0..=self.rate_retries {
             wait_for_host(&host);
             match self.send_once() {
                 Attempt::Done(b) => return Ok(b),
                 Attempt::Failed(e) => return Err(e),
                 Attempt::Slow(secs) => {
                     block_host(&host, secs);
-                    if attempt == RATE_RETRIES {
+                    if attempt == self.rate_retries {
                         return Err(HttpError::Status(429));
                     }
                 }

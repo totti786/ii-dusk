@@ -4,7 +4,7 @@
 use crate::config::Streaming;
 use crate::errors::{describe_http, StreamError};
 use crate::http::{HttpError, Request};
-use crate::{fileio, native_progress, vidy};
+use crate::{addon, fileio, native_progress};
 use serde_json::{json, Map, Value};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -26,12 +26,11 @@ pub struct Endpoints {
     pub cinemeta: String,
     pub server: String,
     pub addons: Option<Vec<String>>, // None: read ~/.config/ii/stremio.json, else Torrentio
-    pub vidy: vidy::Endpoints,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Endpoints { cinemeta: "https://v3-cinemeta.strem.io".into(), server: "http://127.0.0.1:11470".into(), addons: None, vidy: Default::default() }
+        Endpoints { cinemeta: "https://v3-cinemeta.strem.io".into(), server: "http://127.0.0.1:11470".into(), addons: None }
     }
 }
 
@@ -427,17 +426,75 @@ pub fn stream_url(ep: &Endpoints, stream: &Value) -> Result<String, StreamError>
     Ok(format!("{}/{h}/{}", ep.server, if idx >= 0 { idx } else { 0 }))
 }
 
-/// A direct HLS stream for the episode through vidy; a StreamError when it has none.
-pub fn hls_stream(ep: &Endpoints, show_id: &str, episode_id: &str, check: bool) -> Result<Value, StreamError> {
+/// What a direct stream is wanted for.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Direct<'a> {
+    /// "best", "1080", "720" or "480"; empty is "best"
+    pub quality: &'a str,
+    /// the stream's playlist must answer
+    pub check: bool,
+    /// one address has to be the whole film: no separate sound, no saved list
+    pub self_contained: bool,
+    /// the address goes to other machines: no saved list
+    pub remote_only: bool,
+    /// the caller reads manifests itself (a downloader) and takes them as they are
+    pub original: bool,
+    /// links that would not play
+    pub skip: &'a [String],
+}
+
+/// A direct stream for the episode from the add-ons; a StreamError when none has it.
+pub fn hls_stream(show_id: &str, episode_id: &str, wanted: Direct) -> Result<Value, StreamError> {
+    let Direct { check, self_contained, skip, .. } = wanted;
+    let original = wanted.original;
+    let remote_only = wanted.remote_only || (self_contained && !original);
+    let quality = if wanted.quality.is_empty() { "best" } else { wanted.quality };
     let (kind, imdb) = split_show(show_id)?;
-    let media = if kind == "movie" { "movie" } else { "tv" };
-    let (season, episode) = if kind == "movie" {
+    let (season, episode): (i64, i64) = if kind == "movie" {
         (0, 0)
     } else {
         let c = crate::parse::rx(r"\A(tt\d+):(\d+):(\d+)\z").captures(episode_id).ok().flatten().ok_or_else(|| err(format!("bad episode id: {episode_id}")))?;
-        (c[2].parse().unwrap(), c[3].parse().unwrap())
+        (c[2].parse().map_err(|_| err("bad season number"))?, c[3].parse().map_err(|_| err("bad episode number"))?)
     };
-    vidy::streams(&ep.vidy, media, &imdb, season, episode, check).map(|found| found[0].clone())
+    let (addons, mut problems) = addon::providing(&kind);
+    if addons.is_empty() && problems.is_empty() {
+        return Err(err(format!("no add-on for direct streams in {} or {}", addon::bundled_dir().display(), addon::user_dir().display())));
+    }
+    let request = json!({"kind": kind, "imdb": imdb, "season": season, "episode": episode, "skip": skip,
+        "quality": quality, "remote_only": remote_only, "original": original});
+    for (a, info) in addons {
+        let found = addon::call(&a, "resolve", request.clone(), addon::DIRECT_TIME).and_then(|reply| {
+            let mut streams = addon::streams(&reply);
+            streams.retain(|s| s.server.is_empty() || !skip.contains(&s.server));
+            if self_contained {
+                streams.retain(|s| s.audio.is_empty());
+            }
+            if !original {
+                streams.retain(|s| !s.dash);
+            }
+            if remote_only || original {
+                streams.retain(|s| !s.edl);
+            }
+            if streams.is_empty() {
+                return Err("listed no playable stream".to_string());
+            }
+            if !check {
+                return Ok(streams.swap_remove(0));
+            }
+            addon::first_live(streams).ok_or_else(|| "every link failed its playlist check".to_string())
+        });
+        match found {
+            Ok(source) => {
+                let mut stream = source.to_json();
+                stream["infoHash"] = json!("");
+                stream["fileIdx"] = json!(-1);
+                stream["bingeGroup"] = json!(a.name);
+                return Ok(stream);
+            }
+            Err(e) => problems.push(format!("{}: {e}", info.label)),
+        }
+    }
+    Err(err(problems.join("; ")))
 }
 
 pub struct Resolved {
@@ -452,13 +509,15 @@ pub fn resolve(ep: &Endpoints, show_id: &str, episode_id: &str, streaming: Optio
     let use_hls = streaming.map(|s| s.hls).unwrap_or(true);
     let use_torrent = streaming.map(|s| s.stremio).unwrap_or(true);
     let prefer_torrent = streaming.map(|s| s.prefer_stremio).unwrap_or(false);
+    let direct = Direct { quality: streaming.map(|s| s.quality.as_str()).unwrap_or(""), check: true,
+        remote_only: streaming.is_some_and(|s| s.remote_only), ..Direct::default() };
     if !(use_hls || use_torrent) {
         return Err(err("all streaming sources are turned off in the settings"));
     }
     // the episode list and the stream lookup are independent: run both at once
     std::thread::scope(|sc| {
         let eps = sc.spawn(|| episodes(ep, show_id));
-        let stream = resolve_sources(ep, show_id, episode_id, use_hls, use_torrent, prefer_torrent);
+        let stream = resolve_sources(ep, show_id, episode_id, use_hls, use_torrent, prefer_torrent, direct);
         let eps = eps.join().map_err(|_| err("episode lookup crashed"))?;
         finish(show_id, episode_id, eps, stream?)
     })
@@ -471,7 +530,7 @@ fn finish(show_id: &str, episode_id: &str, eps: Result<Vec<Value>, StreamError>,
     Ok(Resolved { episodes: eps, episode, stream })
 }
 
-fn resolve_sources(ep: &Endpoints, show_id: &str, episode_id: &str, use_hls: bool, use_torrent: bool, prefer_torrent: bool) -> Result<Value, StreamError> {
+fn resolve_sources(ep: &Endpoints, show_id: &str, episode_id: &str, use_hls: bool, use_torrent: bool, prefer_torrent: bool, direct: Direct) -> Result<Value, StreamError> {
     let saved = recall(show_id, episode_id);
     if let Some(s) = saved.as_ref().filter(|s| use_torrent && s["chosen"].as_bool().unwrap_or(false)) {
         return Ok(s.clone());
@@ -491,11 +550,13 @@ fn resolve_sources(ep: &Endpoints, show_id: &str, episode_id: &str, use_hls: boo
                 None => auto_pick(ep, show_id, episode_id, prefer_torrent),
             }
         } else {
-            hls_stream(ep, show_id, episode_id, true)
+            hls_stream(show_id, episode_id, direct)
         };
         match got {
             Ok(s) => return Ok(s),
-            Err(e) => problems.push(format!("{}: {}", if name == "hls" { "Direct stream (vidy)" } else { "Torrents (Stremio addons)" }, e.0)),
+            // an add-on's problems already carry its name
+            Err(e) if name == "hls" => problems.push(e.0),
+            Err(e) => problems.push(format!("Torrents (Stremio addons): {}", e.0)),
         }
     }
     Err(err(if problems.is_empty() { "no stream found".to_string() } else { problems.join(" | ") }))

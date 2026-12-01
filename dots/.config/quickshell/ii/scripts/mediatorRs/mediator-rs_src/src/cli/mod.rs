@@ -3,6 +3,7 @@
 mod library;
 mod online;
 mod services;
+mod typed;
 
 use crate::catalog::{scan, Title, KINDS};
 use crate::config::{self, Config};
@@ -55,17 +56,25 @@ pub struct Span {
 }
 
 #[derive(Parser)]
-#[command(name = "mediator", about = "Local media library browser and player.", infer_long_args = true, disable_help_subcommand = true)]
+#[command(name = "mediator", about = "Watch your library, Jellyfin and online streams in mpv.", infer_long_args = true, after_help = AFTER_HELP)]
 pub struct Cli {
     /// include your Jellyfin libraries (ids start with jellyfin/)
-    #[arg(short = 'j', long, global = true)]
+    #[arg(short = 'j', long, global = true, hide = true)]
     pub jellyfin: bool,
     /// watch together: play through syncplay (speed forced to 1.0)
-    #[arg(short = 's', long, global = true)]
+    #[arg(short = 's', long, global = true, hide = true)]
     pub syncplay: bool,
     #[command(subcommand)]
     pub cmd: Cmd,
 }
+
+const AFTER_HELP: &str = "Examples:
+  mediator play frieren              play, or go on where you stopped
+  mediator play breaking bad -e S02E03
+  mediator search dune
+
+`mediator` alone browses with menus. -s watches together, -j includes Jellyfin.
+Also: show, history, jellyfin, anilist, doctor (mediator help <name>)";
 
 #[derive(Args)]
 pub struct KindArg {
@@ -75,11 +84,74 @@ pub struct KindArg {
 
 #[derive(Subcommand)]
 pub enum Cmd {
-    /// list titles with progress
+    /// Play a show or movie, local or online, from where you stopped
+    Play {
+        /// a title, or an id from `search`
+        #[arg(required = true, value_name = "TITLE")] words: Vec<String>,
+        /// start at this episode (5, S01E05, 1x05)
+        #[arg(short, long, value_name = "EP")] episode: Option<String>,
+        #[command(flatten)] span: Span,
+        /// only the first selected episode (library)
+        #[arg(long)] one: bool,
+        /// play exactly this file, as listed by `show --tsv`
+        #[arg(long, hide = true)] path: Option<String>,
+        /// start the first file at its saved position
+        #[arg(long, hide = true)] resume: bool,
+        /// start over from the first episode
+        #[arg(long)] rewatch: bool,
+        /// look for anime only, online
+        #[arg(long)] anime: bool,
+        /// skip your library and history, search online
+        #[arg(long)] online: bool,
+        /// dubbed audio (anime)
+        #[arg(long)] dub: bool,
+        /// quality of an online stream: best, 1080p, 720p, 480p (else the streaming.quality setting)
+        #[arg(short, long, default_value = "", hide_default_value = true)] quality: String,
+        /// say what would play without playing it
+        #[arg(short = 'n', long)] dry_run: bool,
+        /// return at once and play in the background (library)
+        #[arg(long)] detach: bool,
+    },
+    /// Find something in your library or online
+    Search {
+        #[arg(required = true, value_name = "WORDS")] words: Vec<String>,
+        /// anime only
+        #[arg(long)] anime: bool,
+        #[arg(long)] json: bool,
+    },
+    /// Go on with the last thing you watched
+    Next {
+        /// say what would play without playing it
+        #[arg(short = 'n', long)] dry_run: bool,
+    },
+    /// What you are in the middle of, and your library
     List { #[command(flatten)] k: KindArg, #[command(flatten)] f: Fmt },
+    /// Mark episodes of a library title watched
+    Mark {
+        #[arg(required = true, value_name = "TITLE")] words: Vec<String>,
+        #[command(flatten)] span: Span,
+        /// forget the progress instead
+        #[arg(short, long)] unwatched: bool,
+    },
+    /// Check that the streaming sources work
+    Sources {
+        /// list them without asking the sites
+        #[arg(long)] no_test: bool,
+        #[arg(long)] json: bool,
+    },
+    /// Show or change settings: config, config set KEY VALUE, config edit
+    Config {
+        #[arg(value_parser = ["show", "set", "edit"], default_value = "show")] action: String,
+        /// for `set`: a setting such as streaming.hls
+        #[arg(requires = "value")] key: Option<String>,
+        value: Option<String>,
+        #[arg(long)] json: bool,
+    },
     /// seasons and episodes of a title, with watch status
+    #[command(hide = true)]
     Show { query: String, #[arg(short, long)] all: bool, #[command(flatten)] f: Fmt },
     /// resume where you left off, or play the next episode
+    #[command(hide = true)]
     Continue {
         query: String,
         #[arg(short = 'n', long)] dry_run: bool,
@@ -88,6 +160,7 @@ pub enum Cmd {
         #[arg(long)] json: bool,
     },
     /// stream an episode through ani-cli and sync it to AniList
+    #[command(hide = true)]
     Stream {
         query: String,
         #[arg(long)] search: bool,
@@ -101,23 +174,30 @@ pub enum Cmd {
         #[arg(long)] dry_run: bool,
     },
     /// search the native anime provider (JSON for GUI clients)
+    #[command(hide = true)]
     StreamSearch { query: String, #[command(flatten)] f: Fmt },
     /// download instead of streaming: add|auto|hls|batch JSON, status, finalize HASH IDX; anime-episode|anime-season JSON, anime-status JSON|SHOW, anime-cancel SHOW
+    #[command(hide = true)]
     Download { #[arg(value_parser = ["add", "auto", "hls", "batch", "status", "finalize", "anime-episode", "anime-season", "anime-feed", "anime-status", "anime-cancel"])] action: String, #[arg(num_args = 0..)] args: Vec<String> },
     /// anime catalogs from AniList: trending | season | popular | top | search QUERY | media ID (JSON)
+    #[command(hide = true)]
     AnimeBrowse { #[arg(default_value = "trending")] mode: String, #[arg(num_args = 0..)] arg: Vec<String> },
     /// list native provider episodes for an exact title id
+    #[command(hide = true)]
     StreamEpisodes { provider_id: String, #[command(flatten)] f: Fmt },
     /// cache sizes; --prune trims what is cheap to fetch again
+    #[command(hide = true)]
     Cache { #[arg(long)] prune: bool, #[arg(long)] json: bool },
     /// resolve a native provider episode to its stream URL (JSON)
+    #[command(hide = true)]
     StreamResolve {
         provider_id: String,
         episode_id: String,
         #[arg(long)] dub: bool,
-        #[arg(short, long, default_value = "best")] quality: String,
+        #[arg(short, long, default_value = "")] quality: String,
     },
     /// control an exact native player socket
+    #[command(hide = true)]
     StreamControl {
         pid: i64,
         #[arg(value_parser = ["stop", "toggle", "pause", "play", "seek_to"])] action: String,
@@ -125,17 +205,20 @@ pub enum Cmd {
         #[arg(long)] json: bool,
     },
     /// read cached native provider playback state
+    #[command(hide = true)]
     StreamState { #[arg(long)] all: bool, #[arg(long, requires = "all")] shows: bool, #[command(flatten)] f: Fmt },
     /// remove streamed shows from Continue watching
+    #[command(hide = true)]
     StreamForget { #[arg(required = true)] show_id: Vec<String>, #[command(flatten)] f: Fmt },
     /// play one exact native provider episode
+    #[command(hide = true)]
     StreamPlay {
         provider_id: String,
         episode_id: String,
         #[arg(long, default_value = "")] title: String,
         #[arg(long, default_value = "")] poster: String,
         #[arg(long)] dub: bool,
-        #[arg(short, long, default_value = "best")] quality: String,
+        #[arg(short, long, default_value = "")] quality: String,
         #[arg(long)] start: Option<f64>,
         #[arg(long)] anilist_id: Option<i64>,
         #[arg(long)] season: Option<i64>,
@@ -148,10 +231,13 @@ pub enum Cmd {
         #[arg(long)] allow_torrent: bool,
     },
     /// continue the last native stream or its next episode
+    #[command(hide = true)]
     StreamResume { #[arg(long)] no_sync: bool, #[arg(long)] dry_run: bool, #[arg(long)] json: bool, #[arg(long)] single: bool },
     /// retry AniList for watched native episodes
+    #[command(hide = true)]
     StreamSync { #[arg(long)] all: bool, #[arg(long)] json: bool },
     /// save native progress from an adopted player (internal)
+    #[command(hide = true)]
     StreamCheckpoint {
         show_id: String,
         episode_id: String,
@@ -161,20 +247,10 @@ pub enum Cmd {
         #[arg(long)] json: bool,
     },
     /// manage the Stremio streaming server
+    #[command(hide = true)]
     Stremio { #[command(subcommand)] cmd: StremioCmd },
-    /// play a title, or a span of episodes, as one mpv playlist
-    Play {
-        query: String,
-        #[command(flatten)] span: Span,
-        /// only the first selected episode
-        #[arg(long)] one: bool,
-        /// play exactly this file (as listed by `show --tsv`)
-        #[arg(long)] path: Option<String>,
-        /// start the first file at its saved position
-        #[arg(long)] resume: bool,
-        #[arg(long)] detach: bool,
-    },
     /// write an .m3u8 playlist (stdout or -o FILE)
+    #[command(hide = true)]
     Playlist {
         query: String,
         #[command(flatten)] span: Span,
@@ -183,10 +259,13 @@ pub enum Cmd {
         #[arg(short, long)] output: Option<String>,
     },
     /// mark episodes watched
+    #[command(hide = true)]
     Watched { query: String, #[command(flatten)] span: Span },
     /// forget progress for episodes
+    #[command(hide = true)]
     Unwatched { query: String, #[command(flatten)] span: Span },
     /// recently watched titles
+    #[command(hide = true)]
     History {
         #[arg(short = 'n', default_value_t = 15)] n: i64,
         /// delete ALL saved progress
@@ -196,6 +275,7 @@ pub enum Cmd {
         #[command(flatten)] f: Fmt,
     },
     /// interactive menus (fzf or numbered)
+    #[command(hide = true)]
     Browse {
         #[command(flatten)] k: KindArg,
         /// auto | fzf | terminal
@@ -204,8 +284,10 @@ pub enum Cmd {
         #[arg(long)] once: bool,
     },
     /// import resume points from the old bash mediator
+    #[command(hide = true)]
     ImportLegacy { file: Option<String>, #[arg(short = 'n', long)] dry_run: bool },
     /// show where posters come from, fetch missing ones, or set one
+    #[command(hide = true)]
     Posters {
         #[arg(value_parser = ["list", "fetch", "set"], default_value = "list")] action: String,
         query: Option<String>,
@@ -216,10 +298,13 @@ pub enum Cmd {
         #[arg(long)] json: bool,
     },
     /// cache remote cover images for frontends
+    #[command(hide = true)]
     CacheImages { #[arg(required = true)] urls: Vec<String>, #[arg(long)] json: bool },
     /// open the config file
+    #[command(hide = true)]
     Edit,
     /// log in to, check, or refresh your Jellyfin server
+    #[command(hide = true)]
     Jellyfin {
         #[arg(value_parser = ["status", "login", "refresh"], default_value = "status")] action: String,
         #[arg(long)] url: Option<String>,
@@ -227,6 +312,7 @@ pub enum Cmd {
         #[arg(long)] json: bool,
     },
     /// sync watch progress with AniList (local anime only)
+    #[command(hide = true)]
     Anilist {
         #[arg(value_parser = ["status", "login", "logout", "sync", "watching", "score", "set"], default_value = "status")] action: String,
         /// for `sync`/`score`/`set`: one title
@@ -245,6 +331,7 @@ pub enum Cmd {
         #[arg(short, long)] verbose: bool,
     },
     /// synopsis, rating and genres for a title (fetched once, then cached)
+    #[command(hide = true)]
     Meta {
         query: Option<String>,
         #[arg(value_parser = KIND_ARGS)] kind: Option<String>,
@@ -253,6 +340,7 @@ pub enum Cmd {
         #[arg(short, long)] verbose: bool,
     },
     /// banner, description, cast, trailer, next airing and episode names
+    #[command(hide = true)]
     Info {
         query: Option<String>,
         #[arg(value_parser = KIND_ARGS)] kind: Option<String>,
@@ -261,14 +349,16 @@ pub enum Cmd {
         #[arg(short, long)] verbose: bool,
     },
     /// read tracks and resolution from a title's files (ffprobe, cached)
+    #[command(hide = true)]
     Probe { query: String, #[arg(long)] refresh: bool, #[arg(short, long)] verbose: bool },
     /// background companion for shells: now playing, change events, enrichment
+    #[command(hide = true)]
     Daemon { #[arg(value_parser = ["start", "run", "status"], default_value = "start")] action: String },
-    /// show settings, or change them from a front end
-    Config { #[arg(value_parser = ["show", "set"], default_value = "show")] action: String, #[arg(long)] json: bool },
     /// report files that were guessed, duplicated or are missing
+    #[command(hide = true)]
     Doctor { #[command(flatten)] k: KindArg, #[arg(short, long)] verbose: bool },
     /// show how a filename or folder name is understood
+    #[command(hide = true)]
     Parse { #[arg(required = true)] names: Vec<String>, #[arg(long)] movie: bool, #[arg(long)] json: bool },
 }
 
@@ -417,6 +507,14 @@ pub fn normalize_argv(mut argv: Vec<String>) -> Vec<String> {
         lead.push("browse".into());
         return lead;
     }
+    // `mediator api …` is the spelling for programs; the names work without it too
+    if argv[0] == "api" && argv.len() > 1 {
+        argv.remove(0);
+    }
+    // the old script's way of opening the settings
+    if argv.len() == 1 && ["--edit", "-e"].contains(&argv[0].as_str()) {
+        argv[0] = "edit".into();
+    }
     if let Some(kind) = match argv[0].as_str() { "--anime" => Some("anime"), "--shows" => Some("shows"), "--movies" => Some("movies"), _ => None } {
         argv.remove(0);
         lead.push("browse".into());
@@ -436,9 +534,6 @@ fn edit_config() -> i32 {
 
 pub fn main(argv: Vec<String>) -> i32 {
     let argv = normalize_argv(argv);
-    if ["edit", "--edit", "-e"].contains(&argv[0].as_str()) {
-        return edit_config();
-    }
     let cli = match Cli::try_parse_from(std::iter::once("mediator".to_string()).chain(argv)) {
         Ok(c) => c,
         Err(e) => {
@@ -449,8 +544,9 @@ pub fn main(argv: Vec<String>) -> i32 {
     };
     let mut ctx = Ctx::new();
     let query_is_remote = match &cli.cmd {
-        Cmd::Show { query, .. } | Cmd::Continue { query, .. } | Cmd::Play { query, .. } | Cmd::Playlist { query, .. } | Cmd::Watched { query, .. } | Cmd::Unwatched { query, .. }
+        Cmd::Show { query, .. } | Cmd::Continue { query, .. } | Cmd::Playlist { query, .. } | Cmd::Watched { query, .. } | Cmd::Unwatched { query, .. }
         | Cmd::Probe { query, .. } | Cmd::Stream { query, .. } => query.starts_with("jellyfin/"),
+        Cmd::Play { words, .. } | Cmd::Mark { words, .. } => words.first().is_some_and(|w| w.starts_with("jellyfin/")),
         Cmd::Meta { query: Some(q), .. } | Cmd::Info { query: Some(q), .. } | Cmd::Posters { query: Some(q), .. } | Cmd::Anilist { query: Some(q), .. } => q.starts_with("jellyfin/"),
         _ => false,
     };
@@ -477,7 +573,13 @@ pub fn main(argv: Vec<String>) -> i32 {
 fn dispatch(cmd: Cmd, ctx: &mut Ctx) -> Res {
     match cmd {
         Cmd::Edit => Ok(edit_config()),
-        c @ (Cmd::List { .. } | Cmd::Show { .. } | Cmd::Continue { .. } | Cmd::Play { .. } | Cmd::Playlist { .. } | Cmd::Watched { .. } | Cmd::Unwatched { .. }
+        Cmd::Config { action, .. } if action == "edit" => Ok(edit_config()),
+        Cmd::Play { words, episode, span, one, path, resume, rewatch, anime, online, dub, quality, dry_run, detach } =>
+            typed::play(ctx, typed::PlayArgs { words, episode, span, one, path, resume, rewatch, anime, online, dub, quality, dry_run, detach }),
+        Cmd::Search { words, anime, json } => typed::search(ctx, &words, anime, json),
+        Cmd::Next { dry_run } => typed::next(ctx, dry_run),
+        Cmd::Sources { no_test, json } => typed::sources(ctx, no_test, json),
+        c @ (Cmd::List { .. } | Cmd::Mark { .. } | Cmd::Show { .. } | Cmd::Continue { .. } | Cmd::Playlist { .. } | Cmd::Watched { .. } | Cmd::Unwatched { .. }
             | Cmd::History { .. } | Cmd::Browse { .. } | Cmd::ImportLegacy { .. } | Cmd::Cache { .. } | Cmd::Doctor { .. } | Cmd::Parse { .. }) => library::run(c, ctx),
         c @ (Cmd::Stream { .. } | Cmd::StreamSearch { .. } | Cmd::StreamEpisodes { .. } | Cmd::StreamResolve { .. } | Cmd::StreamControl { .. } | Cmd::StreamState { .. }
             | Cmd::StreamForget { .. } | Cmd::StreamPlay { .. } | Cmd::StreamResume { .. } | Cmd::StreamSync { .. } | Cmd::StreamCheckpoint { .. } | Cmd::Stremio { .. } | Cmd::AnimeBrowse { .. } | Cmd::Download { .. }) => online::run(c, ctx),
@@ -515,6 +617,69 @@ mod tests {
         for (x, want) in [(0.0, "0"), (5.0, "5"), (1234.5, "1234.5"), (0.1, "0.1"), (1420.045, "1420.05"), (1e6, "1e+06"), (123456.0, "123456"), (1234567.0, "1.23457e+06"), (0.0001, "0.0001"), (0.00001, "1e-05"), (-2.5, "-2.5"), (3600.0, "3600")] {
             assert_eq!(fmt_g(x), want, "{x}");
         }
+    }
+
+    fn parses(line: &str) -> Result<Cli, String> {
+        let argv = normalize_argv(line.split_whitespace().map(String::from).collect());
+        Cli::try_parse_from(std::iter::once("mediator".to_string()).chain(argv)).map_err(|e| e.to_string())
+    }
+
+    /// Every command line the shell, its helpers and an older shell on another device run.
+    /// Renaming or removing one of these breaks the app, so each is spelled out.
+    #[test]
+    fn the_shells_command_lines_still_parse() {
+        for line in [
+            "anilist status --json", "anilist login --token-stdin --json", "anilist logout --json",
+            "anilist sync --all --fetch --json", "anilist sync --pending --fetch --json", "anilist sync anime/x --fetch --json",
+            "anilist score anime/x 8.5 --season 1 --json", "anilist watching --json --limit 30",
+            "posters set anime/x /tmp/p.jpg --json", "show anime/x --all --json", "probe anime/x",
+            "stream-state --json", "stream-state --all --json", "stream-state --all --shows --json",
+            "cache-images --json https://a/1.jpg https://a/2.jpg",
+            "stream-play ani-cli:Show 3 --title Show --json",
+            "-s stream-play stremio:series:tt1 tt1:1:2 --title Show --json --poster https://a/p.jpg --dub --allow-torrent --quality 1080p --anilist-id 1 --season 2 --total 12 --single --start 30",
+            "stream-search frieren --json", "stream-episodes ani-cli:Show --json", "stream-resolve ani-cli:Show 3", "stream-resolve ani-cli:Show 3 -q 720p --dub",
+            "stream-control 12 stop --json", "stream-control 12 seek_to --value 33.5 --json", "stream-control 12 toggle --json",
+            "stream-forget --json ani-cli:Show stremio:movie:tt1", "stream-checkpoint ani-cli:Show 3 --position 10 --duration 20 --eof --json",
+            "continue anime/x --rewatch", "-s continue anime/x --rewatch",
+            "play anime/x --path /m/e1.mkv --resume", "-s play jellyfin/shows/x --path https://j/stream --resume",
+            "watched anime/x --from S01E01 --to S01E01", "unwatched anime/x", "watched movies/x",
+            "daemon start", "list --json", "history -n 14 --json", "meta anime/x", "config show --json", "config set --json", "jellyfin status --json",
+            "download status", "download auto {}", "download batch {}", "download hls {}", "download add {}",
+            "download anime-status {}", "download anime-episode {}", "download anime-season {}", "download anime-cancel ani-cli:Show",
+            "anime-browse trending", "anime-browse popular", "anime-browse search frieren", "anime-browse media 154587",
+            "stremio search dune", "stremio browse movie popular Drama 0", "stremio meta movie tt1", "stremio streams series tt1:1:1",
+            "stremio choose {}", "stremio status --json", "stremio stop --json", "stremio top movie",
+            "jellyfin refresh", "browse anime --once", "--anime", "--edit",
+        ] {
+            let plain = parses(line).map(|_| ());
+            assert_eq!(plain, Ok(()), "{line}");
+            let (flags, rest) = match line.strip_prefix("-s ") { Some(rest) => ("-s ", rest), None => ("", line) };
+            if !rest.starts_with("--") {
+                assert_eq!(parses(&format!("{flags}api {rest}")).map(|_| ()), Ok(()), "api {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn typed_command_lines_parse() {
+        for line in [
+            "play breaking bad", "play breaking bad -e S02E03 -q 720p -n", "play frieren --anime --dub", "play x --from 2 --to 4", "play x --season 2",
+            "play x --one --detach", "search dune part two", "search frieren --anime --json", "next", "next -n", "list", "list anime",
+            "mark breaking bad", "mark breaking bad --season 2 -u", "sources", "sources --no-test --json",
+            "config", "config show", "config set streaming.hls true", "config edit", "help", "help play", "-j list", "doctor -v",
+        ] {
+            if line.starts_with("help") {
+                continue; // clap reports help as an early exit
+            }
+            assert_eq!(parses(line).map(|_| ()), Ok(()), "{line}");
+        }
+        assert!(parses("config set streaming.hls").is_err(), "a key needs a value");
+        assert!(parses("play").is_err());
+        let Ok(Cli { cmd: Cmd::Play { words, episode, .. }, .. }) = parses("play breaking bad -e 3") else { panic!("not play") };
+        assert_eq!((words, episode.as_deref()), (vec!["breaking".to_string(), "bad".to_string()], Some("3")));
+        assert!(parses("help play").is_err_and(|e| e.contains("--episode")));
+        let help = parses("--help").map(|_| ()).unwrap_err();
+        assert!(help.contains("sources") && !help.contains("stream-play"), "{help}");
     }
 
     #[test]
