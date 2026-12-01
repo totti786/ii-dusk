@@ -158,8 +158,10 @@ Item {
                     item(Translation.tr("Remove bookmark"), "bookmark_remove", () => root.ui.toggleBookmark(loc));
                 if (row.net)
                     item(Translation.tr("Disconnect"), "eject", () => root.ui.unmountNet(row.net));
-                if (row.ejectMount)
+                if (row.ejectMount && !row.rcloneUnmount)
                     item(Translation.tr("Eject"), "eject", () => root.handleTrailingClick(row));
+                if (row.rcloneUnmount)
+                    item(Translation.tr("Disconnect"), "cloud_off", () => root.handleTrailingClick(row));
                 item(Translation.tr("Properties"), "info", () => root.ui.openProperties([loc]));
             }
         }
@@ -206,7 +208,10 @@ Item {
         });
     }
 
-    Component.onCompleted: root.refreshTrashCount()
+    Component.onCompleted: {
+        root.refreshTrashCount();
+        FileManagerService.loadRcloneRemotes(null);
+    }
 
     function handleRowClick(row): void {
         if (!row)
@@ -262,6 +267,10 @@ Item {
             root.ui.unmountIiPhone(row.iiPhone);
             return;
         }
+        if (row?.rcloneUnmount) {
+            root.disconnectRclone(String(row.rcloneUnmount), String(row.label));
+            return;
+        }
         if (!row || !row.ejectMount)
             return;
         const mnt = String(row.ejectMount);
@@ -277,6 +286,52 @@ Item {
             }
         });
     }
+
+    // ── Cloud accounts set up in rclone ─────────────────────────────────
+    function mountRclone(name: string, label: string): void {
+        root.store.showToast(Translation.tr("Mounting %1…").arg(label), "cloud", "", null);
+        FileManagerService.mountRcloneRemote(name, res => {
+            if (res && res.ok && res.mount) {
+                root.store.navigate(String(res.mount));
+                root.store.showToast(Translation.tr("Connected to %1").arg(label), "cloud_done", "", null);
+                FileManagerService.loadRoots(null);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount %1").arg(label)), "error", "", null);
+            }
+        });
+    }
+
+    function disconnectRclone(mount: string, label: string): void {
+        FileManagerService.unmountRcloneRemote(mount, res => {
+            if (res && res.ok) {
+                root.store.showToast(Translation.tr("Disconnected %1").arg(label), "cloud_off", "", null);
+                if (root.currentLoc === mount || root.currentLoc.startsWith(mount + "/"))
+                    root.store.navigate("home");
+                FileManagerService.loadRoots(null);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Failed to disconnect %1").arg(label)), "error", "", null);
+            }
+        });
+    }
+
+    // A mounted account that the volume list already shows gets its row there
+    readonly property var _rcloneRows: (FileManagerService.rcloneRemotes ?? [])
+        .filter(r => r?.name && !(r.mounted && root._mountPaths.indexOf(String(r.mount)) >= 0))
+        .map(r => {
+            const mount = r.mounted ? String(r.mount ?? "") : "";
+            const label = String(r.label || r.name);
+            return {
+                key: "rclone:" + r.name,
+                label: label,
+                icon: mount ? "cloud_done" : "cloud",
+                loc: mount,
+                trailingIcon: mount ? "eject" : "play_circle",
+                trailingClickable: mount.length > 0,
+                trailingTooltip: Translation.tr("Disconnect"),
+                rcloneUnmount: mount,
+                run: mount ? undefined : () => root.mountRclone(String(r.name), label)
+            };
+        })
 
     // ── Real Places model (XDG user dirs) ───────────────────────────────
     readonly property var placesRows: {
@@ -334,7 +389,7 @@ Item {
     // ── Real Drives, Devices, and Network/Cloud from FileManagerService ─
     readonly property var driveRows: root._mountedDrives.concat(root._unmounted(false))
     readonly property var deviceRows: root._mountedDevices.concat(root._cabledRows, root._unmounted(true))
-    readonly property var networkRows: root._mountedNetwork.concat(root._shareRows,
+    readonly property var networkRows: root._mountedNetwork.concat(root._shareRows, root._rcloneRows,
         [{ key: "connect", label: Translation.tr("Connect to server"), icon: "add_link", connect: true, run: () => root.ui.connectServer() }])
 
     function _isIiPhone(r: var): bool {
@@ -507,7 +562,8 @@ Item {
                 trailingIcon: "eject",
                 trailingClickable: true,
                 trailingTooltip: Translation.tr("Unmount"),
-                ejectMount: String(r.mount)
+                ejectMount: String(r.mount),
+                rcloneUnmount: (FileManagerService.rcloneRemotes ?? []).some(c => c.mounted && c.mount === r.mount) ? String(r.mount) : ""
             });
         }
         return out;

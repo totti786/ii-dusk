@@ -10,13 +10,13 @@ import qs.modules.common.functions
 import ".."
 
 /**
- * Git for the File Manager, through scripts/filemanager/git_helper.py. Nothing runs until a
+ * Git for the File Manager, through scripts/filemanager/dusk_git_helper.py. Nothing runs until a
  * directory is shown or a repository page is opened.
  */
 Singleton {
     id: root
 
-    readonly property string script: `${Directories.scriptPath}/filemanager/git_helper.py`
+    readonly property string script: `${Directories.scriptPath}/filemanager/dusk_git_helper.py`
 
     /// What each shown directory knows about its repository, by path
     property var dirs: ({})

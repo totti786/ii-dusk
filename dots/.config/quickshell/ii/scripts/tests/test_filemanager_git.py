@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER = ROOT / "scripts" / "filemanager" / "git_helper.py"
+HELPER = ROOT / "scripts" / "filemanager" / "dusk_git_helper.py"
 
 
 class GitHelperCase(unittest.TestCase):
@@ -274,7 +274,7 @@ class GitHelperCase(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 8)
 
     def test_network_mounts_are_left_alone(self):
-        spec = importlib.util.spec_from_file_location("git_helper", HELPER)
+        spec = importlib.util.spec_from_file_location("dusk_git_helper", HELPER)
         helper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(helper)
         table = {"/": "ext4", "/home": "btrfs", "/mnt/win": "fuseblk", "/mnt/nas": "nfs4",

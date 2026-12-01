@@ -459,6 +459,22 @@ ApplicationWindow {
                 toast: store.toast
                 onDismissed: store.dismissToast()
             }
+
+            // The mouse's back and forward buttons walk the history, like Alt+Left and Alt+Right.
+            // Only those buttons are taken, so clicks, wheel and marquee reach the views below.
+            MouseArea {
+                anchors.fill: parent
+                z: 90
+                enabled: !fileUi.modal
+                cursorShape: undefined
+                acceptedButtons: Qt.BackButton | Qt.ForwardButton
+                onPressed: mouse => {
+                    if (mouse.button === Qt.BackButton)
+                        store.back();
+                    else
+                        store.forward();
+                }
+            }
         }
     }
 }
