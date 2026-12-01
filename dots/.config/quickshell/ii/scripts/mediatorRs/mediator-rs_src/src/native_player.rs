@@ -283,7 +283,7 @@ pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, Provid
         }
     }
     flags.extend(player::script_flags());
-    flags.extend(player::NETWORK_CACHE.iter().map(|s| s.to_string()));
+    flags.extend(player::network_cache());
     if !source.subtitles.is_empty() {
         flags.push(format!("--sub-file={}", source.subtitles));
     }

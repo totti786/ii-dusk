@@ -127,7 +127,23 @@ pub const SCRIPTS: [&str; 3] = ["uosc", "thumbfast.lua", "autosub.lua"];
 pub const SCRIPT_DIRS: [&str; 3] = ["/etc/mpv/scripts", "~/.config/mpv/scripts", "/usr/share/mpv/scripts"];
 
 /// A stream needs a real read-ahead; a user's `cache=no` would leave about a second of buffer.
-pub const NETWORK_CACHE: [&str; 4] = ["--cache=yes", "--demuxer-max-bytes=400MiB", "--demuxer-max-back-bytes=100MiB", "--demuxer-readahead-secs=120"];
+/// mpv's buffering for a stream, as `playback.load_ahead` has it. These follow mpv.conf, so the
+/// choice holds whatever that says about prefetching.
+pub fn network_cache() -> Vec<String> {
+    cache_flags(&crate::config::load().load_ahead)
+}
+
+fn cache_flags(load_ahead: &str) -> Vec<String> {
+    let mut flags: Vec<String> = ["--cache=yes", "--demuxer-max-bytes=400MiB", "--demuxer-max-back-bytes=100MiB"].map(String::from).to_vec();
+    flags.push(format!("--prefetch-playlist={}", if load_ahead == "everything" { "yes" } else { "no" }));
+    if load_ahead == "saver" {
+        // mpv reads ahead by `cache-secs` when the cache is on, and that is unlimited by default
+        flags.extend(["--cache-secs=60", "--demuxer-readahead-secs=60"].map(String::from));
+    } else {
+        flags.push("--demuxer-readahead-secs=120".into());
+    }
+    flags
+}
 
 pub fn is_remote(path: &str) -> bool {
     let p = path.to_lowercase();
@@ -193,7 +209,7 @@ pub fn build_command(queue: &[Entry], o: &BuildOptions) -> Vec<String> {
         cmd.push("--no-terminal".into());
     }
     if queue.iter().any(|e| is_remote(&e.path)) {
-        cmd.extend(NETWORK_CACHE.iter().map(|s| s.to_string()));
+        cmd.extend(network_cache());
     }
     cmd.extend(o.extra.clone());
     for (i, e) in queue.iter().enumerate() {
@@ -547,6 +563,15 @@ mod tests {
 
     fn pc(name: &str, data: Value) -> Value {
         json!({"event": "property-change", "name": name, "data": data})
+    }
+
+    #[test]
+    fn load_ahead_sets_what_is_fetched_early() {
+        let has = |choice: &str, flag: &str| cache_flags(choice).iter().any(|f| f == flag);
+        assert!(has("everything", "--prefetch-playlist=yes") && has("everything", "--demuxer-readahead-secs=120"));
+        assert!(has("episode", "--prefetch-playlist=no") && has("episode", "--demuxer-readahead-secs=120"));
+        assert!(has("saver", "--prefetch-playlist=no") && has("saver", "--cache-secs=60"));
+        assert!(!has("episode", "--cache-secs=60"));
     }
 
     #[test]

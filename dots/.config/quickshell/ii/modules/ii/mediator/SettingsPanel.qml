@@ -21,7 +21,7 @@ Item {
     readonly property var s: MediatorService.settings
     readonly property bool hasChanges: [jfUrl, jfUser, jfKey, jfInclude, pathAnime, pathShows, pathMovies,
                                         speed, autoFetch, alClientId, alAuto, alAddMissing,
-                                        alRewatch, alComplete, alDates, streamHls, streamStremio, streamPrefer, streamAsk].some(f => f.changed)
+                                        alRewatch, alComplete, alDates, streamHls, streamStremio, streamPrefer, streamAsk, loadAhead].some(f => f.changed)
 
     // A Jellyfin status line that reports something wrong, shown in the error colour.
     function jellyfinProblem(line: string): bool {
@@ -53,6 +53,7 @@ Item {
         streamStremio.original = streamStremio.checked = st.stremio ?? true;
         streamPrefer.original = streamPrefer.checked = st.prefer_stremio ?? false;
         streamAsk.original = streamAsk.checked = st.ask_before_torrent ?? true;
+        loadAhead.original = loadAhead.value = root.s.playback?.load_ahead ?? "everything";
 
         const al = root.s.anilist ?? {};
         alClientId.original = alClientId.text = al.client_id ?? "";
@@ -83,6 +84,7 @@ Item {
         if (streamStremio.changed) p["streaming.stremio"] = streamStremio.checked;
         if (streamPrefer.changed) p["streaming.prefer_stremio"] = streamPrefer.checked;
         if (streamAsk.changed) p["streaming.ask_before_torrent"] = streamAsk.checked;
+        if (loadAhead.changed) p["playback.load_ahead"] = loadAhead.value;
         if (alClientId.changed) p["anilist.client_id"] = alClientId.text;
         if (alAuto.changed) p["anilist.auto"] = alAuto.checked;
         if (alAddMissing.changed) p["anilist.add_missing"] = alAddMissing.checked;
@@ -298,6 +300,26 @@ Item {
                 opacity: streamHls.checked && streamStremio.checked ? 1 : 0.45
                 label: Translation.tr("Ask before switching to a torrent")
                 hint: Translation.tr("When a direct stream fails, say so and let you choose a torrent instead of switching on its own.")
+            }
+
+            StyledText {
+                text: Translation.tr("DATA USE")
+                color: Appearance.colors.colPrimary
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                font.letterSpacing: 1.4
+                Layout.topMargin: 18
+            }
+            SettingsChoice {
+                id: loadAhead
+                label: Translation.tr("Load ahead while streaming")
+                options: [
+                    { value: "everything", label: Translation.tr("Everything"),
+                        hint: Translation.tr("Loads far ahead and starts on the next episode early. Smoothest. Applies the next time you press play.") },
+                    { value: "episode", label: Translation.tr("This episode only"),
+                        hint: Translation.tr("The next episode waits until you reach it, so expect a short pause between episodes. Applies the next time you press play.") },
+                    { value: "saver", label: Translation.tr("Data saver"),
+                        hint: Translation.tr("Loads about a minute ahead and no next episode. May buffer more on a weak connection. Applies the next time you press play.") }
+                ]
             }
 
             StyledText {

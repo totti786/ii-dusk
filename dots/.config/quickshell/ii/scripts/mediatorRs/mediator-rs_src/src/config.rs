@@ -104,6 +104,10 @@ pub struct Streaming {
 
 pub const QUALITIES: [&str; 4] = ["best", "1080", "720", "480"];
 
+/// How much is fetched before it is watched: far ahead and the next episode too, this episode
+/// only, or about a minute.
+pub const LOAD_AHEAD: [&str; 3] = ["everything", "episode", "saver"];
+
 /// "720p", " Best " or 720 as the settings spell it; `None` for anything else.
 pub fn quality_name(text: &str) -> Option<String> {
     let text = text.trim().to_lowercase();
@@ -125,6 +129,8 @@ pub struct Config {
     pub jellyfin: Jellyfin,
     pub anilist: AniList,
     pub streaming: Streaming,
+    /// one of `LOAD_AHEAD`
+    pub load_ahead: String,
     pub auto_fetch: bool,
 }
 
@@ -138,6 +144,7 @@ impl Default for Config {
             mpv_args: vec![],
             finish_ratio: 0.9,
             finish_tail: 120.0,
+            load_ahead: "everything".into(),
             picker: "auto".into(),
             player: "mpv".into(),
             syncplay_args: vec![],
@@ -230,6 +237,7 @@ pub fn parse(text: &str) -> Config {
     c.syncplay_args = strs(tbl(&data, "syncplay"), "args", &c.syncplay_args);
     c.finish_ratio = f(pb, "finish_ratio", c.finish_ratio);
     c.finish_tail = f(pb, "finish_tail", c.finish_tail);
+    c.load_ahead = Some(s(pb, "load_ahead", "")).filter(|v| LOAD_AHEAD.contains(&v.as_str())).unwrap_or(c.load_ahead);
     c.picker = s(tbl(&data, "ui"), "picker", &c.picker);
     c.auto_fetch = b(tbl(&data, "posters"), "auto_fetch", c.auto_fetch);
     let jf = tbl(&data, "jellyfin");
@@ -329,7 +337,7 @@ pub fn update_section(section: &str, values: &[(String, Value)], path: &Path) ->
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind { Str, Float, Bool, Quality }
+enum Kind { Str, Float, Bool, Quality, LoadAhead }
 
 fn setting_kind(key: &str) -> Option<Kind> {
     use Kind::*;
@@ -341,6 +349,7 @@ fn setting_kind(key: &str) -> Option<Kind> {
         "jellyfin.include" => Bool,
         "streaming.hls" | "streaming.stremio" | "streaming.prefer_stremio" | "streaming.ask_before_torrent" => Bool,
         "streaming.quality" => Quality,
+        "playback.load_ahead" => LoadAhead,
         "anilist.token" | "anilist.username" | "anilist.client_id" => Str,
         "anilist.auto" | "anilist.add_missing" | "anilist.rewatch" | "anilist.complete" | "anilist.dates" => Bool,
         _ => return None,
@@ -352,7 +361,7 @@ pub fn settings_view(c: &Config) -> Value {
     json!({
         "path": config_path().to_string_lossy(),
         "libraries": {"anime": lib("anime"), "shows": lib("shows"), "movies": lib("movies")},
-        "playback": {"speed": c.speed, "finish_ratio": c.finish_ratio, "finish_tail": c.finish_tail},
+        "playback": {"speed": c.speed, "finish_ratio": c.finish_ratio, "finish_tail": c.finish_tail, "load_ahead": c.load_ahead},
         "posters": {"auto_fetch": c.auto_fetch},
         "jellyfin": {"url": c.jellyfin.url, "username": c.jellyfin.username, "user_id": c.jellyfin.user_id,
             "token_set": !c.jellyfin.token.is_empty(), "include": c.jellyfin.include, "configured": c.jellyfin.configured()},
@@ -388,6 +397,10 @@ pub fn apply_settings(patch: &serde_json::Map<String, Value>, path: &Path) -> Re
             Kind::Str => json!(match raw { Value::String(t) => t.trim().to_string(), o => o.to_string() }),
             Kind::Quality => json!(quality_name(&match raw { Value::String(t) => t.clone(), o => o.to_string() })
                 .ok_or_else(|| format!("{key}: expected one of {}", QUALITIES.join(", ")))?),
+            Kind::LoadAhead => match raw.as_str().map(str::trim) {
+                Some(v) if LOAD_AHEAD.contains(&v) => json!(v),
+                _ => return Err(format!("{key}: expected one of {}", LOAD_AHEAD.join(", "))),
+            },
         };
         if key == "jellyfin.url" {
             let u = val.as_str().unwrap_or("").trim_end_matches('/').to_string();
@@ -444,6 +457,18 @@ mod tests {
         apply_settings(json!({"streaming.quality": 720}).as_object().unwrap(), &p).unwrap();
         assert_eq!(load_from(&p).streaming.quality, "720");
         assert!(apply_settings(json!({"streaming.quality": "8k"}).as_object().unwrap(), &p).unwrap_err().contains("best, 1080, 720, 480"));
+    }
+
+    #[test]
+    fn load_ahead_is_one_of_three() {
+        assert_eq!(parse("").load_ahead, "everything");
+        assert_eq!(parse("[playback]\nload_ahead = \"saver\"\n").load_ahead, "saver");
+        assert_eq!(parse("[playback]\nload_ahead = \"some\"\n").load_ahead, "everything");
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("c.toml");
+        apply_settings(json!({"playback.load_ahead": "episode"}).as_object().unwrap(), &p).unwrap();
+        assert_eq!(load_from(&p).load_ahead, "episode");
+        assert!(apply_settings(json!({"playback.load_ahead": "none"}).as_object().unwrap(), &p).unwrap_err().contains("everything, episode, saver"));
     }
 
     #[test]

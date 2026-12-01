@@ -77,7 +77,7 @@ pub fn stream_env(sock_path: &str) -> Vec<(String, String)> {
         .or_else(|| which("mpv").map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "mpv".into());
     let extra = std::env::var("ANI_CLI_PLAYER_FLAGS").unwrap_or_default();
     let extra = extra.trim();
-    let scripts: Vec<String> = player::script_flags().into_iter().chain(player::NETWORK_CACHE.iter().map(|s| s.to_string())).map(|f| shlex::try_quote(&f).map(|c| c.into_owned()).unwrap_or(f)).collect();
+    let scripts: Vec<String> = player::script_flags().into_iter().chain(player::network_cache()).map(|f| shlex::try_quote(&f).map(|c| c.into_owned()).unwrap_or(f)).collect();
     let flags = format!("{extra} --input-ipc-server={sock_path} {}", scripts.join(" "));
     vec![("ANI_CLI_PLAYER".into(), mpv), ("ANI_CLI_PLAYER_FLAGS".into(), flags.trim().to_string()),
          ("ANI_CLI_EXIT_AFTER_PLAY".into(), "1".into()), ("ANI_CLI_NO_DETACH".into(), "1".into())]
