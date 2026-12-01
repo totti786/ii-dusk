@@ -7,6 +7,7 @@ pub mod cli;
 pub mod config;
 pub mod daemon;
 pub mod download;
+pub mod episode_switch;
 pub mod errors;
 pub mod fileio;
 pub mod housekeeping;

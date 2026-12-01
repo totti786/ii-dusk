@@ -114,11 +114,22 @@ pub fn native_play(cfg: &Config, provider_id: &str, episode_id: &str, o: Options
     let ep = Endpoints::default();
     let is_stremio = stremio::is_show(provider_id);
     let session = if is_stremio && !o.dry_run { stremio::register_session() } else { None };
-    let mut result = run(cfg, &ep, provider_id, episode_id, &o, is_stremio);
+    // what this process still owes once playing is over
+    let end_session = || {
+        stremio::unregister_session(session.as_ref());
+        if is_stremio && !o.dry_run {
+            stremio::schedule_stop(STOP_DELAY);
+        }
+    };
+    let leave = || {
+        end_session();
+        std::process::exit(0);
+    };
+    let mut result = run(cfg, &ep, provider_id, episode_id, &o, is_stremio, &leave);
     if let Err(ProviderError(m)) = &result {
         if let Some(reason) = m.strip_prefix(DIRECT_FAILED) {
             if !o.json_output && confirm_torrent(reason) {
-                result = run(cfg, &ep, provider_id, episode_id, &Options { allow_torrent: true, ..o.clone() }, is_stremio);
+                result = run(cfg, &ep, provider_id, episode_id, &Options { allow_torrent: true, ..o.clone() }, is_stremio, &leave);
             }
         }
     }
@@ -144,10 +155,7 @@ pub fn native_play(cfg: &Config, provider_id: &str, episode_id: &str, o: Options
             }
         }
     };
-    stremio::unregister_session(session.as_ref());
-    if is_stremio && !o.dry_run {
-        stremio::schedule_stop(STOP_DELAY);
-    }
+    end_session();
     code
 }
 
@@ -163,6 +171,25 @@ fn confirm_torrent(reason: &str) -> bool {
     std::io::stdin().lock().read_line(&mut line).is_ok() && !matches!(line.trim().to_lowercase().as_str(), "n" | "no")
 }
 
+/// What a GUI client is told about a switch: the failing URL is replaced by `direct`.
+fn switch_report(mut message: Value, ask: bool, server: &str) -> Value {
+    if message.get("switch_failed").is_none() {
+        return message;
+    }
+    let url = message.as_object_mut().and_then(|m| m.remove("url")).and_then(|u| u.as_str().map(String::from));
+    let reason = message["reason"].as_str().unwrap_or("").to_string();
+    let direct = match (reason.strip_prefix(DIRECT_FAILED), url) {
+        (Some(rest), _) => {
+            message["reason"] = json!(rest);
+            true
+        }
+        (None, Some(url)) => ask && !url.starts_with(server),
+        (None, None) => false,
+    };
+    message["direct"] = json!(direct);
+    message
+}
+
 /// A status line for GUI clients (`stream-play --json`): what the resolver is doing right now.
 fn progress(o: &Options, text: &str) {
     if o.json_output && !o.dry_run {
@@ -170,7 +197,7 @@ fn progress(o: &Options, text: &str) {
     }
 }
 
-fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Options, is_stremio: bool) -> Result<i32, ProviderError> {
+fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Options, is_stremio: bool, leave: &dyn Fn()) -> Result<i32, ProviderError> {
     let kind = if is_stremio && provider_id.matches(':').count() >= 2 { provider_id.split(':').nth(1).unwrap_or("") } else { "" };
     let speed = cfg.speed_for(match kind { "series" => "shows", "movie" => "movies", _ => "anime" });
     let mut direct: Option<(Vec<Value>, Value, Source)> = None;
@@ -222,13 +249,34 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         Ok((r.episode, src))
     };
 
+    // A switch inside the player asks about torrents exactly like a fresh start does
+    let ask_on_switch = is_stremio && cfg.player != "syncplay" && cfg.streaming.hls && cfg.streaming.stremio
+        && !cfg.streaming.prefer_stremio && cfg.streaming.ask_before_torrent;
+    let resolve_goto = |eid: &str, allow_torrent: bool| -> Result<(Value, Source), ProviderError> {
+        let hand_picked = || stremio::recall(provider_id, eid).map(|s| s["chosen"].as_bool().unwrap_or(false)).unwrap_or(false);
+        if !ask_on_switch || allow_torrent || hand_picked() {
+            return resolve_next(eid);
+        }
+        let direct_only = Streaming { hls: true, prefer_stremio: false, stremio: false, ask_before_torrent: false };
+        let r = stremio::resolve(ep, provider_id, eid, Some(&direct_only)).map_err(|e| ProviderError(format!("{DIRECT_FAILED}{}", e.0)))?;
+        let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
+        Ok((r.episode, src))
+    };
+    let report = |message: Value| {
+        if o.json_output {
+            // `direct`: the direct stream is what failed, so the GUI can offer a torrent
+            println!("{}", switch_report(message, ask_on_switch, &ep.server));
+        }
+    };
+
     let play = |direct: Option<(Vec<Value>, Value, Source)>, watched: Option<Box<dyn FnMut(&Value) + '_>>| -> Result<i32, ProviderError> {
         let announce: Option<Box<dyn FnMut() + '_>> = if o.json_output && !o.dry_run {
             Some(Box::new(|| {
                 // the GUI consumes this line before the long-running mpv process exits
                 if !announced.get() {
                     announced.set(true);
-                    println!("{}", json!({"ok": true, "started": true, "pid": std::process::id()}));
+                    // `goto`: this player takes `mediator-goto` requests
+                    println!("{}", json!({"ok": true, "started": true, "pid": std::process::id(), "goto": syncplay_args.is_none()}));
                 }
             }))
         } else {
@@ -242,7 +290,8 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
             anilist_id: o.anilist_id, season: o.season, total: o.total,
             direct, speed, on_watched: watched, syncplay: syncplay_args.clone(),
             queue: queue_ids.clone(), order: order_ids.clone(), queue_window: QUEUE_WINDOW,
-            resolve_next: Some(&resolve_next), ..Play::default()
+            resolve_next: Some(&resolve_next), resolve_goto: Some(&resolve_goto), report: Some(&report),
+            leave: Some(&leave), ..Play::default()
         })
     };
 

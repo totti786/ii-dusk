@@ -31,7 +31,7 @@ Item {
     readonly property bool active: MediatorService.nativeActive
     readonly property bool playing: root.active && !MediatorService.nativePaused
     readonly property bool switching: MediatorService.streamResolving
-    readonly property bool busy: root.switching
+    readonly property bool busy: (root.switching && !MediatorService.switchingInPlayer)
         || (MediatorService.streamBusy && !root.active)
     readonly property bool hasError: String(
         MediatorService.streamError || MediatorService.nativeStateError || "").trim() !== ""
@@ -126,7 +126,7 @@ Item {
     }
 
     function launch(index: int): void {
-        if (root.switching)
+        if (root.busy)
             return;
         MediatorService.launchEpisode(index);
     }
@@ -355,7 +355,12 @@ Item {
                             spacing: 0
                             StyledText {
                                 Layout.fillWidth: true
-                                text: Translation.tr("Couldn't play this directly")
+                                // after a failed change the card still names the episode playing
+                                text: MediatorService.directFailed?.payload?.inPlayer
+                                    ? Translation.tr("Couldn't play %1 directly").arg(
+                                        MediatorService.episodeCode(MediatorService.directFailed.payload.episodeId)
+                                            || Translation.tr("that episode"))
+                                    : Translation.tr("Couldn't play this directly")
                                 elide: Text.ElideRight
                                 font.pixelSize: Appearance.font.pixelSize.normal
                                 font.weight: Font.DemiBold

@@ -374,7 +374,7 @@ Item {
                 && !MediatorService.nativePaused
             // No play button while a stream is opening, so the spinner reads as loading, nor while a torrent
             // is being offered: it would start the last thing that did play
-            readonly property bool paused: MediatorService.displayHasState && MediatorService.directFailed === null
+            readonly property bool paused: MediatorService.displayHasState && !MediatorService.directFailedStart
                 && !MediatorService.streamResolving
                 && (!MediatorService.nativeActive || MediatorService.nativePaused)
             readonly property real buttonWidth: Math.round(root.diameter * 1.3)
@@ -406,14 +406,14 @@ Item {
                     id: animeRing
                     anchors.centerIn: parent
                     diameter: root.diameter - 4
-                    progress: MediatorService.directFailed !== null ? 0 : mediator.progress
+                    progress: MediatorService.directFailedStart ? 0 : mediator.progress
                     chromeOpacity: 1 - Math.min(1, root.handOff / 0.2)
                     artSource: mediator.posterSource
-                    loading: MediatorService.streamResolving && MediatorService.directFailed === null
-                    icon: MediatorService.directFailed !== null ? "error"
+                    loading: MediatorService.streamResolving && !MediatorService.directFailedStart
+                    icon: MediatorService.directFailedStart ? "error"
                         : (mediator.active ? "play_circle" : "movie")
                     primaryColor: Appearance.colors.colPrimary
-                    iconColor: MediatorService.directFailed !== null ? Appearance.colors.colError
+                    iconColor: MediatorService.directFailedStart ? Appearance.colors.colError
                         : mediator.active ? Appearance.colors.colOnPrimaryContainer : root.colText
                 }
             }

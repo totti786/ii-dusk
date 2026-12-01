@@ -177,6 +177,16 @@ Singleton {
     // The banner offers "Play torrent" (useTorrentInstead) or "Not now" (dismissDirectFailed).
     property var directFailed: null
     property var _lastLaunch: null
+    /// The worker's player takes episode changes itself (it says so when it starts)
+    property bool workerSwitches: false
+    /// The episode change asked of the running player: { payload, torrent }
+    property var switchRequest: null
+    /// The episode playing carries on meanwhile, so its controls stay usable
+    readonly property bool switchingInPlayer: root.switchRequest !== null
+    /// The torrent question is about a start that never played. After a failed switch inside the
+    /// player, what was playing still is, so the pill and bubble keep showing that.
+    readonly property bool directFailedStart: root.directFailed !== null
+        && !(Boolean(root.directFailed.payload?.inPlayer) && root.nativeWorkerActive)
     property string streamQuery: ""
     property string providerPendingShowId: ""
     property string providerPendingEpisodeId: ""
@@ -287,7 +297,7 @@ Singleton {
     /// A start whose direct stream failed. The saved state falls back to the last thing that did
     /// play, but the pill and card are asking about a torrent for this one, so they show this one.
     readonly property var _failedState: {
-        const p = root.directFailed?.payload;
+        const p = root.directFailedStart ? root.directFailed.payload : null;
         if (!p)
             return null;
         return {
@@ -475,20 +485,11 @@ Singleton {
     onAnilistWatchingChanged: root.warmImages((root.anilistWatching || []).map(item => item?.poster))
     onProviderSearchResultsChanged: root.warmImages((root.providerSearchResults || []).map(item => item?.poster))
     onNativeMprisPlayerChanged: {
-        const player = root.nativeMprisPlayer;
-        // Fallback for a start line that arrived late (or was lost): the exact
-        // MPRIS player appearing is proof enough that mpv is playing.
-        if (player && root.streamResolving && !root.nativePendingLaunch
-                && !providerPlayProc.hasStarted) {
-            providerPlayProc.hasStarted = true;
-            root.streamResolving = false;
-            root.streamMessage = "Playing anime stream…";
-            root.streamError = "";
-            root.loadNativeState();
-            root.loadStreamHistory();
-            root._announceStarted();
-            root.providerStreamStarted();
-        }
+        // mpv is on MPRIS as soon as it launches, long before it shows anything: wait for the
+        // worker to say so, and only count the player itself if that never comes
+        if (root.nativeMprisPlayer && root.streamResolving && !providerPlayProc.hasStarted
+                && !mprisStartFallback.running)
+            mprisStartFallback.start();
         // Not inline: it rewrites nativeMatchedMprisBusName, which this very property depends on
         Qt.callLater(root._nativeMprisGone);
     }
@@ -948,25 +949,25 @@ Singleton {
         root.streamNoticeId = 0;
     }
 
-    function _launchName(): string {
-        const code = root.episodeCode(root._lastLaunch?.episodeId);
-        return String(root._lastLaunch?.title ?? "") + (code !== "" ? " " + code : "");
+    function _launchName(payload: var): string {
+        const code = root.episodeCode(payload?.episodeId);
+        return String(payload?.title ?? "") + (code !== "" ? " " + code : "");
     }
 
     function _announceStarted(): void {
-        GlobalStates.osdPillRequested("play_circle", Translation.tr("Playing %1").arg(root._launchName()), "");
+        GlobalStates.osdPillRequested("play_circle", Translation.tr("Playing %1").arg(root._launchName(root._lastLaunch)), "");
     }
 
-    function _announceFailed(problem: string): void {
+    function _announceFailed(problem: string, payload: var): void {
         root._dropStreamNotice();
         const torrent = root.directFailed !== null;
         root.streamNoticeId = Notifications.publishInternalNotification({
             appName: "Mediator",
             appIcon: "movie",
-            summary: Translation.tr("Couldn't play %1").arg(root._launchName()),
+            summary: Translation.tr("Couldn't play %1").arg(root._launchName(payload)),
             body: torrent ? Translation.tr("The direct stream isn't working. A torrent starts slower but usually works.") : problem,
             actions: torrent ? [{ identifier: "__qs_mediator_torrent", text: Translation.tr("Play torrent") }] : [],
-            actionPayload: { episodeId: String(root._lastLaunch?.episodeId ?? "") }
+            actionPayload: { episodeId: String(payload?.episodeId ?? "") }
         }) ?? 0;
     }
 
@@ -982,6 +983,19 @@ Singleton {
         }
     }
 
+    /// The stream this shell asked for is playing
+    function _streamStarted(): void {
+        providerPlayProc.hasStarted = true;
+        mprisStartFallback.stop();
+        root.streamResolving = false;
+        root.streamMessage = "Playing anime stream…";
+        root.streamError = "";
+        root.loadNativeState();
+        root.loadStreamHistory();
+        root._announceStarted();
+        root.providerStreamStarted();
+    }
+
     function _launchProviderEpisode(payload: var): void {
         if (!payload || String(payload.showId ?? "").trim() === ""
                 || String(payload.episodeId ?? "").trim() === "") {
@@ -992,6 +1006,9 @@ Singleton {
         }
         root.directFailed = null;
         root._dropStreamNotice();
+        root._forgetSwitch();
+        mprisStartFallback.stop();
+        root.workerSwitches = false;
         root._lastLaunch = payload;
         root.streamBusy = true;
         root.streamResolving = true;
@@ -1056,8 +1073,98 @@ Singleton {
     function useTorrentInstead(): void {
         const p = root.directFailed?.payload;
         root.directFailed = null;
-        if (p)
-            root._launchProviderEpisode(Object.assign({}, p, { "allowTorrent": true }));
+        if (!p)
+            return;
+        const next = Object.assign({}, p, { "allowTorrent": true, "inPlayer": false });
+        if (!p.inPlayer || !root.nativeActive)
+            root._launchProviderEpisode(next);
+        else if (root._canSwitchInPlayer(next))
+            root._switchInPlayer(next, true);
+        else
+            root._restartForEpisode(next);
+    }
+
+    // ── Changing episode without closing the player ─────────────────────────
+    /// Same show, language and quality, on a player whose worker is ours to ask. Anything else
+    /// needs a new worker: another show, or a player left over from before a shell reload.
+    function _canSwitchInPlayer(payload: var): bool {
+        const running = root._lastLaunch;
+        return root.nativeWorkerActive && root.workerSwitches && root.nativeControlPid > 0
+            && root.nativePendingLaunch === null && !root.watchTogether
+            && !(SyncplayService.mediatorOwned && SyncplayService.connected)
+            && running !== null && String(payload.showId) === String(running.showId)
+            && Boolean(payload.dub) === Boolean(running.dub)
+            && String(payload.quality) === String(running.quality);
+    }
+
+    /// A `script-message` straight to the player's own socket, where the worker listens
+    function _scriptMessage(args: var): var {
+        const sock = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/mediator-" + root.nativeControlPid + ".sock";
+        return ["python3", "-c",
+            "import json,socket,sys\nc=socket.socket(socket.AF_UNIX);c.settimeout(2);c.connect(sys.argv[1])\n"
+            + "c.sendall(json.dumps({'command':['script-message']+sys.argv[2:]}).encode()+b'\\n')",
+            sock].concat(args);
+    }
+
+    function _switchInPlayer(payload: var, torrent: bool): void {
+        root.directFailed = null;
+        root._dropStreamNotice();
+        root.switchRequest = { "payload": payload, "torrent": torrent };
+        root.streamResolving = true;
+        root.streamMessage = "Switching episode…";
+        root.streamError = "";
+        episodeGotoProc.command = root._scriptMessage(["mediator-goto", String(payload.episodeId), torrent ? "torrent" : ""]);
+        episodeGotoProc.running = true;
+        switchAckTimer.restart();
+        Qt.callLater(() => root.providerStreamRequested());
+    }
+
+    function _forgetSwitch(): void {
+        switchAckTimer.stop();
+        switchTimer.stop();
+        root.switchRequest = null;
+    }
+
+    /// The worker never took the request: change episode the old way, with a new player
+    function _switchUnanswered(): void {
+        const request = root.switchRequest;
+        if (!request)
+            return;
+        root._forgetSwitch();
+        root.workerSwitches = false;
+        root.streamResolving = false;
+        root._restartForEpisode(request.payload);
+    }
+
+    /// The worker's lines about a switch: `switching`, then `switched` or `switch_failed`
+    function _switchReply(reply: var): void {
+        const request = root.switchRequest;
+        const episodeId = String(reply.switching ?? reply.switched ?? reply.switch_failed ?? "");
+        if (!request || String(request.payload.episodeId) !== episodeId)
+            return;
+        if (reply.switching !== undefined) {
+            switchAckTimer.stop();
+            switchTimer.restart();
+            return;
+        }
+        root._forgetSwitch();
+        root.streamResolving = false;
+        root.streamMessage = "Playing anime stream…";
+        root.loadNativeState();
+        root.loadStreamHistory();
+        if (reply.switched !== undefined) {
+            root._lastLaunch = request.payload;
+            root._announceStarted();
+            root.providerStreamStarted();
+            return;
+        }
+        const failed = Object.assign({}, request.payload, { "inPlayer": true });
+        const reason = String(reply.reason ?? "");
+        if (reply.direct && !request.torrent)
+            root.directFailed = { "reason": reason, "payload": failed };
+        else
+            root.streamError = reason || "Could not change episode.";
+        root._announceFailed(root.streamError, failed);
     }
 
     function dismissDirectFailed(): void {
@@ -1114,8 +1221,9 @@ Singleton {
             root.streamError = "Select an exact anime episode first.";
             return;
         }
-        // Clicking the episode that is already loaded is a resume, not a switch.
-        if (root.nativeActive
+        // Clicking the episode that is already loaded is a resume, not a switch. While another
+        // is on its way it means "stay here", which the player has to be told.
+        if (root.nativeActive && !root.switchingInPlayer
                 && String(root.nativeState?.show_id ?? "") === id
                 && String(root.nativeState?.episode_id ?? "") === ep) {
             if (root.nativePaused)
@@ -1125,6 +1233,14 @@ Singleton {
         if (root.streamBusy || providerPlayProc.running || root.nativeActive) {
             if (!Boolean(switchCurrent)) {
                 root.streamError = "An anime stream is already playing; close it before starting another.";
+                return;
+            }
+            const request = root._nativeLaunchPayload(id, ep, title, dub, quality, poster,
+                anilistId, anilistSeason, anilistTotal);
+            if (root._canSwitchInPlayer(request)) {
+                // asked twice: starting the lookup over would only delay it
+                if (String(root.switchRequest?.payload?.episodeId ?? "") !== ep)
+                    root._switchInPlayer(request, false);
                 return;
             }
             if ((root.nativePendingLaunch?.showId ?? "") === id
@@ -1140,27 +1256,7 @@ Singleton {
                 root.streamError = "Wait for the current episode to finish opening.";
                 return;
             }
-            root.nativePendingLaunch = root._nativeLaunchPayload(id, ep, title, dub, quality, poster,
-                anilistId, anilistSeason, anilistTotal);
-            root.streamError = "";
-            root.streamMessage = "Switching episode…";
-            root.streamResolving = true;
-            const player = root.nativeMprisPlayer;
-            if (player) {
-                // MPRIS survives a shell reload even when the provider worker does not.
-                // Quit the exact matched mpv and wait for that bus to disappear before
-                // resolving the queued episode.
-                if (player.canQuit !== false && typeof player.quit === "function")
-                    player.quit();
-                else if (typeof player.stop === "function")
-                    player.stop();
-            } else {
-                // Use the exact owned socket: daemon discovery may lag player readiness.
-                nativeStopProc.command = [root.binary, "stream-control", String(root.nativeControlPid), "stop", "--json"];
-                nativeStopProc.running = true;
-            }
-            nativeStopWatchdog.restart();
-            Qt.callLater(() => root.providerStreamRequested());
+            root._restartForEpisode(request);
             return;
         }
         root.nativePendingLaunch = null;
@@ -1168,12 +1264,39 @@ Singleton {
             anilistId, anilistSeason, anilistTotal));
     }
 
+    /// Quit the running player, then open this episode in a new one
+    function _restartForEpisode(payload: var): void {
+        root._forgetSwitch();
+        root.nativePendingLaunch = payload;
+        root.streamError = "";
+        root.streamMessage = "Switching episode…";
+        root.streamResolving = true;
+        const player = root.nativeMprisPlayer;
+        if (player) {
+            // MPRIS survives a shell reload even when the provider worker does not.
+            // Quit the exact matched mpv and wait for that bus to disappear before
+            // resolving the queued episode.
+            if (player.canQuit !== false && typeof player.quit === "function")
+                player.quit();
+            else if (typeof player.stop === "function")
+                player.stop();
+        } else {
+            // Use the exact owned socket: daemon discovery may lag player readiness.
+            nativeStopProc.command = [root.binary, "stream-control", String(root.nativeControlPid), "stop", "--json"];
+            nativeStopProc.running = true;
+        }
+        nativeStopWatchdog.restart();
+        Qt.callLater(() => root.providerStreamRequested());
+    }
+
     /// Plays or switches to the episode at `index` of the list the pill and card show (a stream
     /// or a library show). The card's episode list and the Syncplay window both call this.
     function launchEpisode(index: int): void {
         const saved = root.displayState;
         const episodes = Array.isArray(saved?.episodes) ? saved.episodes : [];
-        if (index < 0 || index >= episodes.length || root.streamResolving
+        // Another pick overtakes a change inside the player, but not a start
+        if (index < 0 || index >= episodes.length
+                || (root.streamResolving && !root.switchingInPlayer)
                 || (root.streamBusy && !root.nativeActive))
             return;
         const episode = episodes[index];
@@ -1191,12 +1314,7 @@ Singleton {
             // Not in the room yet (an earlier episode, or one past what the worker has fed in):
             // the worker adds it and moves the room, so the player stays open
             if (current >= 0 && index !== current && root.nativeActive && root.nativeControlPid > 0) {
-                // straight to the player's own socket: the worker listens there for this message
-                const sock = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/mediator-" + root.nativeControlPid + ".sock";
-                roomGotoProc.command = ["python3", "-c",
-                    "import json,socket,sys\nc=socket.socket(socket.AF_UNIX);c.settimeout(2);c.connect(sys.argv[1])\n"
-                    + "c.sendall(json.dumps({'command':['script-message','mediator-room-goto',sys.argv[2]]}).encode()+b'\\n')",
-                    sock, episodeId];
+                roomGotoProc.command = root._scriptMessage(["mediator-room-goto", episodeId]);
                 roomGotoProc.running = true;
                 return;
             }
@@ -1213,7 +1331,7 @@ Singleton {
         const poster = String(saved?.poster ?? "");
         if (showId === "" || episodeId === "")
             return;
-        if (episodeId === String(saved?.episode_id ?? "")) {
+        if (episodeId === String(saved?.episode_id ?? "") && !root.switchingInPlayer) {
             if (!root.nativeActive)
                 root.playProviderEpisode(showId, episodeId, title, dub, quality, poster);
             return;
@@ -1959,6 +2077,41 @@ Singleton {
         id: roomGotoProc
     }
 
+    Timer {
+        id: mprisStartFallback
+        interval: 30000
+        onTriggered: {
+            if (root.nativeMprisPlayer && root.streamResolving && !root.nativePendingLaunch
+                    && !providerPlayProc.hasStarted)
+                root._streamStarted();
+        }
+    }
+
+    Process {
+        id: episodeGotoProc
+        onExited: (code, status) => {
+            if (code !== 0)
+                root._switchUnanswered();
+        }
+    }
+
+    Timer {
+        id: switchAckTimer
+        interval: 4000
+        onTriggered: root._switchUnanswered()
+    }
+
+    // Long: a slow source can take minutes to say no
+    Timer {
+        id: switchTimer
+        interval: 360000
+        onTriggered: {
+            root._forgetSwitch();
+            root.streamResolving = false;
+            root.streamError = "Mediator gave no answer about the episode change.";
+        }
+    }
+
     Process {
         id: nativeStopProc
         stderr: StdioCollector { id: nativeStopError }
@@ -2118,21 +2271,22 @@ Singleton {
                 } catch (e) {}
                 if (parsed?.error)
                     providerPlayProc.replyError = String(parsed.error);
+                if (parsed?.switching !== undefined || parsed?.switched !== undefined
+                        || parsed?.switch_failed !== undefined) {
+                    root._switchReply(parsed);
+                    return;
+                }
                 if (parsed?.progress && !providerPlayProc.hasStarted)
                     root.streamMessage = String(parsed.progress);
                 if (parsed?.direct_failed)
                     root.directFailed = { "reason": String(parsed.reason ?? ""), "payload": root._lastLaunch };
-                if (parsed?.started && !providerPlayProc.hasStarted) {
-                    providerPlayProc.hasStarted = true;
+                if (parsed?.started) {
+                    // read even when the player was counted first: only this says who owns it
                     root.nativePlayerPid = Number(parsed.pid ?? 0);
+                    root.workerSwitches = parsed.goto === true;
                     root.nativeWorkerActive = true;
-                    root.streamResolving = false;
-                    root.streamMessage = "Playing anime stream…";
-                    root.streamError = "";
-                    root.loadNativeState();
-                    root.loadStreamHistory();
-                    root._announceStarted();
-                    root.providerStreamStarted();
+                    if (!providerPlayProc.hasStarted)
+                        root._streamStarted();
                 }
             }
         }
@@ -2147,6 +2301,12 @@ Singleton {
             const waitingForMpris = pending && root.nativeMprisPlayer !== null;
             if (!waitingForMpris)
                 nativeStopWatchdog.stop();
+            root._forgetSwitch();
+            mprisStartFallback.stop();
+            root.workerSwitches = false;
+            // the player closed: a question about changing its episode goes with it
+            if (root.directFailed?.payload?.inPlayer)
+                root.directFailed = null;
             root.nativePlayerPid = 0;
             root.nativeWorkerActive = false;
             root.nativeSeenPath = "";
@@ -2181,12 +2341,12 @@ Singleton {
                 // not an error: the banner asks whether a torrent should play instead
                 root.streamError = "";
                 root.streamMessage = "";
-                root._announceFailed("");
+                root._announceFailed("", root._lastLaunch);
             } else {
                 root.streamMessage = "";
                 root.streamError = detail || `Could not start anime stream (exit ${code}).`;
                 if (!started)
-                    root._announceFailed(root.streamError);
+                    root._announceFailed(root.streamError, root._lastLaunch);
             }
         }
     }

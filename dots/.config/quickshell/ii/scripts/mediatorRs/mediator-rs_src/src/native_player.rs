@@ -3,6 +3,7 @@
 //! time or referer, so queued entries join through small titled playlist files, the player's origin
 //! is the referer for the whole run, and a resumed episode is sought once it opens.
 use crate::anime_provider::{Provider, ProviderError, Source};
+use crate::episode_switch::{ByUrl, Playlist, Report, ResolveGoto, Setup};
 use crate::{native_progress as np, player};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -174,7 +175,7 @@ pub fn label(name: &str, episode: &Value) -> String {
 }
 
 /// A one-entry m3u8 (kept for the length of the player) so mpv has a title for the entry.
-fn titled_entry(label: &str, url: &str) -> std::io::Result<String> {
+pub(crate) fn titled_entry(label: &str, url: &str) -> std::io::Result<String> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let path = std::env::temp_dir().join(format!("mediator-entry-{}-{}.m3u8", std::process::id(), N.fetch_add(1, Ordering::SeqCst))).to_string_lossy().into_owned();
     std::fs::write(&path, format!("#EXTM3U\n#EXTINF:-1,{}\n{url}\n", label.replace('\n', " ")))?;
@@ -209,13 +210,20 @@ pub struct Play<'a> {
     pub order: Vec<String>,
     pub queue_window: i64,
     pub resolve_next: Option<ResolveNext<'a>>,
+    /// Resolves an episode asked for while playing (see `episode_switch`)
+    pub resolve_goto: Option<ResolveGoto<'a>>,
+    pub report: Option<Report<'a>>,
+    /// Called if the player closes normally while a lookup is still running. A process that only
+    /// serves this player finishes up and exits there; if it returns, `play` waits as usual.
+    pub leave: Option<&'a dyn Fn()>,
 }
 
 impl Default for Play<'_> {
     fn default() -> Self {
         Play { title: String::new(), poster: String::new(), dub: false, quality: "best".into(), start: None, dry_run: false, terminal: None,
             on_resolved: None, on_ready_pid: None, finish_ratio: 0.9, finish_tail: 120.0, anilist_id: 0, season: 0, total: 0, on_watched: None,
-            direct: None, speed: 1.0, syncplay: None, queue: vec![], order: vec![], queue_window: 2, resolve_next: None }
+            direct: None, speed: 1.0, syncplay: None, queue: vec![], order: vec![], queue_window: 2, resolve_next: None,
+            resolve_goto: None, report: None, leave: None }
     }
 }
 
@@ -309,7 +317,7 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
         let is_per_file = |f: &String| f.starts_with("--referrer=") || f.starts_with("--force-media-title=") || f.starts_with("--sub-file=");
         let mut per_file: Vec<String> = flags.iter().filter(|f| is_per_file(f)).cloned().collect();
         flags.retain(|f| !is_per_file(f));
-        if !source.referer.is_empty() && !o.queue.is_empty() {
+        if !source.referer.is_empty() && !(o.queue.is_empty() && o.order.is_empty()) {
             // Queued episodes join through playlist files, which cannot carry their own referer
             if let Ok(u) = url::Url::parse(&source.referer) {
                 if let Some(h) = u.host_str() {
@@ -345,7 +353,7 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
     }
     np::attach_session(title_id, episode_id, &sock, np::Attach { worker_pid: std::process::id() as i64, media_title: lbl.clone(), position: Some(start), duration: Some(duration), paused: None });
 
-    let by_url: Mutex<HashMap<String, (String, Value, String)>> = Mutex::new(HashMap::from([(source.url.clone(), (episode_id.to_string(), episode.clone(), lbl.clone()))]));
+    let by_url: Mutex<ByUrl> = Mutex::new(HashMap::from([(source.url.clone(), (episode_id.to_string(), episode.clone(), lbl.clone()))]));
     let current = Mutex::new(episode_id.to_string());
     let done = AtomicBool::new(false);
     let goto: Mutex<Option<String>> = Mutex::new(None); // an episode the shell asked a room to jump to
@@ -361,6 +369,19 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
     let order = std::mem::take(&mut o.order);
     let resolve_next = o.resolve_next;
     let queue_window = o.queue_window;
+    let (resolve_goto, report, leave) = (o.resolve_goto, o.report, o.leave);
+    // mpv's own playlist is ours to feed and change; in a Syncplay room it is the room's
+    let playlist = resolve_next.filter(|_| !syncplay_on).map(|resolve_next| Playlist::new(Setup {
+        sock: &sock, name: &name, episodes: &episodes, order: &order, queue: queue.clone(), first: source.clone(),
+        by_url: &by_url, done: &done, window: queue_window, resolve_next, resolve_goto, report,
+    }));
+
+    let wrap_up = || {
+        np::finish_session(title_id, &current.lock().unwrap(), &sock);
+        for f in ENTRY_FILES.lock().unwrap().drain(..) {
+            let _ = std::fs::remove_file(f);
+        }
+    };
 
     let result = std::thread::scope(|sc| {
         let switch_to = |eid: &str, ep: &Value, ep_label: &str, path: &str| {
@@ -385,55 +406,9 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
             }
         };
 
-        if !queue.is_empty() && resolve_next.is_some() && !syncplay_on {
-            let resolve_next = resolve_next.unwrap();
-            let (sock, by_url, done, name) = (&sock, &by_url, &done, &name);
-            let queue = queue.clone();
-            sc.spawn(move || {
-                for _ in 0..200 {
-                    if std::path::Path::new(sock).exists() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                let mut pending: std::collections::VecDeque<String> = queue.into();
-                while let Some(_) = pending.front() {
-                    if done.load(Ordering::SeqCst) {
-                        return;
-                    }
-                    let pos = player::ipc_command(sock, &[json!("get_property"), json!("playlist-pos")], 5.0);
-                    let count = player::ipc_command(sock, &[json!("get_property"), json!("playlist-count")], 5.0);
-                    let (Some(pos), Some(count)) = (pos, count) else { return };
-                    if pos["error"] != "success" || count["error"] != "success" {
-                        return;
-                    }
-                    if count["data"].as_i64().unwrap_or(0) - pos["data"].as_i64().unwrap_or(0) - 1 >= queue_window {
-                        std::thread::sleep(Duration::from_secs(2));
-                        continue;
-                    }
-                    let eid = pending.pop_front().unwrap();
-                    let Ok((ep, src)) = resolve_next(&eid) else { return }; // stop here rather than skip around it
-                    let ep_label = label(name, &ep);
-                    by_url.lock().unwrap().insert(src.url.clone(), (eid.clone(), ep.clone(), ep_label.clone()));
-                    let reply = if !src.subtitles.is_empty() {
-                        // its own subtitle file (and exact referer) can only travel as loadfile options
-                        let mut opts = vec![format!("force-media-title={}", player::kv_value(&ep_label)), format!("sub-file={}", player::kv_value(&src.subtitles))];
-                        if !src.referer.is_empty() {
-                            opts.push(format!("referrer={}", player::kv_value(&src.referer)));
-                        }
-                        player::ipc_command(sock, &[json!("loadfile"), json!(src.url), json!("append"), json!(-1), json!(opts.join(","))], 5.0)
-                    } else {
-                        // a one-entry m3u gives the playlist menu the episode's name, not its URL
-                        match titled_entry(&ep_label, &src.url) {
-                            Ok(f) => player::ipc_command(sock, &[json!("loadlist"), json!(f), json!("append")], 5.0),
-                            Err(_) => return,
-                        }
-                    };
-                    if reply.map(|r| r["error"] != "success").unwrap_or(true) {
-                        return;
-                    }
-                }
-            });
+        if let Some(playlist) = &playlist {
+            sc.spawn(move || playlist.feed());
+            sc.spawn(move || playlist.listen(sc));
         }
 
         if feeding && start > 0.0 {
@@ -601,12 +576,16 @@ pub fn play(provider: &Provider, title_id: &str, episode_id: &str, mut o: Play) 
             on_ready_pid: on_ready_pid.take(), on_path: Some(Box::new(on_path)), ..Default::default()
         });
         done.store(true, Ordering::SeqCst);
+        // the scope would wait for it, leaving the front end showing a player that is gone
+        if let Some(leave) = leave {
+            if matches!(res, Ok(0)) && playlist.as_ref().is_some_and(Playlist::looking_up) {
+                wrap_up();
+                leave();
+            }
+        }
         res
     });
-    np::finish_session(title_id, &current.lock().unwrap(), &sock);
-    for f in ENTRY_FILES.lock().unwrap().drain(..) {
-        let _ = std::fs::remove_file(f);
-    }
+    wrap_up();
     match result {
         Ok(0) => Ok(0),
         Ok(rc) => Err(ProviderError(format!("mpv exited with code {rc}"))),
