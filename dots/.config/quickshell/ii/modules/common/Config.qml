@@ -9659,6 +9659,7 @@ Singleton {
 
             property JsonObject wallhaven: JsonObject {
                 property string apiKey: "" // optional: unlocks NSFW purity and your account's filters
+                property int previewCacheMiB: 1024
                 property string purity: "100" // sfw / sketchy / nsfw as three digits; nsfw needs apiKey
                 property string categories: "100" // general / anime / people as three digits
                 property string colors: "" // one of wallhaven's palette colours as hex (no #), "" for any

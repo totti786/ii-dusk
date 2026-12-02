@@ -2,8 +2,10 @@ pragma Singleton
 pragma ComponentBehavior: Bound  
   
 import qs.modules.common  
+import qs.modules.common.functions
 import qs.services  
 import Quickshell;  
+import Quickshell.Io
 import QtQuick;  
   
 /**  
@@ -193,7 +195,7 @@ Singleton {
   
     // The query for one page of Wallhaven results, whichever service the sidebar is on: the deck
     // picker asks for it too. `tags` is a list of search words (empty for the plain sorted list).
-    function wallhavenParams(tags, page, imageId = "") {
+    function wallhavenParams(tags, page, imageId = "", seed = root.randomSeed) {
         const params = []
         const tagString = tags.join(" ")
         const wh = Config.options.wallhaven
@@ -210,8 +212,8 @@ Singleton {
             params.push(`order=${wh.order || "desc"}`)
             if (root.currentSortType === "toplist")
                 params.push(`topRange=${wh.topRange || "1M"}`)
-            if (root.currentSortType === "random" && page > 1 && root.randomSeed.length > 0)
-                params.push(`seed=${root.randomSeed}`) // pages through the shuffle page 1 gave
+            if (root.currentSortType === "random" && page > 1 && seed.length > 0)
+                params.push(`seed=${encodeURIComponent(seed)}`) // pages through the shuffle page 1 gave
             if (wh.atleast) params.push(`atleast=${encodeURIComponent(wh.atleast)}`)
             if (wh.ratios) params.push(`ratios=${encodeURIComponent(wh.ratios)}`)
             root.similarImageId = ""
@@ -393,6 +395,23 @@ Singleton {
         }     
     }  
   
+    readonly property int previewCacheMiB: Math.max(128, Math.min(8192, Config.options.wallhaven.previewCacheMiB))
+    function previewCacheCommand(url = "") {
+        return ["python3", "-I", `${Directories.scriptPath}/wallpapers/wallhaven-preview-cache.py`,
+            FileUtils.trimFileProtocol(`${Directories.cache}/wallhaven-previews`), String(root.previewCacheMiB), url]
+    }
+
+    onPreviewCacheMiBChanged: cacheTrimTimer.restart()
+    Timer {
+        id: cacheTrimTimer
+        interval: 300
+        onTriggered: {
+            if (cacheTrim.running) cacheTrimTimer.restart();
+            else cacheTrim.exec(root.previewCacheCommand());
+        }
+    }
+    Process { id: cacheTrim }
+
     // Download one result. Skips what is already on disk, writes through a .part file so a
     // half-written or HTTP-error download never shows up as a wallpaper, and records the id in
     // the same history file the walldl script keeps, so neither downloads it again.

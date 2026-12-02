@@ -4,7 +4,6 @@ import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
 import QtQuick
-import QtQuick.Effects
 
 /**
  * One card of the deck picker: the wallpaper, then the scheme it would give the desktop as
@@ -23,9 +22,10 @@ Item {
     property real fileBytes: 0
     property bool current: false // the wallpaper on screen now
     property bool favourite: false
-    // A Wallhaven result: its picture is a URL, its colours the five Wallhaven reads from it,
-    // and its details come as text (there is no file to look at yet).
+    // Remote cards use a cached thumbnail and the colours returned by Wallhaven.
     property string thumbUrl: ""
+    property bool loadImage: false
+    property bool remote: false
     property var imageColors: []
     property string detailText: ""
     property real front: 0 // 0..1: how much this card is the one in front
@@ -36,9 +36,6 @@ Item {
     readonly property real chipGap: 3 * u
     readonly property real thumbHeight: Math.round((width - pad * 2) * 10 / 16)
     readonly property real footerHeight: 44 * u
-    // The thumbnail size the card's picture is read at: what the deck generates, and what its
-    // backdrop shows until the real file is decoded.
-    readonly property string thumbSizeName: thumb.thumbnailSizeName
     readonly property real naturalHeight: pad + thumbHeight + pad + 5 * chipHeight + 4 * chipGap + 4 * u + footerHeight
 
     width: 212 * u
@@ -80,18 +77,12 @@ Item {
     }
     readonly property string detail: card.detailText !== "" ? card.detailText : card.fileDetail()
 
-    // Static, cached shadow. This used to animate blur (22 -> 40 px), offset and
-    // opacity with the card's `front`, so every frame re-rendered this shader for
-    // each of the ~19 cards in the fan. That is the GPU workload that hangs the
-    // i915 (GPU HANG in QSGRenderThread). Keep it constant and cached: one render
-    // per card, and the deck keeps its soft shadow.
-    RectangularShadow {
+    Rectangle {
         anchors.fill: body
-        offset.y: 12 * card.u
-        blur: 16 * card.u
+        anchors.topMargin: 5 * card.u
+        anchors.bottomMargin: -5 * card.u
         radius: body.radius
-        color: Qt.rgba(0, 0, 0, 0.5)
-        cached: true
+        color: Qt.rgba(0, 0, 0, 0.28)
     }
 
     Rectangle {
@@ -115,11 +106,11 @@ Item {
             antialiasing: true
 
             ThumbnailImage {
-                id: thumb
                 anchors.fill: parent
-                visible: card.thumbUrl === ""
-                sourcePath: card.thumbUrl === "" ? card.path : ""
-                generateThumbnail: card.thumbUrl === ""
+                visible: card.loadImage && !card.remote
+                sourcePath: visible ? card.path : ""
+                generateThumbnail: visible
+                cache: false
                 thumbnailService: Wallpapers
                 fillMode: Image.PreserveAspectCrop
             }
@@ -131,6 +122,7 @@ Item {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 smooth: true
+                cache: false
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 220 } }
             }

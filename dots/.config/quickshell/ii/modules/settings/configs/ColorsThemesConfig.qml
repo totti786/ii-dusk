@@ -215,7 +215,7 @@ Item {
 
         // ── Wallpaper picker ────────────────────────────────────────────
         LazyBlock {
-            placeholderHeight: 261
+            placeholderHeight: 335
             Layout.topMargin: 12
             AppSettingsSection {
                 title: Translation.tr("Wallpaper picker")
@@ -252,6 +252,22 @@ Item {
                     placeholder: Translation.tr("Download path...")
                     value: Config.options.wallpapers.paths.download
                     onEdited: text => Config.options.wallpapers.paths.download = text
+                }
+
+                AppChoiceRow {
+                    symbol: "storage"
+                    title: Translation.tr("Wallhaven preview cache")
+                    description: Translation.tr("Disk space for Deck previews. Saved wallpapers are kept separately.")
+                    options: [
+                        { label: "128 MB", value: 128 },
+                        { label: "512 MB", value: 512 },
+                        { label: "1 GB", value: 1024 },
+                        { label: "2 GB", value: 2048 },
+                        { label: "4 GB", value: 4096 },
+                        { label: "8 GB", value: 8192 }
+                    ]
+                    currentValue: Config.options.wallhaven.previewCacheMiB
+                    onSelected: value => Config.options.wallhaven.previewCacheMiB = value
                 }
             }
         }

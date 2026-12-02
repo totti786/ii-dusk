@@ -13,7 +13,7 @@ import Quickshell.Hyprland
 /**
  * The deck wallpaper picker: every wallpaper is a paint-chip card in the colour scheme it would
  * give the desktop, fanned out like a hand along the bottom of the screen, and the screen behind
- * shows the card in front at full size. Left/Right (or the wheel) move, Enter sets, Esc closes,
+ * previews the card in front. Left/Right (or the wheel) move, Enter sets, Esc closes,
  * Tab switches between the folder and your favourites, F hearts the card, R jumps to a random one.
  *
  * The look is taken from https://github.com/dhrruvsharma/qs-wallpaperpicker (GPL-3.0). The
@@ -39,7 +39,7 @@ PanelWindow {
 
     // ── state ───────────────────────────────────────────────────────────────
     property string source: "folder" // "folder" | "favourites" | "wallhaven"
-    property var entries: [] // { path, name, bytes } (+ remote, id, thumb, preview, colors, detail for Wallhaven)
+    property var entries: [] // { path, name, bytes } (+ remote, id, thumb, colors, detail for Wallhaven)
     property int index: 0
     property real pos: 0 // `index`, eased: the cards are laid out around this
     property bool animatePos: false
@@ -56,7 +56,6 @@ PanelWindow {
     readonly property color hairline: Appearance.m3colors.m3outlineVariant
 
     readonly property real u: Math.max(0.7, Math.min(1.6, height / 1080))
-    readonly property real dpr: win.screen?.devicePixelRatio ?? 1
     readonly property var current: win.entries.length > 0 ? win.entries[Math.max(0, Math.min(win.entries.length - 1, win.index))] : null
     readonly property bool remote: win.source === "wallhaven"
     readonly property var currentPalette: win.current && !win.current.remote ? WallpaperPalettes.palettes[win.current.path] ?? null : null
@@ -75,13 +74,8 @@ PanelWindow {
 
     onIndexChanged: {
         win.pos = win.index;
-        // The full picture of the card just left is not wanted any more, and its download would
-        // slow the thumbnail of the card now in front.
-        win.previewWanted = false;
-        backdrop.cancelPending();
-        previewTimer.restart();
         paletteTimer.restart();
-        if (win.remote && win.index >= win.entries.length - 6) win.whMore();
+        if (win.remote && win.entries.length > 0 && win.index >= win.entries.length - 6) win.whMore();
     }
     Behavior on pos {
         enabled: win.animatePos
@@ -97,7 +91,8 @@ PanelWindow {
     readonly property real bottomMargin: 30 * win.u
     readonly property real frontCenterY: win.height - win.cardH / 2 - win.bottomMargin
     readonly property real lift: 46 * win.u
-    readonly property int reach: 9 // cards drawn each side of the front one
+    readonly property int reach: 5 // cards drawn each side of the front one
+    readonly property int imageReach: 2 // only nearby cards decode image data
 
     // ── the wallpaper being applied, per target ────────────────────────────
     function currentTargetPath() {
@@ -181,7 +176,6 @@ PanelWindow {
         } else {
             win.index = Math.max(0, Math.min(out.length - 1, win.index));
         }
-        restTimer.restart();
         paletteTimer.restart();
     }
     Timer { id: rebuildTimer; interval: 80; onTriggered: win.rebuild() }
@@ -263,11 +257,18 @@ PanelWindow {
     property int whPage: 0
     property bool whHasMore: false
     property bool whLoading: false
+    property var whRequest: null
+    property string whSeed: ""
     property string whError: ""
     property bool searching: false // the search field has the keys
     property string downloading: "" // id of the Wallhaven picture being fetched
 
     function whSearch(query) {
+        const previousRequest = win.whRequest;
+        win.whRequest = null;
+        if (previousRequest) previousRequest.abort();
+        win.whLoading = false;
+        win.whSeed = "";
         win.whQuery = query.trim();
         win.whEntries = [];
         win.whPage = 0;
@@ -283,11 +284,12 @@ PanelWindow {
         const query = win.whQuery;
         const tags = query.length > 0 ? query.split(/\s+/) : [];
         const xhr = new XMLHttpRequest();
-        xhr.open("GET", "https://wallhaven.cc/api/v1/search?" + WallpaperBrowser.wallhavenParams(tags, page, "").join("&"));
+        win.whRequest = xhr;
+        xhr.open("GET", "https://wallhaven.cc/api/v1/search?" + WallpaperBrowser.wallhavenParams(tags, page, "", win.whSeed).join("&"));
         if (WallpaperBrowser.wallhavenApiToken) xhr.setRequestHeader("X-API-Key", WallpaperBrowser.wallhavenApiToken);
         xhr.onreadystatechange = () => {
-            if (xhr.readyState !== XMLHttpRequest.DONE) return;
-            if (query !== win.whQuery) return; // a newer search replaced this one
+            if (xhr.readyState !== XMLHttpRequest.DONE || win.whRequest !== xhr) return;
+            win.whRequest = null;
             win.whLoading = false;
             if (xhr.status !== 200) {
                 win.whError = WallpaperBrowser.httpFailMessage(xhr.status);
@@ -295,11 +297,11 @@ PanelWindow {
             }
             try {
                 const reply = JSON.parse(xhr.responseText);
-                if (page === 1 && reply.meta?.seed) WallpaperBrowser.randomSeed = reply.meta.seed;
+                if (page === 1) win.whSeed = reply.meta?.seed ?? "";
                 const add = (reply.data ?? []).map(item => ({
                     "path": item.path, "name": "wallhaven-" + item.id, "bytes": item.file_size || 0,
                     "remote": true, "id": item.id, "thumb": item.thumbs?.large ?? item.thumbs?.original ?? "",
-                    "preview": item.path, "colors": item.colors ?? [],
+                    "colors": item.colors ?? [],
                     "detail": [item.resolution, item.file_size > 0 ? (item.file_size / 1048576).toFixed(1) + " MB" : "", "♥ " + (item.favorites ?? 0)]
                         .filter(t => t !== "").join("  ·  ")
                 }));
@@ -420,50 +422,56 @@ PanelWindow {
         if (entry.remote) win.fetchAndApply(entry); else win.applyPath(entry.path);
     }
 
-    // ── palettes: what is in view first, then the rest of the list ────────
-    function nearPaths(count) {
-        const out = [];
-        for (let k = 0; k <= count; k++) {
-            if (win.remote) break;
-            if (win.index + k < win.entries.length) out.push(win.entries[win.index + k].path);
-            if (k > 0 && win.index - k >= 0) out.push(win.entries[win.index - k].path);
+    // Work on the selected image first, then the few cards around it.
+    readonly property var nearbyEntries: {
+        const nearby = [];
+        for (let offset = 0; offset <= win.imageReach; offset++) {
+            if (win.index + offset < win.entries.length) nearby.push(win.entries[win.index + offset]);
+            if (offset > 0 && win.index - offset >= 0) nearby.push(win.entries[win.index - offset]);
         }
-        return out;
+        return nearby;
     }
     Timer {
         id: paletteTimer
         interval: 120
-        onTriggered: WallpaperPalettes.request(win.nearPaths(win.reach + 5))
-    }
-    Timer {
-        id: restTimer
-        interval: 500
-        onTriggered: WallpaperPalettes.request(win.nearPaths(win.entries.length))
+        onTriggered: if (!win.remote) WallpaperPalettes.request(win.nearbyEntries.map(entry => entry.path))
     }
 
-    // ── the picture behind the deck ───────────────────────────────────────
-    property string previewPath: ""
-    // A Wallhaven picture is only fetched once the card in front has its thumbnail, so the
-    // thumbnail (a few KB) never queues behind a multi-megabyte download. The backdrop keeps the
-    // previous picture until the new one is ready.
-    property bool previewWanted: false
-    function showPreview() {
-        win.previewWanted = false;
-        win.previewPath = win.current ? win.current.path : "";
-        if (!win.previewIsVideo) backdrop.load(win.previewPath, win.current?.remote === true);
+    readonly property var nearbyThumbnails: win.remote ? win.nearbyEntries.map(entry => entry.thumb).filter(Boolean) : []
+    property var cachedThumbnails: ({})
+    property string loadingThumbnail: ""
+
+    onNearbyThumbnailsChanged: {
+        const stillVisible = {};
+        for (const url of win.nearbyThumbnails) {
+            if (url in win.cachedThumbnails)
+                stillVisible[url] = win.cachedThumbnails[url];
+        }
+        win.cachedThumbnails = stillVisible;
+        Qt.callLater(win.loadNextThumbnail);
     }
-    Timer {
-        id: previewTimer
-        interval: 160
-        onTriggered: {
-            if (win.current?.remote === true && remoteThumb.status !== Image.Ready) {
-                win.previewWanted = true;
-                return;
+
+    function loadNextThumbnail() {
+        if (thumbnailFetch.running) return;
+        const url = win.nearbyThumbnails.find(candidate => !(candidate in win.cachedThumbnails));
+        if (!url) return;
+        win.loadingThumbnail = url;
+        thumbnailFetch.exec(WallpaperBrowser.previewCacheCommand(url));
+    }
+
+    Process {
+        id: thumbnailFetch
+        stdout: StdioCollector { id: cachedPath }
+        onExited: (code) => {
+            if (win.nearbyThumbnails.includes(win.loadingThumbnail)) {
+                const result = code === 0 ? cachedPath.text.trim() : "";
+                const thumbnails = Object.assign({}, win.cachedThumbnails);
+                thumbnails[win.loadingThumbnail] = result ? "file://" + encodeURI(result).replace(/#/g, "%23").replace(/\?/g, "%3F") : "";
+                win.cachedThumbnails = thumbnails;
             }
-            win.showPreview();
+            Qt.callLater(win.loadNextThumbnail);
         }
     }
-    readonly property bool previewIsVideo: win.current && !win.current.remote ? Wallpapers.isVideoFile(win.current.path.toLowerCase()) : false
 
     // ── navigation ───────────────────────────────────────────────────────
     function move(by) {
@@ -480,11 +488,15 @@ PanelWindow {
         win.refreshFavourites();
         win.rebuild();
         win.scan();
-        Wallpapers.generateThumbnail(probe.thumbSizeName);
         dealIn.start();
         keys.forceActiveFocus();
     }
-    Component.onDestruction: WallpaperPalettes.release()
+    Component.onDestruction: {
+        const request = win.whRequest;
+        win.whRequest = null;
+        if (request) request.abort();
+        WallpaperPalettes.release();
+    }
 
     NumberAnimation {
         id: dealIn
@@ -501,118 +513,25 @@ PanelWindow {
         anchors.fill: parent
         opacity: win.shown
 
-        // Under a Wallhaven picture something opaque has to be: with the scrim alone, a moment
-        // with no picture shows the desktop through the window.
         Rectangle {
             anchors.fill: parent
-            visible: win.current?.remote === true
-            color: "black"
+            color: win.remote ? win.panelBg : Qt.rgba(0, 0, 0, 0.55)
         }
 
-        Rectangle {
-            anchors.fill: parent
-            color: Qt.rgba(0, 0, 0, 0.55)
-        }
-
-        // The card in front, full size. Its card thumbnail shows at once (the size the deck
-        // generated, so it exists), then the real file fades in over it. The real file loads into
-        // the layer that is not showing and swaps in only when it is ready, so browsing never
-        // goes blank while the next picture decodes.
         ThumbnailImage {
             anchors.fill: parent
-            visible: win.current !== null && !win.current.remote
             sourcePath: win.current && !win.current.remote ? win.current.path : ""
-            generateThumbnail: !win.remote
-            thumbnailSizeName: probe.thumbSizeName
-            thumbnailService: Wallpapers
+            thumbnailSizeName: "x-large"
+            cache: false
             fillMode: Image.PreserveAspectCrop
         }
+
         Image {
-            id: remoteThumb
             anchors.fill: parent
-            visible: win.current?.remote === true
-            source: win.current?.remote === true ? win.current.thumb : ""
+            source: win.current?.remote ? win.cachedThumbnails[win.current.thumb] ?? "" : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            onStatusChanged: if (status === Image.Ready && win.previewWanted) win.showPreview()
-            // A 432 px thumbnail stretched over the screen looks like a bad picture; blurred it
-            // reads as a wash of the picture's colours until the real one arrives.
-            layer.enabled: win.current?.remote === true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 48
-                autoPaddingEnabled: false
-            }
-        }
-
-        Item {
-            id: backdrop
-            anchors.fill: parent
-            property var sources: ["", ""]
-            property int onTop: 0
-            property int pending: -1
-            // The card in front is a Wallhaven picture whose full file is not on top yet and whose
-            // thumbnail is ready: the old picture steps aside for the blurred thumbnail underneath.
-            // Waiting for the thumbnail first means the screen never goes blank in between.
-            readonly property bool awaitingFull: win.current?.remote === true
-                && backdrop.sources[backdrop.onTop] !== win.current.path
-                && remoteThumb.status === Image.Ready
-
-            function fileUrl(path) {
-                return "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F");
-            }
-            // Drops a download that is still running for a card that is no longer in front
-            function cancelPending() {
-                if (backdrop.pending < 0) return;
-                const next = backdrop.sources.slice();
-                next[backdrop.pending] = "";
-                backdrop.sources = next;
-                backdrop.pending = -1;
-            }
-            function load(path, remote) {
-                if (path === "") return;
-                const url = remote ? path : backdrop.fileUrl(path);
-                if (backdrop.sources[backdrop.onTop] === url) { backdrop.pending = -1; return; }
-                const idle = 1 - backdrop.onTop;
-                const next = backdrop.sources.slice();
-                next[idle] = url;
-                backdrop.sources = next;
-                backdrop.pending = idle;
-                Qt.callLater(backdrop.check);
-            }
-            function check() {
-                if (backdrop.pending < 0) return;
-                const layer = layers.itemAt(backdrop.pending);
-                // Only the idle layer is ever pending, and a newer load into it sets it Loading again,
-                // so Ready here is always the latest picture (no URL comparison: Qt rewrites URLs).
-                if (layer && layer.status === Image.Ready) {
-                    backdrop.onTop = backdrop.pending;
-                    backdrop.pending = -1;
-                }
-            }
-
-            Repeater {
-                id: layers
-                model: 2
-                delegate: Image {
-                    required property int index
-                    anchors.fill: parent
-                    source: backdrop.sources[index]
-                    sourceSize: Qt.size(Math.round(win.width * win.dpr), Math.round(win.height * win.dpr))
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: false
-                    z: backdrop.onTop === index ? 1 : 0
-                    opacity: backdrop.onTop === index && !backdrop.awaitingFull ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 240 } }
-                    onStatusChanged: {
-                        if (status === Image.Error)
-                            console.log("[Deck] backdrop failed to load:", source);
-                        backdrop.check();
-                    }
-                }
-            }
+            cache: false
         }
 
         // Darkens toward the bottom so the cards read against any picture.
@@ -667,7 +586,9 @@ PanelWindow {
                     fileBytes: slot.entry ? slot.entry.bytes : 0
                     palette: slot.entry && !slot.entry.remote ? WallpaperPalettes.palettes[slot.entry.path] ?? null : null
                     imageSize: slot.entry && !slot.entry.remote ? WallpaperPalettes.sizes[slot.entry.path] ?? null : null
-                    thumbUrl: slot.entry?.remote ? slot.entry.thumb : ""
+                    loadImage: slot.inRange && Math.abs(slot.cardIndex - win.index) <= win.imageReach
+                    remote: slot.entry?.remote ?? false
+                    thumbUrl: slotCard.remote && slotCard.loadImage ? win.cachedThumbnails[slot.entry.thumb] ?? "" : ""
                     imageColors: slot.entry?.remote ? slot.entry.colors : []
                     detailText: slot.entry?.remote ? slot.entry.detail : ""
                     favourite: slot.entry ? win.favouriteSet[slot.entry.path] === true : false
