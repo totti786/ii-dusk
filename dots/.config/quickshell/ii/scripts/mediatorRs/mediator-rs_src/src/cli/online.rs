@@ -67,14 +67,13 @@ fn browse_out(r: Result<serde_json::Value, String>) -> Res {
     Ok(0)
 }
 
-/// Stream one episode through ani-cli, tracking and syncing it to AniList.
-#[allow(clippy::too_many_arguments)]
-fn stream(ctx: &mut Ctx, query: &str, search: bool, episode: Option<i64>, season: Option<i64>, dub: bool, quality: String, skip: bool, select: Option<i64>, no_sync: bool, dry_run: bool) -> Res {
+/// Stream one episode through the anime add-ons, tracking and syncing it to AniList.
+fn stream(ctx: &mut Ctx, query: &str, search: bool, episode: Option<i64>, season: Option<i64>, dub: bool, quality: String, _skip: bool, select: Option<i64>, no_sync: bool, dry_run: bool) -> Res {
     if search {
-        return Ok(crate::stream::run_search(query, episode, dub, &quality, skip, select, dry_run, None)?);
+        return Ok(crate::stream::run_search(query, episode, dub, &quality, select, dry_run, None)?);
     }
     let t = crate::selection::pick(ctx.titles(), query)?.clone();
-    let o = crate::stream::Options { season, episode, dub, quality, skip, select, no_sync, dry_run, terminal: None };
+    let o = crate::stream::Options { season, episode, dub, quality, select, no_sync, dry_run, terminal: None };
     Ok(crate::stream::run(&t, ctx.state(), &ctx.cfg, &o)?)
 }
 

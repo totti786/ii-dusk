@@ -1,21 +1,14 @@
-//! Stream an episode through ani-cli, then push it to AniList (port of `mediator/stream.py`).
-//! ani-cli owns the provider/search/player flow. Its mpv gets an IPC socket through
-//! `ANI_CLI_PLAYER_FLAGS`; the episode is pushed only when it actually finished. There is no local
-//! file, so local progress is not touched; AniList is the record for streamed episodes.
+//! Stream an episode through the anime add-ons (miruro by default), then push it to AniList.
+//! The episode number comes from AniList (or local progress); the add-on owns search, the
+//! episode list and the stream. The playback is the same native flow as `stream-play`, so
+//! resume, the pill and AniList sync all work.
 use crate::anilist::{self, SeasonRow};
+use crate::anime;
 use crate::catalog::Title;
 use crate::config::Config;
 use crate::notify::{warn, which};
-use crate::player::{self, FileResult, RunOptions};
-use crate::state::{finished, State};
+use crate::state::State;
 use serde_json::Value;
-
-pub fn ani_cli_command() -> Vec<String> {
-    match std::env::var("MEDIATOR_ANI_CLI") {
-        Ok(v) if !v.is_empty() => shlex::split(&v).unwrap_or_default(),
-        _ => vec!["ani-cli".into()],
-    }
-}
 
 fn local_next(title: &Title, state: &State, season: i64) -> i64 {
     let progress = state.for_title(&title.id).unwrap_or_default();
@@ -48,50 +41,28 @@ pub fn choose_season(title: &Title, state: &State, rec: Option<&Value>, season: 
     Ok((1, 0, "S01".into(), None))
 }
 
-pub fn stream_command(episode: Option<i64>, query: &str, dub: bool, quality: &str, skip: bool, select: Option<i64>) -> Vec<String> {
-    let mut cmd = ani_cli_command();
-    if let Some(e) = episode {
-        cmd.extend(["-e".into(), e.to_string()]);
+/// The add-ons' answer to a season title: an explicit pick wins, else a title that matches
+/// ignoring punctuation, else the first result.
+fn best_match(query: &str, results: &[Value], select: Option<i64>) -> Result<Value, String> {
+    if results.is_empty() {
+        return Err(format!("the anime add-ons listed nothing for '{query}'"));
     }
-    cmd.extend(["--exit-after-play".into(), "--no-detach".into()]);
-    if dub {
-        cmd.push("--dub".into());
+    if let Some(n) = select.filter(|&s| s != 0) {
+        return results.get((n - 1).max(0) as usize).cloned()
+            .ok_or_else(|| format!("there are only {} results", results.len()));
     }
-    if !quality.is_empty() {
-        cmd.extend(["-q".into(), quality.into()]);
+    let key = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let wanted = key(query);
+    if !wanted.is_empty() {
+        if let Some(hit) = results.iter().find(|r| key(r["title"].as_str().unwrap_or("")) == wanted) {
+            return Ok(hit.clone());
+        }
     }
-    if skip {
-        cmd.push("--skip".into());
-    }
-    if let Some(s) = select.filter(|&s| s != 0) {
-        cmd.extend(["-S".into(), s.to_string()]);
-    }
-    cmd.push(query.into());
-    cmd
+    Ok(results[0].clone())
 }
 
-pub fn stream_env(sock_path: &str) -> Vec<(String, String)> {
-    // ani-cli starts mpv itself. Force mpv (VLC cannot speak this IPC protocol) and give it our
-    // socket, so the Tracker sees position/EOF.
-    let mpv = std::env::var("MEDIATOR_STREAM_MPV").ok().filter(|v| !v.is_empty())
-        .or_else(|| which("mpv").map(|p| p.to_string_lossy().into_owned())).unwrap_or_else(|| "mpv".into());
-    let extra = std::env::var("ANI_CLI_PLAYER_FLAGS").unwrap_or_default();
-    let extra = extra.trim();
-    let scripts: Vec<String> = player::script_flags().into_iter().chain(player::network_cache()).map(|f| shlex::try_quote(&f).map(|c| c.into_owned()).unwrap_or(f)).collect();
-    let flags = format!("{extra} --input-ipc-server={sock_path} {}", scripts.join(" "));
-    vec![("ANI_CLI_PLAYER".into(), mpv), ("ANI_CLI_PLAYER_FLAGS".into(), flags.trim().to_string()),
-         ("ANI_CLI_EXIT_AFTER_PLAY".into(), "1".into()), ("ANI_CLI_NO_DETACH".into(), "1".into())]
-}
-
-fn quoted(cmd: &[String]) -> String {
-    cmd.iter().map(|p| shlex::try_quote(p).map(|c| c.into_owned()).unwrap_or_else(|_| p.clone())).collect::<Vec<_>>().join(" ")
-}
-
-fn require_tools() -> Result<(), String> {
-    if which(&ani_cli_command()[0]).is_none() && std::env::var("MEDIATOR_ANI_CLI").map(|v| v.is_empty()).unwrap_or(true) {
-        return Err("ani-cli is not installed (or set MEDIATOR_ANI_CLI)".into());
-    }
-    if std::env::var("MEDIATOR_STREAM_MPV").map(|v| v.is_empty()).unwrap_or(true) && which("mpv").is_none() {
+fn mpv_ready() -> Result<(), String> {
+    if which("mpv").is_none() {
         return Err("mpv is required for stream tracking".into());
     }
     Ok(())
@@ -103,7 +74,6 @@ pub struct Options {
     pub episode: Option<i64>,
     pub dub: bool,
     pub quality: String,
-    pub skip: bool,
     pub select: Option<i64>,
     pub no_sync: bool,
     pub dry_run: bool,
@@ -111,7 +81,7 @@ pub struct Options {
 }
 
 pub fn run(title: &Title, state: &State, cfg: &Config, o: &Options) -> Result<i32, String> {
-    require_tools()?;
+    mpv_ready()?;
     let mut rec = crate::info::find(title);
     if rec.is_none() {
         // streaming is already online; one lookup is worth it for the episode map and AniList ids
@@ -157,73 +127,70 @@ pub fn run(title: &Title, state: &State, cfg: &Config, o: &Options) -> Result<i3
     }
 
     let query = anilist::season_title(title, rec.as_ref(), season);
+    let results = anime::search(&query).map_err(|e| e.to_string())?;
+    let show = best_match(&query, &results, o.select)?;
+    let show_id = show["id"].as_str().unwrap_or("").to_string();
     let where_ = if season != 0 { format!("{label}E{episode:02}") } else { "movie".to_string() };
-    let cmd = stream_command(Some(episode), &query, o.dub, &o.quality, o.skip, o.select);
-    let sock = player::socket_path();
-    let env = stream_env(&sock);
+    let source_label = show_id.split(':').next().unwrap_or("the add-on").to_string();
+
     if o.dry_run {
-        println!("{}", quoted(&cmd));
-        eprintln!("{}: {where_} via ani-cli", title.display());
+        let listed = anime::episodes(&show_id).map(|e| e.len()).unwrap_or(0);
+        println!("{show_id} {episode}");
+        eprintln!("{}: {where_} via {source_label} ({listed} episodes listed)", title.display());
         return Ok(0);
     }
 
-    eprintln!("Streaming {} {where_} via ani-cli", title.display());
-    let pushed = std::cell::Cell::new(false);
-    let sink = |r: FileResult| {
-        if pushed.get() || !finished(r.position, r.duration, r.eof, cfg.finish_ratio, cfg.finish_tail) {
-            return;
-        }
-        pushed.set(true);
-        if o.no_sync {
-            eprintln!("AniList: skipped (--no-sync)");
-        } else if media_id == 0 {
-            eprintln!("AniList: no info record; progress not pushed");
-        } else if cfg.anilist.token.is_empty() {
-            eprintln!("AniList: not logged in; progress not pushed");
-        } else {
-            let out = anilist::push_episode(title, media_id, season, episode, total, cfg, None, None);
-            if !out.errors.is_empty() {
-                warn(&format!("mediator: AniList: {}", out.errors.join("; ")));
-            } else if let Some(s) = out.saves.last() {
-                eprintln!("AniList: {where_} -> {} ({})", s.progress, s.status.as_deref().unwrap_or("None"));
-            } else if let Some(s) = out.skipped.first() {
-                eprintln!("AniList: {}", s.reason);
-            }
-        }
-    };
-    let rc = player::run_external(&cmd, sink, RunOptions { sock_path: Some(sock), env, terminal: o.terminal, ..Default::default() })
-        .map_err(|e| format!("could not start ani-cli: {e}"))?;
-    if rc != 0 {
-        warn(&format!("mediator: ani-cli exited with code {rc} before the episode finished. It scrapes anime sites that change often: update it, or run it by hand to see its message"));
-        return Ok(1);
+    // the add-on's episode ids are the numbers themselves: the player re-checks the list anyway
+    let listed = anime::episodes(&show_id).map_err(|e| e.to_string())?;
+    if !listed.iter().any(|e| e["id"] == episode.to_string()) {
+        let last = listed.last().and_then(|e| e["id"].as_str().unwrap_or("").to_string().parse::<i64>().ok());
+        return Err(match last {
+            Some(n) => format!("{label} episode {episode} is not listed (the add-on lists 1–{n})"),
+            None => format!("{label} episode {episode} is not listed"),
+        });
     }
-    if !pushed.get() {
-        eprintln!("AniList: episode did not finish; progress not pushed");
-    }
-    Ok(0)
+
+    eprintln!("Streaming {} {where_} via {source_label}", title.display());
+    let poster = show["poster"].as_str().unwrap_or("").to_string();
+    Ok(crate::native_play::native_play(cfg, &show_id, &episode.to_string(), crate::native_play::Options {
+        title: query, poster, dub: o.dub, quality: o.quality.clone(),
+        anilist_id: media_id, season, total: total.unwrap_or(0), no_sync: o.no_sync, queue_next: true,
+        ..Default::default()
+    }))
 }
 
-/// Stream an arbitrary ani-cli search without pretending it is a library title (no AniList sync).
-pub fn run_search(query: &str, episode: Option<i64>, dub: bool, quality: &str, skip: bool, select: Option<i64>, dry_run: bool, terminal: Option<bool>) -> Result<i32, String> {
+/// Stream an arbitrary add-on search without pretending it is a library title (no AniList sync).
+pub fn run_search(query: &str, episode: Option<i64>, dub: bool, quality: &str, select: Option<i64>, dry_run: bool, _terminal: Option<bool>) -> Result<i32, String> {
     let q = query.trim();
     if q.is_empty() {
         return Err("`stream --search` needs an anime query".into());
     }
-    require_tools()?;
+    mpv_ready()?;
     if episode.map(|e| e < 1).unwrap_or(false) {
         return Err("the episode must be positive".into());
     }
-    // with no explicit episode ani-cli offers its own result/episode picker
-    let cmd = stream_command(episode, q, dub, quality, skip, select);
-    let sock = player::socket_path();
-    let env = stream_env(&sock);
+    let results = anime::search(q).map_err(|e| e.to_string())?;
+    let show = best_match(q, &results, select)?;
+    let show_id = show["id"].as_str().unwrap_or("").to_string();
+    let episode_id = episode.unwrap_or(1).to_string();
+    let listed = anime::episodes(&show_id).map_err(|e| e.to_string())?;
+    if !listed.iter().any(|e| e["id"] == episode_id) {
+        return Err(format!("'{}' lists {} episodes; episode {episode_id} is not one of them",
+            show["title"].as_str().unwrap_or(q), listed.len()));
+    }
+    let source_label = show_id.split(':').next().unwrap_or("the add-on").to_string();
     if dry_run {
-        println!("{}", quoted(&cmd));
-        eprintln!("{q}: online ani-cli search (AniList sync disabled)");
+        println!("{show_id} {episode_id}");
+        eprintln!("{q}: online search via {source_label} (AniList sync disabled)");
         return Ok(0);
     }
-    eprintln!("Streaming search {q} via ani-cli (AniList sync disabled)");
-    player::run_external(&cmd, |_| {}, RunOptions { sock_path: Some(sock), env, terminal, ..Default::default() }).map_err(|e| format!("could not start ani-cli: {e}"))
+    eprintln!("Streaming search {q} via {source_label} (AniList sync disabled)");
+    Ok(crate::native_play::native_play(&crate::config::load(), &show_id, &episode_id, crate::native_play::Options {
+        title: show["title"].as_str().unwrap_or(q).to_string(),
+        poster: show["poster"].as_str().unwrap_or("").to_string(),
+        dub, quality: quality.to_string(), no_sync: true, queue_next: true,
+        ..Default::default()
+    }))
 }
 
 #[cfg(test)]
@@ -231,11 +198,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn command_matches_ani_cli_flags() {
-        std::env::remove_var("MEDIATOR_ANI_CLI");
-        assert_eq!(stream_command(Some(3), "Frieren", true, "720", true, Some(2)),
-            ["ani-cli", "-e", "3", "--exit-after-play", "--no-detach", "--dub", "-q", "720", "--skip", "-S", "2", "Frieren"]);
-        assert_eq!(stream_command(None, "x", false, "", false, None), ["ani-cli", "--exit-after-play", "--no-detach", "x"]);
+    fn picks_exact_then_first_then_the_choice() {
+        let results = vec![
+            serde_json::json!({"id": "miruro:a", "title": "Frieren: Beyond Journey’s End"}),
+            serde_json::json!({"id": "miruro:b", "title": "Frieren: Season 2"}),
+        ];
+        assert_eq!(best_match("Frieren Beyond Journeys End", &results, None).unwrap()["id"], "miruro:a");
+        assert_eq!(best_match("Nothing Matches", &results, None).unwrap()["id"], "miruro:a");
+        assert_eq!(best_match("x", &results, Some(2)).unwrap()["id"], "miruro:b");
+        assert!(best_match("x", &results, Some(9)).is_err());
+        assert!(best_match("x", &[], None).is_err());
     }
 
     #[test]

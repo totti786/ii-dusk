@@ -5,7 +5,7 @@ script; Mediator does not need to be rebuilt.
 
 | File      | Finds          | Needs |
 | --------- | -------------- | ----- |
-| `ani-cli` | anime          | `ani-cli` |
+| `miruro`  | anime          | nothing; talks to miruro.tv directly |
 | `vidy`    | movies, series | nothing; used when `streaming.hls` is on |
 
 To change one without editing the shell, copy it to `~/.config/mediator/addons/`

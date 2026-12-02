@@ -339,112 +339,130 @@ class Vidy(unittest.TestCase):
                          [1080, 720, 480, 480, 360, 0])
 
 
-# Behaves like ani-cli 5.2 as far as the add-on can see: menus through a program, a forced
-# rofi/dmenu without a terminal, links from the debug player, and its history file.
-FAKE = r'''#!/bin/sh
-[ "$1" = "-V" ] && { echo 5.2.0; exit 0; }
-menu="$ANI_CLI_MENU"
-[ ! -t 0 ] && command -v rofi >/dev/null && menu=rofi
-nth=""; ep=""; query=""
-while [ $# -gt 0 ]; do
-    case "$1" in -S) nth="$2"; shift ;; -e) ep="$2"; shift ;; *) query="$1" ;; esac
-    shift
-done
-die() { printf '\033[1;31m%s\033[0m\n' "$1" >&2; exit 1; }
-case "$query" in
-    nothing) die "No results found!" ;;
-    Twins) titles="Twins
-Twins" ;;
-    Only*) titles="Only One" ;;
-    *Renamed*) titles="Other
-Renamed -The Show-" ;;
-    *) titles="Show
-Show 2
-show" ;;
-esac
-[ "$ANI_CLI_EXACT" = 1 ] && titles=$(printf '%s\n' "$titles" | grep -ix -- "$query")
-[ -n "$titles" ] || die "No exact match found for '$query'!"
-count=$(printf '%s\n' "$titles" | wc -l)
-if [ -z "$nth" ] && [ "$count" -gt 1 ]; then
-    printf '%s\n' "$titles" | awk '{print NR " " $0}' | "$menu" -p "Select anime: "; exit 1
-fi
-title=$(printf '%s\n' "$titles" | sed -n "${nth:-1}p")
-[ -n "$title" ] || die "Invalid anime selection"
-eps="1
-2"
-[ "$title" = "Only One" ] && eps="1"
-if [ -z "$ep" ]; then
-    if [ "$eps" = 1 ]; then ep=1; else printf '%s\n' "$eps" | "$menu" -p "Select episode: "; exit 1; fi
-fi
-printf '%s\n' "$eps" | grep -qx "$ep" || die "Invalid episode!"
-[ -n "$FAKE_CHANGED" ] && { printf 'All links:\nnew format\nSelected link:\nx\n'; }
-id=$((100 + ${nth:-1}))
-printf '%s\tal:%s\t%s\n' "$ep" "$id" "$title" > "$ANI_CLI_HIST_DIR/ani-hsts"
-[ -n "$FAKE_CHANGED" ] && exit 0
-cat <<L
-All links:
-1080p split >https://a/v.m3u8|https://r/|https://r|1|https://a/a.m3u8|https://a/s.vtt
-1080p whole >https://b/v.m3u8|https://r/|https://r|1||https://b/s.vtt
-720p whole >https://b/720.m3u8|https://r/|https://r|1||https://b/s.vtt
-default other >https://c/v.mp4|||0||
-Selected link:
-https://a/v.m3u8
-L
-'''
+# Miruro stand-in: the search payload, a watch page (hoisted episode vars plus inline ones),
+# two track kinds with per-server origins, and HLS masters.
+SEARCH = ('items:[{id:"tok1",external_ids:{mal:["52991"],anilist:["154587"]},'
+          'title:{romaji:"Sousou no Frieren",english:"Frieren: Beyond Journeys End"},'
+          'format:"TV",episode_counts:{raw:28,sub:28,dub:26},description:"An elf mage."},'
+          '{id:"tok2",title:{romaji:"Other",english:"Other Show"},format:"TV"}],entityItems:[]')
+
+def watch_page(base, ep):
+    subs = ('subtitles:[{language:"en",label:"English",file:"%s/subs.vtt",format:"vtt",default:false},'
+            '{language:"ar",label:"Arabic",file:"%s/subs-ar.vtt",format:"vtt",default:true}]' % (base, base))
+    return (
+        f"a.id=\"1\";a.number=1;a.title=\"The Journey\\'s End\";"
+        f"b.id=\"2\";b.number=2;b.title=\"It Didn\\'t Have to Be Magic...\";"
+        f"return [{{episodes:[a,b,{{id:\"3\",number:3,title:\"Killing Magic\"}}],"
+        f'anilistId:154587,'
+        f'tracks:['
+        f'{{track:"ssub",providers:[{{provider:"sun",servers:['
+        f'{{server:"icarus",headers:{{Origin:"{base}/o",Referer:"{base}/o/"}},streams:[{{url:"{base}/m/icarus.m3u8",format:"hls"}}]}},'
+        f'{{server:"cloud",headers:{{Origin:"{base}/o2",Referer:"{base}/o2/"}},streams:[{{url:"{base}/m/cloud.m3u8",format:"hls"}}]}}]}}],'
+        + (subs if ep == 1 else 'subtitles:x') + '},'
+        f'{{track:"dub",providers:[{{provider:"sun",servers:['
+        f'{{server:"dubsrv",headers:{{Origin:"{base}/d",Referer:"{base}/d/"}},streams:[{{url:"{base}/m/dub.m3u8",format:"hls"}}]}}]}}],subtitles:[]}}'
+        f']}}]')
 
 
-class AniCli(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        fake = os.path.join(self.dir.name, "fake-ani-cli")
-        with open(fake, "w", encoding="utf-8") as f:
-            f.write(FAKE)
-        os.chmod(fake, 0o755)
-        self.env = {"MEDIATOR_ANI_CLI": fake}
+MASTER = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=12210742,RESOLUTION=1920x1080\n/v1080.m3u8\n" \
+         "#EXT-X-STREAM-INF:BANDWIDTH=674987,RESOLUTION=854x480\n/v480.m3u8\n"
 
-    def tearDown(self):
-        self.dir.cleanup()
+class MiruroSite(http.server.BaseHTTPRequestHandler):
+    """Search, watch pages and playlist hosts in one."""
+    base = ""
 
-    def ask(self, verb, env=None, **request):
-        return ask("ani-cli", verb, dict(request, deadline=30), **self.env, **(env or {}))[1]
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        if url.path == "/search":
+            return self.reply(200, SEARCH)
+        if url.path.startswith("/watch/") and url.path.endswith("/x"):
+            ep = int(urllib.parse.parse_qs(url.query).get("ep", ["1"])[0])
+            if ep == 99:
+                return self.reply(500, "no")
+            return self.reply(200, watch_page(MiruroSite.base, ep))
+        name = url.path.rsplit("/", 1)[-1]
+        if name.startswith("gone"):
+            return self.reply(404, "no")
+        return self.reply(200, MASTER)
 
-    def test_search_numbers_namesakes(self):
-        ids = [r["id"] for r in self.ask("search", query="show")["results"]]
-        self.assertEqual(ids, ["Show", "Show 2", "show#2"])
-        self.assertEqual(self.ask("search", query="nothing"), {"results": []})
+    def reply(self, status, body):
+        data = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
-    def test_single_result_is_named_from_history(self):
-        self.assertEqual(self.ask("search", query="Only")["results"], [{"id": "Only One", "title": "Only One"}])
-        self.assertEqual(self.ask("episodes", id="Only One")["episodes"], [{"id": "1", "number": "1", "title": ""}])
+    def log_message(self, *_):
+        pass
 
-    def test_episodes(self):
-        self.assertEqual([e["id"] for e in self.ask("episodes", id="Show 2")["episodes"]], ["1", "2"])
 
-    def test_resolve_prefers_one_file_then_the_last_server(self):
-        reply = self.ask("resolve", id="Show", episode="2")
-        self.assertEqual([s["server"] for s in reply["streams"]], ["whole", "split", "whole", "other"])
-        self.assertEqual(reply["anilist_id"], 101)
-        reply = self.ask("resolve", id="Show", episode="2", server="split")
-        self.assertEqual((reply["streams"][0]["server"], reply["streams"][0]["audio"]), ("split", "https://a/a.m3u8"))
-        reply = self.ask("resolve", id="Show", episode="2", quality="720p")
-        self.assertEqual(reply["streams"][0]["quality"], "720p")
+class Miruro(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MiruroSite)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        MiruroSite.base = f"http://127.0.0.1:{cls.server.server_port}"
 
-    def test_the_expected_show_is_found_among_namesakes(self):
-        self.assertEqual(self.ask("resolve", id="Twins", episode="1", anilist_id=102)["anilist_id"], 102)
-        self.assertIn("different show", self.ask("resolve", id="Twins", episode="1", anilist_id=999)["error"])
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
 
-    def test_a_respelled_title_is_still_found(self):
-        reply = self.ask("episodes", id="Renamed: The Show")
-        self.assertEqual([e["id"] for e in reply["episodes"]], ["1", "2"], reply)
-        reply = self.ask("resolve", id="Renamed: The Show", episode="2")
-        self.assertEqual(reply["anilist_id"], 102, reply)
-        self.assertIn("No exact match", self.ask("episodes", id="Renamed: Another")["error"])
+    def ask(self, verb, **request):
+        env = {"MEDIATOR_MIRURO_URL": MiruroSite.base, "no_proxy": "127.0.0.1"}
+        return ask("miruro", verb, dict(request, deadline=30), **env)[1]
 
-    def test_errors_are_explained(self):
-        self.assertIn("Invalid episode", self.ask("resolve", id="Show", episode="9")["error"])
-        self.assertIn("changed its output", self.ask("resolve", env={"FAKE_CHANGED": "1"}, id="Show", episode="1")["error"])
-        missing = ask("ani-cli", "search", {"query": "x"}, MEDIATOR_ANI_CLI="/nonexistent/ani-cli")[1]
-        self.assertIn("not installed", missing["error"])
+    def test_search_untangles_the_entries(self):
+        reply = self.ask("search", query="frieren")
+        self.assertEqual([(r["id"], r["title"]) for r in reply["results"]],
+                         [("tok1", "Frieren: Beyond Journeys End"), ("tok2", "Other Show")])
+        self.assertEqual(reply["results"][0]["description"], "An elf mage.")
+
+    def test_episodes_read_hoisted_and_inline_variables(self):
+        reply = self.ask("episodes", id="tok1")
+        self.assertEqual([(e["id"], e["number"]) for e in reply["episodes"]],
+                         [("1", "1"), ("2", "2"), ("3", "3")])
+        self.assertEqual(reply["episodes"][0]["title"], "The Journey's End")
+
+    def test_resolve_best_is_the_master_itself(self):
+        reply = self.ask("resolve", id="tok1", episode="1", quality="best")
+        best = reply["streams"][0]
+        self.assertEqual((best["server"], best["url"], best["height"], best["hls"]),
+                         ("icarus", f"{MiruroSite.base}/m/icarus.m3u8", 1080, True))
+        self.assertEqual(best["bandwidth"], 12210742)
+        self.assertTrue(best["subtitles"].endswith("/subs-ar.vtt"), best["subtitles"])  # the default one
+        self.assertEqual(reply["anilist_id"], 154587)
+        # the other server is offered behind it, with its own origin
+        self.assertEqual(reply["streams"][1]["server"], "cloud")
+        self.assertEqual(reply["streams"][1]["origin"], f"{MiruroSite.base}/o2")
+
+    def test_resolve_fixed_quality_takes_a_variant(self):
+        reply = self.ask("resolve", id="tok1", episode="2", quality="720")
+        best = reply["streams"][0]
+        # no 720 exists: the largest below (480) is answered, as its own address
+        self.assertEqual((best["height"], best["bandwidth"]), (480, 674987))
+        self.assertTrue(best["url"].endswith("/v480.m3u8") and best["quality"] == "480p")
+
+    def test_the_last_server_is_tried_first_and_skip_leaves_it_out(self):
+        reply = self.ask("resolve", id="tok1", episode="3", quality="best", server="cloud")
+        self.assertEqual(reply["streams"][0]["server"], "cloud")
+        reply = self.ask("resolve", id="tok1", episode="3", quality="best", skip=["cloud"])
+        self.assertFalse(any(s["server"] == "cloud" for s in reply["streams"]))
+
+    def test_dub_asks_the_dub_track(self):
+        reply = self.ask("resolve", id="tok1", episode="1", dub=True, quality="best")
+        self.assertEqual({s["server"] for s in reply["streams"]}, {"dubsrv"})
+
+    def test_the_saved_anilist_id_is_checked(self):
+        reply = self.ask("resolve", id="tok1", episode="1", quality="best", anilist_id=999)
+        self.assertIn("error", reply)
+        self.assertIn("search for it again", reply["error"])
+
+    def test_a_dead_site_is_explained(self):
+        # episode 99 answers 500: the sentence names the host, not a traceback
+        reply = self.ask("resolve", id="tok1", episode="99")
+        self.assertIn("error", reply)
+        self.assertIn("127.0.0.1", reply["error"])
 
 
 if __name__ == "__main__":

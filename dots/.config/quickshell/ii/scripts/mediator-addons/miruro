@@ -1,0 +1,446 @@
+#!/usr/bin/env -S python3 -I
+"""Mediator add-on: anime from miruro (https://miruro.tv).
+
+Miruro fronts AniList data: one watch page per season carries the episode list and, for
+the requested episode, every server's HLS master (1080p, sub and dub audio tracks) and
+subtitle files. It is a scraper: when the domain rotates (miruro.cx died in Nov 2026,
+miruro.tv is next) fix MEDIATOR_MIRURO_URL or this script. To keep your own copy, put it
+at ~/.config/mediator/addons/miruro, which wins over this one.
+
+    miruro info
+    miruro search    < {"query": "frieren"}
+    miruro episodes  < {"id": "<id from search>"}
+    miruro resolve   < {"id": "…", "episode": "3", "dub": false, "quality": "best",
+                        "server": "<last one used>", "anilist_id": 154587}
+
+An id is the show's watch token as miruro lists it. Every request may carry "deadline"
+(seconds) and "cache_dir". The reply is one JSON object; {"error": "…"} says what went
+wrong. Streams are answered best first: the server used last, then the soft-subbed ones
+(Japanese audio with selectable subtitles), then the hard-subbed, then the dub.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+BASE = "https://miruro.tv"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+      "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
+TIMEOUT = 15
+MAX_SERVERS = 4      # masters fetched per resolve; the rest are only named if asked again
+SPARE = 4.0          # seconds kept aside so our own explanation arrives before the kill
+
+SUB_KINDS = ("ssub", "sub")   # ssub: Japanese audio with selectable subtitles; sub: hard-subbed
+DUB_KINDS = ("dub",)
+
+
+class Failed(Exception):
+    pass
+
+
+class Budget:
+    """The request's deadline, minus a margin."""
+
+    def __init__(self, seconds):
+        self.end = time.monotonic() + max(float(seconds or 45) - SPARE, 5)
+
+    def left(self):
+        return self.end - time.monotonic()
+
+
+def get(url, headers, budget, attempts=2):
+    """GET once, twice when the site stumbles. A 4xx answer is raised as-is."""
+    last = None
+    for attempt in range(attempts):
+        if budget.left() < 1:
+            raise Failed("ran out of time")
+        request = urllib.request.Request(url, headers={"User-Agent": UA, **headers})
+        try:
+            with urllib.request.urlopen(request, timeout=min(TIMEOUT, max(budget.left(), 1))) as r:
+                return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            host = urllib.parse.urlparse(url).netloc or "miruro"
+            raise Failed(f"{host}: HTTP {e.code}: "
+                         + {403: "refused the request (blocked, or the site changed)",
+                            404: "has nothing at that address",
+                            429: "is rate limiting us"}.get(e.code, f"answered {e.code}")) from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = e
+            if attempt + 1 < attempts:
+                time.sleep(0.5)
+    raise Failed(f"could not reach {urllib.parse.urlparse(url).netloc or 'miruro'}: {last}")
+
+
+def unquote(text):
+    """A JS string literal's body with the common escapes resolved."""
+    return re.sub(r"\\(.)", r"\1", text)
+
+
+def balance(text, start, close="]"):
+    """Index just past the bracket block that opens at `start` (quotes and escapes counted)."""
+    depth, quote, i = 0, False, start
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == '"':
+                quote = False
+        elif ch == '"':
+            quote = True
+        elif ch == "[":
+            depth += 1
+        elif ch == close:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+
+def top_level(text):
+    """Split 'a,b,{…},c' on the commas that are not inside objects or strings."""
+    entries, depth, quote, current = [], 0, False, []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            current.append(ch)
+            if ch == "\\" and i + 1 < len(text):
+                current.append(text[i + 1])
+                i += 1
+            elif ch == '"':
+                quote = False
+        elif ch == '"':
+            quote = True
+            current.append(ch)
+        elif ch == "{":
+            depth += 1
+            current.append(ch)
+        elif ch == "}":
+            depth -= 1
+            current.append(ch)
+        elif ch == "," and depth == 0:
+            entries.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    entries.append("".join(current))
+    return [e for e in (e.strip() for e in entries) if e]
+
+
+# ── search: /search?q=… answers a server-rendered payload of AniList entries ────────
+def search_items(page):
+    start = page.find("items:[")
+    if start < 0:
+        raise Failed("the search page did not list any anime (the site may have changed)")
+    body = page[start + len("items:["):]
+    end = body.find("],entityItems")
+    if end >= 0:
+        body = body[:end]
+    out = []
+    for chunk in re.split(r'\},\{id:"', body):
+        chunk = chunk.lstrip().lstrip("{")
+        if not chunk.startswith('id:"'):
+            chunk = 'id:"' + chunk
+        found = re.search(r'\bid:"([^"]+)"', chunk)
+        if not found:
+            continue
+        item = {"id": found.group(1)}
+        title = re.search(r'title:\{([^}]*)\}', chunk)
+        names = title.group(1) if title else ""
+        english = re.search(r'english:"((?:[^"\\]|\\.)*)"', names)
+        romaji = re.search(r'romaji:"((?:[^"\\]|\\.)*)"', names)
+        item["title"] = unquote(english.group(1)) if english else (
+            unquote(romaji.group(1)) if romaji else item["id"])
+        counts = re.search(r'episode_counts:\{[^}]*sub:(\d+)', chunk)
+        if counts:
+            item["episodes"] = counts.group(1)
+        desc = re.search(r'description:"((?:[^"\\]|\\.)*)"', chunk)
+        if desc:
+            item["description"] = unquote(desc.group(1))[:400]
+        out.append(item)
+    return out
+
+
+# ── watch pages: one per season, with hoisted episode variables ─────────────────────
+def episode_object(text, name=""):
+    """One episode: inline `{id:"3",number:3,…}` or the assignments of a hoisted var."""
+    if name:
+        patterns = {"id": rf'\b{re.escape(name)}\.id="(\d+)"',
+                    "number": rf'\b{re.escape(name)}\.number=(\d+)',
+                    "title": rf'\b{re.escape(name)}\.title="((?:[^"\\]|\\.)*)"'}
+    else:
+        patterns = {"id": r'\bid:"(\d+)"', "number": r'\bnumber:(\d+)',
+                    "title": r'\btitle:"((?:[^"\\]|\\.)*)"'}
+    found = {}
+    for key, pattern in patterns.items():
+        hit = re.search(pattern, text)
+        if hit:
+            found[key] = hit.group(1)
+    if "id" not in found or "number" not in found:
+        return {}
+    out = {"id": found["id"], "number": found["number"]}
+    if "title" in found:
+        out["title"] = unquote(found["title"])
+    return out
+
+
+def episode_list(page):
+    start = page.find("episodes:[")
+    if start < 0:
+        raise Failed("the watch page did not list episodes (the site may have changed)")
+    end = balance(page, start + len("episodes:") - 1)
+    if end < 0:
+        raise Failed("the watch page's episode list did not end (the site may have changed)")
+    out = {}
+    for entry in top_level(page[start + len("episodes:["):end - 1]):
+        item = episode_object(entry) if entry.startswith("{") else episode_object(page, entry)
+        if item and item["id"].isdigit():
+            out[item["id"]] = item
+    episodes = sorted(out.values(), key=lambda e: int(e["number"]))
+    if not episodes:
+        raise Failed("the watch page listed no episodes")
+    return episodes
+
+
+# ── sources: tracks:[{track:"ssub",providers:[…],subtitles:[…]}] ─────────────────────
+def subtitle_url(group, hoisted):
+    """The track group's default (or first English) subtitle URL, '' when it has none."""
+    at = group.find("subtitles:[")
+    if at < 0:
+        return ""
+    tail = group[at + len("subtitles:["):]
+    if tail.lstrip().startswith("{"):
+        end = balance(group, at + len("subtitles:") - 1)
+        body = group[at + len("subtitles:"):end if end > 0 else len(group)]
+    else:  # a hoisted variable, e.g. subtitles:x
+        found = re.search(r'subtitles:([A-Za-z_$][\w$]*)', tail)
+        if not found:
+            return ""
+        hit = re.search(rf'\b{re.escape(found.group(1))}\s*=\s*[\[\(]', hoisted)
+        if not hit:
+            return ""
+        end = balance(hoisted, hit.end() - 1)
+        body = hoisted[hit.end():end if end > 0 else len(hoisted)]
+    subs = []
+    for chunk in re.split(r'\}\s*,\s*\{', body.strip().strip("[]()")):
+        chunk = chunk.strip().strip("{}")
+        language = re.search(r'language:"([^"]*)"', chunk)
+        file = re.search(r'(?:file|url):"([^"]+)"', chunk)
+        if not (language and file):
+            continue
+        subs.append({"language": language.group(1), "file": file.group(1),
+                     "default": bool(re.search(r'\bdefault:\s*true', chunk))})
+    for sub in subs:
+        if sub["default"]:
+            return sub["file"]
+    for sub in subs:
+        if sub["language"].lower().startswith("en"):
+            return sub["file"]
+    return subs[0]["file"] if subs else ""
+
+
+def servers(page, kinds):
+    """Candidate servers for the wanted track kinds, in the page's order."""
+    start = page.find("tracks:[")
+    if start < 0:
+        raise Failed("the watch page carried no sources (the site may have changed)")
+    end = balance(page, start + len("tracks:") - 1)
+    if end < 0:
+        raise Failed("the watch page's source list did not end (the site may have changed)")
+    body = page[start + len("tracks:["):end - 1]
+    hoisted = page[:start] + page[end:]
+    out = []
+    for group in re.split(r'\{track:"', body)[1:]:
+        kind = group[:group.find('"')] if '"' in group else ""
+        if kind not in kinds:
+            continue
+        subs = subtitle_url(group, hoisted)
+        providers_at = group.find("providers:[")
+        if providers_at < 0:
+            continue
+        providers = group[providers_at + len("providers:["):]
+        for provider in re.split(r'\{provider:"', providers)[1:]:
+            servers_at = provider.find("servers:[")
+            if servers_at < 0:
+                continue
+            servers_end = balance(provider, servers_at + len("servers:") - 1)
+            servers_body = provider[servers_at + len("servers:["):servers_end - 1 if servers_end > 0 else len(provider)]
+            for server in re.split(r'\{server:"', servers_body)[1:]:
+                name = server[:server.find('"')] if '"' in server else ""
+                if not name:
+                    continue
+                origin = re.search(r'Origin:"([^"]*)"', server)
+                referer = re.search(r'Referer:"([^"]*)"', server)
+                origin_url = origin.group(1) if origin else ""
+                referer_url = referer.group(1) if referer else (origin_url + "/" if origin_url else "")
+                urls = re.findall(r'url:"(https?://[^"]+)"', server)
+                if urls:
+                    out.append({"kind": kind, "server": name, "url": urls[0],
+                                "origin": origin_url, "referer": referer_url, "subtitles": subs})
+    if not out:
+        raise Failed(f"no {'/'.join(kinds)} servers were listed for this episode")
+    return out
+
+
+def variants(master, playlist):
+    """#EXT-X-STREAM-INF entries of a master playlist, tallest first."""
+    if "#EXTM3U" not in playlist:
+        return []
+    lines = [line.strip() for line in playlist.splitlines() if line.strip()]
+    out = []
+    for index, line in enumerate(lines):
+        if not line.startswith("#EXT-X-STREAM-INF") or index + 1 >= len(lines):
+            continue
+        uri = lines[index + 1]
+        if uri.startswith("#"):
+            continue
+        size = re.search(r"RESOLUTION=\d+x(\d+)", line)
+        rate = re.search(r"(?:AVERAGE-)?BANDWIDTH=(\d+)", line)
+        height = int(size.group(1)) if size else 0
+        out.append({"url": urllib.parse.urljoin(master, uri), "height": height,
+                    "bandwidth": int(rate.group(1)) if rate else 0})
+    return out
+
+
+def choose(vs, quality):
+    """The variant a fixed quality asks for: exact, else the largest below, else the smallest above."""
+    wanted = int(re.sub(r"\D", "", quality or "") or 0)
+    ranked = sorted(vs, key=lambda v: (-v["height"], -v["bandwidth"]))
+    if not wanted:
+        return None  # the master itself: mpv picks, and keeps its separate audio tracks
+    below = [v for v in ranked if v["height"] and v["height"] <= wanted]
+    if below:
+        return below[0]
+    above = [v for v in ranked if v["height"]]
+    return above[-1] if above else ranked[0]
+
+
+def fetch_master(server, budget):
+    """The master playlist of one server, '' when it does not answer in time."""
+    if budget.left() < 2:
+        return ""
+    headers = {"Referer": server["referer"] or f"{BASE}/"}
+    if server["origin"]:
+        headers["Origin"] = server["origin"]
+    try:
+        return get(server["url"], headers, budget, attempts=1)
+    except Failed:
+        return ""
+
+
+def anilist_of(page):
+    found = re.search(r'\banilistId:(\d+)', page)
+    return int(found.group(1)) if found else 0
+
+
+def search(request):
+    query = str(request.get("query") or "").strip()
+    if not query:
+        raise Failed("enter an anime title to search")
+    budget = Budget(request.get("deadline"))
+    url = BASE_URL() + "/search?" + urllib.parse.urlencode({"q": query})
+    items = search_items(get(url, {"Accept": "text/html,*/*"}, budget))
+    return {"results": [{"id": i["id"], "title": i["title"], "description": i.get("description", "")}
+                        for i in items]}
+
+
+def episodes(request):
+    show_id = str(request.get("id") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", show_id):
+        raise Failed("invalid title id")
+    budget = Budget(request.get("deadline"))
+    return {"episodes": episode_list(watch(show_id, 1, budget))}
+
+
+def watch(show_id, episode, budget):
+    url = BASE_URL() + f"/watch/{urllib.parse.quote(show_id)}/x?ep={int(episode)}"
+    return get(url, {"Accept": "text/html,*/*", "Referer": BASE_URL() + "/"}, budget)
+
+
+def resolve(request):
+    show_id = str(request.get("id") or "").strip()
+    episode = str(request.get("episode") or "")
+    if not re.fullmatch(r"\d+", episode):
+        raise Failed(f"bad episode number '{episode}'")
+    episode = int(episode)
+    dub = bool(request.get("dub"))
+    quality = str(request.get("quality") or "best").lower()
+    last = str(request.get("server") or "")
+    skip = [str(s) for s in request.get("skip") or []]
+    expected = int(request.get("anilist_id") or 0)
+    budget = Budget(request.get("deadline"))
+
+    page = watch(show_id, episode, budget)
+    found = anilist_of(page)
+    if expected and found and found != expected:
+        raise Failed(f"this show is AniList {found}, not the {expected} that was saved; "
+                     "search for it again")
+    kinds = DUB_KINDS if dub else list(SUB_KINDS)
+    # the server used last is tried first: the same host most likely still has the episode
+    candidates = servers(page, kinds)
+    candidates.sort(key=lambda s: s["server"] != last)
+    streams = []
+    for server in candidates:
+        if len(streams) >= MAX_SERVERS or budget.left() < 2:
+            break
+        if server["server"] in skip:
+            continue
+        text = fetch_master(server, budget)
+        if not text:
+            continue
+        vs = variants(server["url"], text)
+        if not vs:
+            continue
+        picked = choose(vs, quality)
+        tallest = max((v["height"] for v in vs if v["height"]), default=0)
+        if picked is None:
+            stream = {"url": server["url"], "quality": f"{tallest}p" if tallest else "auto",
+                      "height": tallest, "bandwidth": max((v["bandwidth"] for v in vs), default=0)}
+        else:
+            stream = {"url": picked["url"], "quality": f"{picked['height']}p",
+                      "height": picked["height"], "bandwidth": picked["bandwidth"]}
+        streams.append({**stream, "referer": server["referer"], "origin": server["origin"],
+                        "subtitles": server["subtitles"], "server": server["server"], "hls": True})
+    if not streams:
+        raise Failed(f"no playable {'dub' if dub else 'subbed'} server answered for episode {episode}")
+    reply = {"streams": streams}
+    if found:
+        reply["anilist_id"] = found
+    return reply
+
+
+def BASE_URL():
+    return (os.environ.get("MEDIATOR_MIRURO_URL") or BASE).rstrip("/")
+
+
+def main(argv):
+    verb = argv[1] if len(argv) > 1 else ""
+    if verb == "info":
+        return {"api": 1, "name": "miruro", "label": "Anime (miruro)", "provides": ["anime"],
+                "needs": []}
+    handler = {"search": search, "episodes": episodes, "resolve": resolve}.get(verb)
+    if not handler:
+        raise Failed(f"unknown request '{verb}'")
+    try:
+        request = json.load(sys.stdin)
+    except ValueError:
+        raise Failed("the request was not JSON") from None
+    if not isinstance(request, dict):
+        raise Failed("the request was not a JSON object")
+    return handler(request)
+
+
+if __name__ == "__main__":
+    try:
+        reply, code = main(sys.argv), 0
+    except Failed as error:
+        reply, code = {"error": str(error)}, 1
+    print(json.dumps(reply))
+    sys.exit(code)
