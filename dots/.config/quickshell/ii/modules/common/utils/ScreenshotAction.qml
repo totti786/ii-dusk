@@ -27,6 +27,20 @@ Singleton {
     property string imageSearchEngineBaseUrl: Config.options.search.imageSearch.imageSearchEngineBaseUrl
     property string fileUploadApiEndpoint: "https://uguu.se/upload"
 
+    function tempPng(label: string): string {
+        return Directories.screenshotTemp + "/snip-" + label + "-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".png";
+    }
+
+    function pngCommand(source: string, target: string, x: real, y: real, w: real, h: real): var {
+        if (w <= 0 && h <= 0 && source.toLowerCase().endsWith(".png")) {
+            return ["bash", "-c", 'umask 077; mkdir -p -- "$(dirname -- "$2")" && cp -- "$1" "$2"',
+                "screenshot", source, target];
+        }
+        const crop = [Math.round(w), Math.round(h), Math.round(x), Math.round(y)];
+        return ["bash", "-c", 'umask 077; mkdir -p -- "$(dirname -- "$2")" && if [ "$3" -gt 0 ] && [ "$4" -gt 0 ]; then magick "$1" -crop "${3}x${4}+${5}+${6}" +repage "png:$2"; else magick "$1" "png:$2"; fi',
+            "screenshot", source, target, ...crop.map(String)];
+    }
+
     function playShutterSound(action) {
         if (action === ScreenshotAction.Action.Record || action === ScreenshotAction.Action.RecordWithSound)
             return;
@@ -63,7 +77,6 @@ Singleton {
         const uploadAndGetUrl = filePath => {
             return `curl -sF files[]=@'${StringUtils.shellSingleQuoteEscape(filePath)}' ${root.fileUploadApiEndpoint} | jq -r '.files[0].url'`;
         };
-        const annotationCommand = `${Config.options.regionSelector.annotation.useSatty ? "satty" : "swappy"} -f -`;
         switch (action) {
         case ScreenshotAction.Action.Copy:
             const copyNotify = (!(Config.options.regionSelector.enableOverlay ?? true) && (Config.options.regionSelector.copyNotification ?? false))
@@ -85,9 +98,11 @@ Singleton {
                         ${cleanup}`];
             }
             break;
-        case ScreenshotAction.Action.Edit:
-            return ["bash", "-c", `${cropToStdout} | ${annotationCommand} && ${cleanup}`];
-            break;
+        case ScreenshotAction.Action.Edit: {
+            const editPath = root.tempPng("edit");
+            const escapedPath = StringUtils.shellSingleQuoteEscape(editPath);
+            return ["bash", "-c", `umask 077; ${cropToStdout} > '${escapedPath}' && qs -c ii ipc call region editImage '${escapedPath}' true && ${cleanup}`];
+        }
         case ScreenshotAction.Action.Search:
             return ["bash", "-c", `${cropInPlace} && xdg-open "${root.imageSearchEngineBaseUrl}$(${uploadAndGetUrl(screenshotPath)})" && ${cleanup}`];
             break;

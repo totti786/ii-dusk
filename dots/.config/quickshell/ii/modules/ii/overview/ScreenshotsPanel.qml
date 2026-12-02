@@ -119,10 +119,10 @@ Item {
     function editSelected(): bool {
         if (root.selectedEntry.length === 0)
             return false;
-        const path = root.savedPath();
-        const directory = StringUtils.shellSingleQuoteEscape(`${Directories.pictures}/Screenshots`);
+        const path = `${Directories.screenshotTemp}/snip-history-${Date.now()}.png`;
+        const directory = StringUtils.shellSingleQuoteEscape(Directories.screenshotTemp);
         const escapedPath = StringUtils.shellSingleQuoteEscape(path);
-        Quickshell.execDetached(["bash", "-c", `mkdir -p '${directory}' && ${root.decodeCommand(path)} && exec swappy -f '${escapedPath}'`]);
+        Quickshell.execDetached(["bash", "-c", `umask 077; mkdir -p '${directory}' && ${root.decodeCommand(path)} && qs -c ii ipc call region editImage '${escapedPath}' true`]);
         root.showNotice(Translation.tr("Opening screenshot editor…"));
         return true;
     }
