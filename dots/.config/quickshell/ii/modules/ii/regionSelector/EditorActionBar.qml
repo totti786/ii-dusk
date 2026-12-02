@@ -14,6 +14,7 @@ Toolbar {
 
     padding: 6
     spacing: 4
+    colBackground: Appearance.colors.colSurfaceContainer
     implicitHeight: 56
     width: implicitWidth
     height: implicitHeight
@@ -36,6 +37,7 @@ Toolbar {
     signal pinRequested()
     signal scrollRequested()
     property bool canScroll: false
+    property bool textPanelOpen: false
     signal openWithRequested()
     signal searchRequested()
     signal copyPathRequested()
@@ -126,23 +128,14 @@ Toolbar {
         }
     }
 
-    // Size: the one number this bar is about, on its own tonal slab.
-    Rectangle {
+    RegionSizeLabel {
         Layout.alignment: Qt.AlignVCenter
-        Layout.rightMargin: 4
-        implicitWidth: sizeLabel.implicitWidth + 28
-        implicitHeight: 44
-        radius: actionBar.sharp ? 0 : height / 2
-        color: Appearance.colors.colPrimaryContainer
-
-        RegionSizeLabel {
-            id: sizeLabel
-            anchors.centerIn: parent
-            sizeW: actionBar.physW
-            sizeH: actionBar.physH
-            digitSize: 24
-            colDigits: Appearance.colors.colOnPrimaryContainer
-        }
+        Layout.leftMargin: 10
+        Layout.rightMargin: 8
+        sizeW: actionBar.physW
+        sizeH: actionBar.physH
+        digitSize: 16
+        colDigits: Appearance.colors.colOnSurfaceVariant
     }
 
     ActionButton {
@@ -164,7 +157,8 @@ Toolbar {
     }
     IconAction {
         symbolName: "document_scanner"
-        tip: Translation.tr("Extract Text")
+        tip: actionBar.textPanelOpen ? Translation.tr("Close text panel") : Translation.tr("Extract text")
+        toggled: actionBar.textPanelOpen
         onClicked: actionBar.extractTextRequested()
     }
 

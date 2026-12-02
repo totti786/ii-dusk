@@ -162,9 +162,9 @@ Item {
     property real previewW: Math.min(maxPreviewWidth, maxPreviewHeight * regionAspect)
     property real previewH: previewW / regionAspect
 
-    property real toolbarBtnHeight: 48
-    property real toolbarSpacing: 8
-    property real toolbarPadding: 8
+    property real toolbarBtnHeight: 42
+    property real toolbarSpacing: 4
+    property real toolbarPadding: 6
     property real toolbarH: toolbarBtnHeight + toolbarPadding * 2
     readonly property real columnSpacing: 8
 
@@ -490,15 +490,6 @@ Item {
                 }
             }
         }
-
-        // Border frame overlay
-        Rectangle {
-            anchors.fill: parent
-            radius: imageCard.radius
-            color: "transparent"
-            border.width: 5
-            border.color: Qt.darker(Appearance.colors.colPrimaryContainer, 1.4)
-        }
     }
 
     // Toolbar — pill without border, buttons in the primary-container voice.
@@ -508,8 +499,8 @@ Item {
         height: root.toolbarH
         width: implicitWidth
         implicitWidth: buttonRow.implicitWidth + root.toolbarPadding * 2
-        radius: height / 2
-        color: Appearance.colors.colLayer0
+        radius: Appearance.rounding.full
+        color: Appearance.colors.colSurfaceContainerHigh
         opacity: Math.max(0, Math.min(1, 1 + (root.toolbarOffset + root.swipeOffset) / (root.implicitWidth * 0.8)))
         transform: Translate {
             x: root.toolbarOffset + root.swipeOffset
@@ -542,13 +533,15 @@ Item {
 
             OverlayButton {
                 size: root.toolbarBtnHeight
-                symbol: "keyboard_double_arrow_left"
+                symbol: "close"
+                tip: Translation.tr("Close preview")
                 onClicked: root._startClose()
             }
 
             OverlayButton {
                 size: root.toolbarBtnHeight
                 symbol: root.savedPath ? "folder_open" : "save"
+                emphasized: true
                 label: root.savedPath ? Translation.tr("Show in Files") : Translation.tr("Save")
                 enabled: !!root.savedPath || !!root.preparedPath
                 onClicked: {
@@ -637,9 +630,11 @@ Item {
         Accessible.name: label || tip
         opacity: enabled ? 1 : 0.45
         property bool danger: false
+        property bool emphasized: false
         readonly property bool hot: btnHover.hovered
         readonly property bool sharp: Appearance.rounding.scale === 0
-        readonly property color colContent: danger && hot ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnPrimaryContainer
+        readonly property color colContent: danger && hot ? Appearance.colors.colOnErrorContainer
+            : emphasized ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurfaceVariant
 
         height: size
         width: label.length > 0 ? btnRow.implicitWidth + 32 : size
@@ -647,9 +642,11 @@ Item {
         color: {
             if (danger && hot)
                 return btnTap.pressed ? Appearance.colors.colErrorContainerActive : Appearance.colors.colErrorContainerHover;
+            if (emphasized)
+                return btnTap.pressed ? Appearance.colors.colPrimaryActive : hot ? Appearance.colors.colPrimaryHover : Appearance.colors.colPrimary;
             if (btnTap.pressed)
-                return Appearance.colors.colPrimaryContainerActive;
-            return hot ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainer;
+                return Appearance.colors.colSurfaceContainerHighestActive;
+            return hot ? Appearance.colors.colSurfaceContainerHighest : "transparent";
         }
         scale: btnTap.pressed ? 0.95 : 1
 

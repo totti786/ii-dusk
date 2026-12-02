@@ -77,15 +77,15 @@ PanelWindow {
     Rectangle {
         id: card
         anchors.fill: parent
-        radius: Appearance.rounding.large
-        color: Appearance.colors.colSurfaceContainer
-        implicitHeight: controls.implicitHeight + 24
+        radius: Appearance.rounding.verylarge
+        color: Appearance.colors.colSurfaceContainerHigh
+        implicitHeight: controls.implicitHeight + 28
 
         ColumnLayout {
             id: controls
             anchors.fill: parent
-            anchors.margins: 12
-            spacing: 8
+            anchors.margins: 14
+            spacing: 10
 
             StyledText {
                 text: Translation.tr("Scrolling screenshot")
@@ -114,6 +114,9 @@ PanelWindow {
                     centerContent: true
                     materialIcon: "add"
                     mainText: Translation.tr("Add frame")
+                    colBackground: Appearance.colors.colSecondaryContainer
+                    colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                    buttonRadius: Appearance.rounding.full
                     enabled: !finishProc.running
                     onClicked: root.takeFrame()
                 }
@@ -122,6 +125,10 @@ PanelWindow {
                     centerContent: true
                     materialIcon: "check"
                     mainText: Translation.tr("Finish")
+                    colText: Appearance.colors.colOnPrimary
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    buttonRadius: Appearance.rounding.full
                     enabled: root.frameCount > 0 && !finishProc.running
                     onClicked: {
                         finishProc.destination = ScreenshotAction.tempPng("scroll");

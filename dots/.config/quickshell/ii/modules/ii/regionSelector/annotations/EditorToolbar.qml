@@ -37,6 +37,7 @@ Toolbar {
 
     padding: 6
     spacing: 6
+    colBackground: Appearance.colors.colSurfaceContainer
     implicitHeight: toolbar.buttonSize + 8 + padding * 2
 
     // ── History ─────────────────────────────────────────────────────────

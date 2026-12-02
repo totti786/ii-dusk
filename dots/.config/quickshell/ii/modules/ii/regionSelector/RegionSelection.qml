@@ -21,7 +21,7 @@ import Quickshell.Hyprland
 PanelWindow {
     id: root
     visible: GlobalStates.regionSelectorOpen && root.preparationDone
-    color: "transparent"
+    color: root.inlineEditorActive ? Qt.alpha(Appearance.colors.colLayer1Base, 1) : "transparent"
     WlrLayershell.namespace: "quickshell:regionSelector"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
@@ -639,8 +639,10 @@ PanelWindow {
     }
 
     function extractText() {
-        if (ocrProcess.running || root.exporting)
+        if (ocrProcess.running || root.exporting || exportEncodeProcess.running || exportEncodeTimer.pendingResult) {
+            root.ocrVisible = true;
             return;
+        }
         root.ocrText = "";
         root.ocrError = "";
         root.ocrVisible = true;
@@ -1064,7 +1066,12 @@ PanelWindow {
         stdout: StdioCollector {
             id: imageDimensionCollector
             onStreamFinished: {
-                imageRegions = RegionFunctions.filterImageRegions(JSON.parse(imageDimensionCollector.text), root.windowRegions);
+                try {
+                    const regions = JSON.parse(imageDimensionCollector.text || "[]");
+                    root.imageRegions = RegionFunctions.filterImageRegions(regions, root.windowRegions);
+                } catch (error) {
+                    root.imageRegions = [];
+                }
             }
         }
     }
@@ -1187,17 +1194,14 @@ PanelWindow {
     // into the "frozen" screen.
     // cache: false because screenshotPath is a constant path reused on every
     // activation, so a cached pixmap would serve the previous frame.
-    Rectangle {
-        anchors.fill: parent
-        color: "#b0000000"
-        visible: root.importedImage
-    }
-
     Image {
         id: freezeFrame
-        opacity: root.importedImage ? 0 : 1
-        anchors.fill: parent
-        fillMode: root.importedImage ? Image.PreserveAspectFit : Image.Stretch
+        // Show the whole source in the picker and when drawing a new crop.
+        opacity: (root.inlineEditorActive ? root.currentTool === "recrop" : !root.importedImage) ? 1 : 0
+        x: root.fittedImageX
+        y: root.fittedImageY
+        width: root.fittedImageWidth
+        height: root.fittedImageHeight
         cache: false
         asynchronous: true
         onStatusChanged: root.frameMaybeReady()
@@ -1212,6 +1216,7 @@ PanelWindow {
 
     Shortcut {
         sequence: "Escape"
+        enabled: !root.inlineEditorActive
         onActivated: root.dismiss()
     }
 
@@ -1223,10 +1228,11 @@ PanelWindow {
     MouseArea {
         id: mouseArea
         anchors.fill: parent
-        cursorShape: root.inlineEditorActive ? Qt.ArrowCursor : Qt.CrossCursor
+        // The mask and snap guides belong to the region picker.
+        visible: !root.inlineEditorActive
+        cursorShape: Qt.CrossCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         hoverEnabled: true
-        enabled: !root.inlineEditorActive
 
         // Controls
         onPressed: mouse => {
@@ -1314,12 +1320,11 @@ PanelWindow {
                 regionY: root.regionY
                 regionWidth: root.regionWidth
                 regionHeight: root.regionHeight
-                mouseX: root.inlineEditorActive ? (root.editorRegionX + root.editorRegionW) : mouseArea.mouseX
-                mouseY: root.inlineEditorActive ? (root.editorRegionY + root.editorRegionH) : mouseArea.mouseY
+                mouseX: mouseArea.mouseX
+                mouseY: mouseArea.mouseY
                 color: root.selectionBorderColor
                 overlayColor: root.overlayColor
                 breathingBorderOnly: root.phase === RegionSelection.Phase.Post
-                showDimensions: !root.inlineEditorActive
             }
         }
 
@@ -1337,7 +1342,7 @@ PanelWindow {
         // The thing to the bottom-right with an icon
         CursorGuide {
             z: 9999
-            visible: root.phase === RegionSelection.Phase.Select && !root.inlineEditorActive
+            visible: root.phase === RegionSelection.Phase.Select
             x: root.dragging ? root.regionX + root.regionWidth : mouseArea.mouseX
             y: root.dragging ? root.regionY + root.regionHeight : mouseArea.mouseY
             action: root.action
@@ -1429,7 +1434,7 @@ PanelWindow {
             z: 10
             width: implicitWidth
             height: implicitHeight
-            visible: root.phase === RegionSelection.Phase.Select && !root.inlineEditorActive
+            visible: root.phase === RegionSelection.Phase.Select
             anchors {
                 horizontalCenter: parent.horizontalCenter
                 bottom: parent.bottom
@@ -1473,6 +1478,12 @@ PanelWindow {
         }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        visible: root.inlineEditorActive && root.currentTool === "recrop"
+        color: Qt.alpha(root.color, 0.42)
+    }
+
     // Inline editor overlay — instantiated only when the user enters annotate
     // mode so screenshot-open isn't paying for canvases, handles, and toolbars.
     Loader {
@@ -1505,7 +1516,11 @@ PanelWindow {
             }
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Escape) {
-                root.dismiss();
+                if (root.ocrVisible)
+                    root.ocrVisible = false;
+                else
+                    root.dismiss();
+                event.accepted = true;
             } else if ((event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_Z) {
                 root.redo();
                 event.accepted = true;
@@ -1526,11 +1541,11 @@ PanelWindow {
             }
         }
 
-        // Darken everything outside the selected region
-        Rectangle {
-            anchors.fill: parent
-            color: "#00000000"
-            // No darken needed; the freeze frame still shows the frozen screen
+        StyledRectangularShadow {
+            target: editorContent
+            visible: editorContent.visible && root.currentTool !== "recrop"
+            blur: 24
+            offset: Qt.vector2d(0, 8)
         }
 
         // Selected region with screenshot
@@ -2466,9 +2481,6 @@ PanelWindow {
                 required property var modelData
 
                 readonly property int hitSize: 30
-                // The dashed selection border is drawn 6px outside the true
-                // region (borderWidth 1 + 5, see RectCornersSelectionDetails);
-                // centre the grips on that visible line, not the raw edge.
                 readonly property real outset: 6
                 z: 9999
                 visible: !root.exporting && root.editingTextId === null && root.currentTool !== "recrop"
@@ -2483,9 +2495,9 @@ PanelWindow {
                 id: regionGrip
                 readonly property bool corner: modelData.ax !== 0.5 && modelData.ay !== 0.5
                 readonly property bool horizontalEdge: modelData.ax === 0.5
-                readonly property int thickness: 5
-                readonly property int arm: 22
-                readonly property int bar: 30
+                readonly property int thickness: 4
+                readonly property int arm: 18
+                readonly property int bar: 24
                 // Arms point into the selection.
                 readonly property int dirX: modelData.ax === 0 ? 1 : -1
                 readonly property int dirY: modelData.ay === 0 ? 1 : -1
@@ -2856,7 +2868,13 @@ PanelWindow {
             onCopyRequested: root.finalizeScreenshot(false)
             onSaveRequested: root.finalizeScreenshot(true)
             onSaveAsRequested: root.finalizeScreenshotAs()
-            onExtractTextRequested: root.extractText()
+            textPanelOpen: root.ocrVisible
+            onExtractTextRequested: {
+                if (root.ocrVisible)
+                    root.ocrVisible = false;
+                else
+                    root.extractText();
+            }
             onPinRequested: root.pinScreenshot()
             canScroll: !root.importedImage && root.annotations.length === 0
             onScrollRequested: root.scrollRequested(`${Math.round(root.editorRegionX + root.monitorOffsetX)},${Math.round(root.editorRegionY + root.monitorOffsetY)} ${Math.round(root.editorRegionW)}x${Math.round(root.editorRegionH)}`)
@@ -2866,50 +2884,177 @@ PanelWindow {
             onCancelRequested: root.dismiss()
         }
 
-        Dialog {
-            id: ocrDialog
-            parent: editorOverlay
-            anchors.centerIn: parent
-            width: Math.min(parent.width - 32, 520)
-            height: Math.min(parent.height - 32, 440)
-            modal: true
-            visible: root.ocrVisible
-            title: Translation.tr("Screenshot text")
-            onClosed: root.ocrVisible = false
-            contentItem: ColumnLayout {
-                StyledText {
-                    Layout.fillWidth: true
-                    visible: !root.ocrText
-                    wrapMode: Text.WordWrap
-                    text: root.ocrError || Translation.tr("Reading text…")
-                    color: Appearance.colors.colOnSurface
+        Loader {
+            id: ocrPanel
+            active: root.ocrVisible && !root.exporting
+            z: actionBar.z + 2
+
+            readonly property real inset: 16
+            readonly property real topLimit: editorOverlay.editorToolbarAtBottom
+                ? inset : editorToolbarRow.y + editorToolbarRow.height + inset
+            readonly property real bottomLimit: editorOverlay.editorToolbarAtBottom
+                ? editorToolbarRow.y - inset : editorOverlay.height - inset
+            readonly property real selectionRight: root.editorRegionX + root.editorRegionW
+            readonly property real selectionBottom: root.editorRegionY + root.editorRegionH
+            readonly property bool fitsRight: selectionRight + width + inset * 2 <= editorOverlay.width
+            readonly property bool fitsLeft: root.editorRegionX >= width + inset * 2
+
+            width: Math.max(1, Math.min(380, editorOverlay.width - inset * 2))
+            readonly property int displayLines: root.ocrText.split("\n").reduce((total, line) => total + Math.max(1, Math.ceil(line.length / 45)), 0)
+            readonly property real preferredHeight: root.ocrText ? Math.max(176, 136 + displayLines * 22) : 176
+            height: Math.max(1, Math.min(388, preferredHeight, bottomLimit - topLimit))
+            x: fitsRight ? selectionRight + inset
+                : fitsLeft ? root.editorRegionX - width - inset
+                : editorOverlay.width - width - inset
+            y: {
+                const maximum = Math.max(topLimit, bottomLimit - height);
+                if (fitsRight || fitsLeft)
+                    return Math.max(topLimit, Math.min(root.editorRegionY, maximum));
+                const below = Math.max(selectionBottom, actionBar.y + actionBar.height) + inset;
+                if (below <= maximum)
+                    return below;
+                const above = Math.min(root.editorRegionY, actionBar.y) - height - inset;
+                if (above >= topLimit)
+                    return above;
+                const roomAboveActions = actionBar.y - height - inset;
+                return Math.max(topLimit, Math.min(maximum, roomAboveActions));
+            }
+
+            sourceComponent: FocusScope {
+                id: ocrCard
+
+                function close() {
+                    root.ocrVisible = false;
+                    editorOverlay.forceActiveFocus();
                 }
-                ScrollView {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: !!root.ocrText
-                    TextArea {
-                        readOnly: true
-                        selectByMouse: true
-                        wrapMode: TextEdit.Wrap
-                        text: root.ocrText
-                        color: Appearance.colors.colOnSurface
-                        selectionColor: Appearance.colors.colPrimary
-                        selectedTextColor: Appearance.colors.colOnPrimary
+
+                Component.onCompleted: ocrCard.forceActiveFocus()
+                Keys.onEscapePressed: ocrCard.close()
+
+                StyledRectangularShadow { target: ocrSurface }
+
+                Rectangle {
+                    id: ocrSurface
+                    anchors.fill: parent
+                    radius: Appearance.rounding.verylarge
+                    color: Appearance.colors.colSurfaceContainerHigh
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.AllButtons
+                    onWheel: wheel => { wheel.accepted = true; }
+                }
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        spacing: 10
+
+                        MaterialSymbol {
+                            text: "document_scanner"
+                            iconSize: 20
+                            color: Appearance.colors.colPrimary
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Screenshot text")
+                            font.pixelSize: Appearance.font.pixelSize.normal
+                            font.weight: Font.DemiBold
+                            color: Appearance.colors.colOnSurface
+                            elide: Text.ElideRight
+                        }
+                        RippleButtonWithIcon {
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            centerContent: true
+                            mainText: ""
+                            materialIcon: "close"
+                            iconPixelSize: 18
+                            Accessible.name: Translation.tr("Close text panel")
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: "transparent"
+                            colBackgroundHover: Appearance.colors.colSurfaceContainerHighest
+                            colText: Appearance.colors.colOnSurfaceVariant
+                            onClicked: ocrCard.close()
+                        }
                     }
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignRight
-                    RippleButton {
-                        text: Translation.tr("Copy all")
-                        buttonText: text
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        radius: Appearance.rounding.normal
+                        color: Appearance.colors.colSurfaceContainerLow
+
+                        RowLayout {
+                            anchors.centerIn: parent
+                            width: Math.max(1, parent.width - 32)
+                            spacing: 10
+                            visible: !root.ocrText
+
+                            MaterialLoadingIndicator {
+                                visible: !root.ocrError
+                                Layout.preferredWidth: 24
+                                Layout.preferredHeight: 24
+                            }
+                            StyledText {
+                                Layout.fillWidth: true
+                                color: Appearance.colors.colOnSurfaceVariant
+                                wrapMode: Text.WordWrap
+                                text: root.ocrError || Translation.tr("Reading text…")
+                                Accessible.role: Accessible.StaticText
+                            }
+                        }
+
+                        ScrollView {
+                            anchors.fill: parent
+                            visible: !!root.ocrText
+                            padding: 4
+                            clip: true
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            ScrollBar.vertical: StyledScrollBar {}
+                            Component.onCompleted: contentItem.boundsBehavior = Flickable.StopAtBounds
+
+                            StyledTextArea {
+                                id: recognizedText
+                                text: root.ocrText
+                                readOnly: true
+                                selectByMouse: true
+                                wrapMode: TextEdit.Wrap
+                                padding: 12
+                                background: null
+                                color: Appearance.colors.colOnSurface
+                                Accessible.name: Translation.tr("Recognized text")
+
+                                Keys.onPressed: event => {
+                                    if (event.matches(StandardKey.Copy)) {
+                                        if (selectedText)
+                                            copy();
+                                        event.accepted = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RippleButtonWithIcon {
+                        Layout.alignment: Qt.AlignRight
+                        implicitHeight: 38
+                        centerContent: true
+                        mainText: Translation.tr("Copy all")
+                        materialIcon: "content_copy"
+                        iconPixelSize: 18
+                        buttonRadius: Appearance.rounding.full
+                        colText: Appearance.colors.colOnPrimary
+                        colBackground: Appearance.colors.colPrimary
+                        colBackgroundHover: Appearance.colors.colPrimaryHover
                         enabled: !!root.ocrText
                         onClicked: Quickshell.execDetached(["bash", "-c", 'printf %s "$1" | wl-copy', "screenshot-ocr", root.ocrText])
-                    }
-                    RippleButton {
-                        text: Translation.tr("Close")
-                        buttonText: text
-                        onClicked: ocrDialog.close()
                     }
                 }
             }
@@ -2996,13 +3141,14 @@ PanelWindow {
             width: implicitWidth
             height: implicitHeight
             focus: root.inlineEditorActive
-            anchors.horizontalCenter: parent.horizontalCenter
+            x: Math.max(8, Math.min(root.editorRegionX + root.editorRegionW / 2 - width / 2, root.screen.width - width - 8))
 
             y: {
-                if (!root.inlineEditorActive) {
-                    return editorOverlay.editorToolbarAtBottom ? root.screen.height : -height;
+                if (editorOverlay.editorToolbarAtBottom) {
+                    const belowActions = root.editorRegionY + root.editorRegionH + actionBar.implicitHeight + 28;
+                    return Math.min(root.screen.height - height - 8, belowActions);
                 }
-                return editorOverlay.editorToolbarAtBottom ? (root.screen.height - height - 8) : 8;
+                return Math.max(8, root.editorRegionY - height - 12);
             }
             opacity: root.inlineEditorActive ? 1 : 0
             Behavior on y {

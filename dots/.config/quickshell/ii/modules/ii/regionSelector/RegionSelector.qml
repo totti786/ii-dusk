@@ -106,13 +106,38 @@ Scope {
                 onTriggered: monitorScope.stickyLoaded = true
             }
 
-            TempScreenshotProcess {
+            Process {
                 id: captureProc
-                running: false
-                screen: monitorScope.modelData
-                screenshotDir: Directories.screenshotTemp
-                format: "ppm"
-                screenshotPath: `${Directories.screenshotTemp}/image-${monitorScope.modelData.name}-${startedToken}.ppm`
+                property int pendingToken: 0
+                property int activeToken: 0
+                property int completedToken: 0
+                property string screenshotPath: ""
+
+                function startNext() {
+                    if (running || !pendingToken)
+                        return;
+                    const previous = screenshotPath;
+                    activeToken = pendingToken;
+                    pendingToken = 0;
+                    completedToken = 0;
+                    screenshotPath = Directories.screenshotTemp + "/image-" + monitorScope.modelData.name + "-" + Date.now() + "-" + activeToken + ".ppm";
+                    command = ["bash", "-c", 'umask 077; mkdir -p -- "$1" && exec grim -t ppm -o "$2" "$3"',
+                        "screenshot", Directories.screenshotTemp, monitorScope.modelData.name, screenshotPath];
+                    running = true;
+                    if (previous)
+                        Quickshell.execDetached(["bash", "-c", 'sleep 2; rm -f -- "$1"', "screenshot", previous]);
+                }
+
+                onExited: code => {
+                    if (pendingToken) {
+                        Qt.callLater(startNext);
+                    } else if (code === 0) {
+                        completedToken = activeToken;
+                    } else if (activeToken === root.captureToken && !root.importedPath && monitorScope.monitorIsFocused) {
+                        root.dismiss();
+                        Quickshell.execDetached(["notify-send", Translation.tr("Could not capture this display")]);
+                    }
+                }
             }
 
             Connections {
@@ -120,10 +145,8 @@ Scope {
                 function onCaptureTokenChanged() {
                     if (!monitorScope.monitorWantsSelector || root.importedPath)
                         return;
-                    const previous = captureProc.screenshotPath;
-                    captureProc.recapture(root.captureToken);
-                    if (previous && previous !== GlobalStates.screenshotOverlayImagePath)
-                        Quickshell.execDetached(["bash", "-c", 'sleep 2; rm -f -- "$1"', "screenshot", previous]);
+                    captureProc.pendingToken = root.captureToken;
+                    captureProc.startNext();
                 }
             }
 
@@ -137,7 +160,7 @@ Scope {
                     screen: monitorScope.modelData
                     importedImage: root.importedPath.length > 0 && monitorScope.monitorWantsSelector
                     screenshotPath: importedImage ? root.importedPath : captureProc.screenshotPath
-                    captureReady: importedImage || (captureProc.completed && captureProc.startedToken === root.captureToken)
+                    captureReady: importedImage || (root.captureToken > 0 && captureProc.completedToken === root.captureToken)
                     captureToken: root.captureToken
                     onDismiss: root.dismiss()
                     onScrollRequested: geometry => {

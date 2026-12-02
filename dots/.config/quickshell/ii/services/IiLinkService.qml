@@ -4688,6 +4688,7 @@ Singleton {
             GlobalStates.screenshotOverlayRegionY = 0;
             GlobalStates.screenshotOverlayRegionW = 0;
             GlobalStates.screenshotOverlayRegionH = 0;
+            GlobalStates.screenshotOverlaySavedPath = phoneShot.dest;
             GlobalStates.screenshotOverlayImagePath = phoneShot.dest;
             GlobalStates.screenshotOverlayOpen = true;
         }

@@ -85,7 +85,7 @@ property real screenshotOverlayRegionH: 0''')})
 
         timing = '({duration: 1, type: Easing.OutCubic, bezierCurve: [0.2, 0, 0, 1, 1, 1]})'
         module('qs.modules.common', {
-            'Appearance': singleton(f'''property var colors: ({{colLayer0: "#1e1e1e", colPrimary: "#b0a0ff", colPrimaryContainer: "#3d3560", colPrimaryContainerHover: "#4a4170", colPrimaryContainerActive: "#2f2950", colOnPrimaryContainer: "#eeeaff", colErrorContainer: "#5c1d1d", colErrorContainerHover: "#6e2a2a", colErrorContainerActive: "#4a1515", colOnErrorContainer: "#ffdad6"}})
+            'Appearance': singleton(f'''property var colors: ({{colLayer0: "#1e1e1e", colPrimary: "#b0a0ff", colPrimaryContainer: "#3d3560", colPrimaryContainerHover: "#4a4170", colPrimaryContainerActive: "#2f2950", colOnPrimaryContainer: "#eeeaff", colErrorContainer: "#5c1d1d", colErrorContainerHover: "#6e2a2a", colErrorContainerActive: "#4a1515", colOnErrorContainer: "#ffdad6", colOnPrimary: "#221746", colOnSurfaceVariant: "#cac4d0", colPrimaryHover: "#cabbff", colPrimaryActive: "#d4c9ff", colSurfaceContainerHigh: "#302d37", colSurfaceContainerHighest: "#3c3944", colSurfaceContainerHighestActive: "#514e59"}})
 property var rounding: ({{scale: 1, small: 8, normal: 17, large: 24, full: 9999}})
 property var font: ({{pixelSize: ({{normal: 14}})}})
 property real animMultiplier: 1
