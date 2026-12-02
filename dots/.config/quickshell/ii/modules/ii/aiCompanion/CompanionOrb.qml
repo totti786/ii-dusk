@@ -185,4 +185,15 @@ Item {
         fill: 1
         color: root.alert ? Appearance.m3colors.m3onError : Appearance.colors.colOnPrimary
     }
+    Rectangle {
+        visible: AiCompanionUi.voice.actionOutcomeVisible && !AiCompanionUi.approvalNeeded
+        width: Math.max(7, Math.round(root.width * 0.13))
+        height: width
+        radius: width / 2
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Math.round(root.width * 0.12)
+        color: AiCompanionUi.voice.actionOutcome?.ok === false ? Appearance.m3colors.m3error
+            : Appearance.colors.colTertiary
+    }
 }

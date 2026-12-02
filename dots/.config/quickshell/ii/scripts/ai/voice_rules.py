@@ -115,7 +115,7 @@ GROUPS = {"media": "media", "volume": "volume", "brightness": "brightness", "the
           "toggle": "toggles", "power": "power", "capture": "capture", "panel": "panels", "window": "windows",
           "kitten": "kitten", "session": "sessions",
           # The shell's own apps and devices.
-          "app": "apps", "files": "apps", "browser": "apps", "music": "media", "watch": "media", "stream": "media",
+          "app": "apps", "files": "apps", "browser": "apps", "music": "media", "watch": "media", "stream": "media", "mediator": "media",
           "download": "downloads",
           "reading": "reading", "phone": "phone", "calendar": "calendar", "note": "notes", "mode": "modes"}
 # Verbs that need a spoken yes first. They are not in GROUPS, so a custom phrase can never run them
@@ -133,7 +133,7 @@ ACTION_HELP = (
     ("brightness set 60", "5 to 100; also up, down"),
     ("theme dark", "or light"),
     ("open firefox", "an application's name"),
-    ("timer 10 pasta", "minutes, then an optional label"),
+    ("timer 10 pasta", "minutes, then an optional label; timer cancel cancels a single active timer"),
     ("alarm 07:30 wake up", "24-hour time, then an optional label"),
     ("remind call the bank", "adds a reminder"),
     ("task buy milk", "adds a to-do"),
@@ -151,7 +151,8 @@ ACTION_HELP = (
     ("reading continue", "the last book where it was left; or reading a title"),
     ("watch the wire", "opens a title's page in Mediator; 'episode 9' plays it instead; a tab name (all, anime, shows, movies, streaming) opens that tab"),
     ("stream pachinko season 1 episode 3", "resumes or plays a title in Mediator; give the show's title only, never an episode's name: for a named episode send stream <show> season N episode M with its numbers, and escalate if unsure of them; a title not in the library is searched on Stremio"),
-    ("download dexter resurrection season 2 episode 4", "downloads one episode, a whole season with 'season 2', or a movie; episodes by number, never by name; local titles are already on disk"),
+    ("mediator tab watch-later", "open all, anime, shows, movies, streaming, stremio, watch-later, new-episodes or settings; also status, continue (read Continue Watching), watch-later (read saved titles), downloads (open Downloads), save-current (bookmark the open or playing title), save <title>, remove <title>, resume, pause, stop, next, previous, seek <signed seconds>"),
+    ("download dexter resurrection season 2 episode 4", "downloads one episode, the next episode of the open or playing show with “next episode”, a whole season with 'season 2', or a movie; episodes by number, never by name; local titles are already on disk"),
     ("browser example.com", "also search; a URL or bare domain, or just the browser"),
     ("phone mirror", "also status, camera, ring, contacts, answer, decline"),
     ("calendar open", "or next"),
@@ -327,8 +328,51 @@ def extended(t):
     if re.fullmatch(r"(?:open|show|launch|start|toggle) (?:me )?(?:the |my )?(?:modes|routines)(?: app)?", t):
         return hit([("app", ["modes"])], "Opening modes.")
 
+    if re.fullmatch(r"(?:open|show) (?:me )?(?:the |my |mediator )?new episodes(?: shelf| tab)?", t):
+        return hit([("mediator", ["tab", "new-episodes"])], "Opening New Episodes.")
+    if re.fullmatch(r"(?:open|show) (?:me )?(?:my |the |mediator )?watch later(?: list| tab)?", t):
+        return hit([("mediator", ["tab", "watch-later"])], "Opening Watch Later.")
+    if re.fullmatch(r"(?:open|show) (?:me )?(?:the )?mediator settings", t):
+        return hit([("mediator", ["tab", "settings"])], "Opening Mediator settings.")
+    if re.fullmatch(r"(?:open|show) (?:me )?(?:my |the )?mediator downloads", t):
+        return hit([("mediator", ["downloads"])], "Opening Downloads.")
+    if re.fullmatch(r"(?:what(?:'s| is| have i got) (?:on|in) (?:my )?watch later(?: list)?|list (?:my )?watch later(?: titles)?)", t):
+        return hit([("mediator", ["watch-later"])], "")
+    if re.fullmatch(r"what(?:'s| is) (?:playing|paused) (?:in|on) mediator", t):
+        return hit([("mediator", ["status"])], "")
+    if re.fullmatch(r"what (?:can|should) i continue watching", t):
+        return hit([("mediator", ["continue"])], "")
+    if re.fullmatch(r"(?:save|bookmark) (?:this|that) (?:show|series|movie|anime|title)(?: to (?:my )?watch later| for later)?", t) \
+            or re.fullmatch(r"(?:add|save|bookmark) (?:it|(?:this|that) (?:show|series|movie|anime|title)) to (?:my )?watch later", t):
+        return hit([("mediator", ["save-current"])], "Updating Watch Later.")
+    if re.fullmatch(r"download (?:the )?next episode(?: (?:of|for) (?:this|that) (?:show|series|anime))?", t):
+        return hit([("download", ["next", "episode"])], "Checking the next episode.")
+    m = re.fullmatch(r"(?:add|save|bookmark) (.+?) (?:to (?:my )?watch later|for watch later)", t)
+    if m:
+        return hit([("mediator", ["save"] + m.group(1).split())], f"Looking for {m.group(1)}.")
+    m = re.fullmatch(r"(?:remove|delete) (.+?) from (?:my )?watch later", t)
+    if m:
+        return hit([("mediator", ["remove"] + m.group(1).split())], "Updating Watch Later.")
+    if re.fullmatch(r"(?:continue|resume|keep) watching|(?:continue|resume) (?:mediator|the episode)", t):
+        return hit([("mediator", ["resume"])], "")
+    m = re.fullmatch(r"(pause|stop) (?:mediator|(?:the |this )?episode)", t)
+    if m:
+        return hit([("mediator", [m.group(1)])], "")
+    m = re.fullmatch(r"(?:(?:play|skip to|go to) )?(?:the )?(next|previous) episode", t)
+    if m:
+        return hit([("mediator", [m.group(1)])], "")
+    m = re.fullmatch(r"(?:rewind|go back) (\d+) seconds?(?: (?:in|on) mediator)?", t)
+    if m:
+        return hit([("mediator", ["seek", "-" + m.group(1)])], "")
+    m = re.fullmatch(r"(?:skip ahead|fast forward) (\d+) seconds?(?: (?:in|on) mediator)?", t)
+    if m:
+        return hit([("mediator", ["seek", m.group(1)])], "")
+
     # Mediator: a tab name opens that tab, any other name opens that title's page, and
     # "stream" continues the title instead of opening it.
+    m = re.fullmatch(r"(?:play|continue|resume|stream) (.+?) (?:in|on) mediator", t)
+    if m:
+        return hit([("stream", m.group(1).split())], f"Looking for {m.group(1)}.")
     m = re.fullmatch(r"watch (?:the |my )?(.+)", t)
     if m and not re.match(r"(?:out|this|that|it|me|us|tv|something|anything|a (?:movie|show))\b", m.group(1)):
         return hit([("watch", m.group(1).split())], f"Opening {m.group(1)}.")
@@ -545,6 +589,9 @@ def builtin(t):
     if found:
         return found
 
+    if re.fullmatch(r"(?:cancel|stop|clear) (?:my |the )?timer", t):
+        return hit([("timer", ["cancel"])], "")
+
     # ── media ────────────────────────────────────────────────────────────────
     if re.fullmatch(r"(?:pause|stop|hold)" + MEDIA_NOUN + r"(?: for (?:a )?(?:second|sec|moment|minute|bit|while))?", t):
         return hit([("media", ["pause"])], "Paused.")
@@ -660,24 +707,6 @@ def builtin(t):
             return hit([("open", name.split())], f"Opening {name}.")
 
     return None
-
-
-if __name__ == "__main__":
-    # `voice_rules.py PHRASE [OFF_CSV [CUSTOM_JSON]]`: what the rules would do with a sentence (settings page "try it").
-    import json
-    import sys
-    phrase = sys.argv[1] if len(sys.argv) > 1 else ""
-    off = [item for item in (sys.argv[2] if len(sys.argv) > 2 else "").split(",") if item]
-    try:
-        custom = json.loads(sys.argv[3]) if len(sys.argv) > 3 else []
-    except ValueError:
-        custom = []
-    try:
-        learned = json.loads(sys.argv[4]) if len(sys.argv) > 4 else []
-    except ValueError:
-        learned = []
-    result = match(phrase, off, custom, learned)
-    print(json.dumps(None if result is None else {"actions": [[v, a] for v, a in result["actions"]], "say": result["say"]}))
 
 
 def answer_info(kind, context):
@@ -800,3 +829,39 @@ def tally(candidates, phrase, do, now):
     for stale in sorted(candidates, key=lambda key: candidates[key].get("at", 0))[:max(0, len(candidates) - LEARN_KEEP)]:
         del candidates[stale]
     return False
+
+
+def busy_command(text, off=()):
+    """Only built-in, immediate actions can run alongside an active assistant turn."""
+    rule = builtin(normalise(text))
+    allowed = {
+        ("media", "pause"), ("media", "play"),
+        ("mediator", "pause"), ("volume", "mute"), ("volume", "unmute"),
+        ("timer", "cancel"),
+    }
+    if not rule or rule.get("confirm") or len(rule["actions"]) != 1:
+        return None
+    verb, args = rule["actions"][0]
+    return [verb, args] if len(args) == 1 and (verb, args[0]) in allowed and GROUPS.get(verb) not in off else None
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if len(sys.argv) == 4 and sys.argv[1] == "--busy-command":
+        print(json.dumps(busy_command(sys.argv[3], json.loads(sys.argv[2]))))
+    else:
+        # Ordinary preview used by the Settings page.
+        phrase = sys.argv[1] if len(sys.argv) > 1 else ""
+        off = [item for item in (sys.argv[2] if len(sys.argv) > 2 else "").split(",") if item]
+        try:
+            custom = json.loads(sys.argv[3]) if len(sys.argv) > 3 else []
+        except ValueError:
+            custom = []
+        try:
+            learned = json.loads(sys.argv[4]) if len(sys.argv) > 4 else []
+        except ValueError:
+            learned = []
+        result = match(phrase, off, custom, learned)
+        print(json.dumps(None if result is None else {"actions": [[v, a] for v, a in result["actions"]], "say": result["say"]}))

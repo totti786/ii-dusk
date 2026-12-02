@@ -151,6 +151,7 @@ Scope {
                 timings: root.voice.timings, attachments: root.ui.attachmentCount, fileHover: root.ui.fileHover,
                 approval: root.ui.approvalNeeded ? root.ui.describe(root.ui.approval) : null,
                 state: root.ui.phase, mood: root.ui.mood, active: root.voice.active, runId: root.voice.runId, rawPhase: root.voice.phase, level: root.ui.level, error: root.voice.errorText,
+                quickListening: root.voice.shortcutListening, hasActionOutcome: root.voice.actionOutcome !== null,
                 x: surface.x, y: surface.y, width: surface.width, height: surface.height,
                 mapped: overlay.visible, opacity: surface.opacity, returning: dockFade.running,
                 centerX: root.centerX, centerY: root.centerY, monitor: overlay.screen?.name ?? "",
@@ -222,6 +223,12 @@ Scope {
             Region { x: Math.round(sat4.x); y: Math.round(sat4.y); width: sat4.shown ? sat4.width : 0; height: sat4.shown ? sat4.height : 0 }
             // The kitten can be petted.
             Region { x: Math.round(kitten.x); y: Math.round(kitten.y); width: kitten.shown ? kitten.width : 0; height: kitten.shown ? kitten.height : 0 }
+            Region {
+                x: Math.round(surface.x + outcomeLabelBox.x)
+                y: Math.round(surface.y + outcomeLabelBox.y)
+                width: outcomeLabelBox.visible && root.voice.actionOutcomeVisible ? outcomeLabelBox.width : 0
+                height: outcomeLabelBox.visible && root.voice.actionOutcomeVisible ? outcomeLabelBox.height : 0
+            }
             // The approval buttons take clicks too while they are up.
             Region {
                 x: denyButton.x; y: denyButton.y
@@ -478,24 +485,35 @@ Scope {
                 z: 5
             }
             Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
+                id: outcomeLabelBox
+                x: Math.max(4 - surface.x, Math.min((parent.width - width) / 2, root.bounds.width - width - 4 - surface.x))
                 // Above the small orbs when there are any, so the two never overlap.
                 readonly property real lift: root.labelLift
-                y: 18 - lift
+                y: root.voice.actionOutcomeVisible && root.centerY <= 92 + lift ? parent.height / 2 + 52 : 18 - lift
                 Behavior on y { enabled: !root.ui.reducedMotion; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                width: Math.min(260, stateLabel.implicitWidth+20)
-                height: 28; radius: 14
-                visible: !root.ui.dragging && !root.ui.approvalNeeded && root.centerY > 92 + lift && (root.expanded || root.voice.active || root.ui.fileHover)
-                color: Appearance.m3colors.m3surfaceContainerHigh
+                width: Math.min(root.voice.actionOutcomeExpanded ? 340 : 260, stateLabel.implicitWidth + 20)
+                height: root.voice.actionOutcomeExpanded ? Math.max(34, stateLabel.implicitHeight + 14) : 28
+                radius: 14
+                visible: !root.ui.dragging && !root.ui.approvalNeeded && (root.voice.actionOutcomeVisible
+                    || (root.centerY > 92 + lift && (root.expanded || root.voice.active || root.ui.fileHover)))
+                color: root.voice.actionOutcomeVisible ? Appearance.colors.colSecondaryContainer : Appearance.m3colors.m3surfaceContainerHigh
+                Accessible.name: root.voice.actionOutcomeVisible ? stateLabel.text : ""
+                TapHandler {
+                    enabled: root.voice.actionOutcomeVisible
+                    onTapped: root.voice.toggleOutcome()
+                }
                 StyledText {
                     id: stateLabel
                     anchors.centerIn: parent
                     width: parent.width-20
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
+                    wrapMode: root.voice.actionOutcomeExpanded ? Text.WordWrap : Text.NoWrap
+                    maximumLineCount: root.voice.actionOutcomeExpanded ? 3 : 1
                     font.pixelSize: Appearance.font.pixelSize.small
-                    color: Appearance.colors.colOnSurface
-                    text: root.ui.fileHover ? root.ui.label
+                    color: root.voice.actionOutcomeVisible ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnSurface
+                    text: root.voice.actionOutcomeVisible ? root.ui.outcomeLabel
+                        : root.ui.fileHover ? root.ui.label
                         : root.ui.phase === "listening" ? root.ui.label
                         : root.ui.phase === "speaking" ? Translation.tr("Click to interrupt") : root.ui.label
                 }

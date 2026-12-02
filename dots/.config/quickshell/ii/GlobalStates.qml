@@ -1054,8 +1054,11 @@ Singleton {
     property bool videoEditorOpen: false
     property string videoEditorPath: ""
     property bool killModeActive: false
+    signal editScreenshotRequested(string path, bool temporary)
+    signal pinScreenshotRequested(string path)
     property bool screenshotOverlayOpen: false
     property string screenshotOverlayImagePath: ""
+    property string screenshotOverlaySavedPath: ""
     // Monitor that owns the current screenshot preview overlay.
     property string screenshotOverlayMonitor: ""
     property real screenshotOverlayRegionX: 0

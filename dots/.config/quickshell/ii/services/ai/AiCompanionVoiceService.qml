@@ -118,10 +118,109 @@ Scope {
         root.sessionStates = ({});
         root.sessionBaseline = false;
     }
+    readonly property bool longerTaskActive: Ai.isGenerating || root.runId !== "" || root.submissionId !== "" || root.fastId !== ""
+    readonly property bool shortcutListening: shortcutCapture.running
+    property bool shortcutHeld: false
+    property var shortcutStt: null
+
+    property var actionOutcome: null
+    property bool actionOutcomeVisible: false
+    property bool actionOutcomeExpanded: false
+    function presentOutcome(note, source, ok = true): void {
+        if (GlobalStates.screenLocked || String(note ?? "").trim() === "")
+            return;
+        const detail = String(note);
+        // The action supplies the final wording, including any provider refusal.
+        root.actionOutcome = { note: detail, source: source, ok: ok };
+        root.actionOutcomeExpanded = false;
+        root.actionOutcomeVisible = true;
+        outcomeTimeout.restart();
+    }
+    function toggleOutcome(): void {
+        if (!root.actionOutcome)
+            return;
+        root.actionOutcomeExpanded = !root.actionOutcomeExpanded;
+        root.actionOutcomeVisible = true;
+        outcomeTimeout.restart();
+    }
+    Timer {
+        id: outcomeTimeout
+        interval: root.actionOutcomeExpanded ? 13000 : 5500
+        onTriggered: {
+            root.actionOutcomeVisible = false;
+            root.actionOutcomeExpanded = false;
+        }
+    }
+
+    function busyCommand(text): void {
+        if (!root.localRulesEnabled || Config.options.ai.voice.actions === false || shortcutRule.running || GlobalStates.screenLocked)
+            return;
+        shortcutRule.command = ["python3", Directories.scriptPath + "/ai/voice_rules.py", "--busy-command",
+            JSON.stringify(Config.options.ai.voice.rulesOff ?? []), String(text)];
+        shortcutRule.running = true;
+    }
+
+    Process {
+        id: shortcutRule
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (GlobalStates.screenLocked || AiCompanionUi.approval !== null)
+                    return;
+                let command = null;
+                try { command = JSON.parse(text); } catch (error) {}
+                if (!command) {
+                    root.presentOutcome(Translation.tr("Try pause, mute, or cancel my timer."), "rules", false);
+                    return;
+                }
+                const result = actions.run(command[0], command[1], false);
+                if (result.ok && (command[0] === "media" || command[0] === "mediator"))
+                    root.mediaPausedByOrb = false;
+                root.presentOutcome(result.note, "rules", result.ok);
+            }
+        }
+    }
+
+    function listenForShortcut(hold: bool): void {
+        if (!root.localRulesEnabled || Config.options.ai.voice.actions === false || GlobalStates.screenLocked
+                || AiCompanionUi.approval !== null || !Ai.voiceService.available || Ai.speechService.speaking
+                || capture.running || shortcutCapture.running || DictationService.recording || Ai.voiceService.state !== "idle")
+            return;
+        root.shortcutHeld = hold;
+        root.shortcutStt = Ai.voiceService.orbTranscriptionSettings();
+        shortcutCapture.command = ["env", "II_ORB_PUSH_TO_TALK=" + (hold ? "1" : "0"),
+            "II_ORB_END_SILENCE=" + String(Config.options.ai.voice.endSilence ?? 0.6),
+            "II_ORB_VAD=" + (Config.options.ai.voice.vad === false ? "0" : "1"),
+            ...Ai.voiceService.transcriptionEnvironment(root.shortcutStt),
+            "python3", Directories.scriptPath + "/ai/orb_audio.py", "capture",
+            Ai.voiceService.voiceDir + "/orb-shortcut-" + Date.now() + ".wav"];
+        shortcutCapture.running = true;
+    }
+
+    Process {
+        id: shortcutCapture
+        stdout: SplitParser {
+            onRead: line => {
+                let event;
+                try { event = JSON.parse(line); } catch (error) { return; }
+                if (event.event === "error") {
+                    root.presentOutcome(Translation.tr("The microphone could not start."), "rules", false);
+                } else if (event.event === "captured") {
+                    if (event.text !== undefined)
+                        root.busyCommand(event.text);
+                    else if (event.path && !Ai.voiceService.transcribeFile(event.path, "orb-shortcut", root.shortcutStt))
+                        Quickshell.execDetached(["rm", "--", event.path]);
+                }
+            }
+        }
+        onExited: {
+            root.shortcutHeld = false;
+            }
+    }
+
     function start(hold = false) {
         if (!root.orbEnabled || GlobalStates.screenLocked) return;
-        if (Ai.isGenerating && root.runId.length === 0) {
-            root.fail("The assistant is already working. Open the sidebar to see its progress.");
+        if (root.longerTaskActive && AiCompanionUi.approval === null) {
+            root.listenForShortcut(hold);
             return;
         }
         root.oneShot = hold;
@@ -165,13 +264,21 @@ Scope {
     function holdStart() {
         if (!root.orbEnabled || root.holdHeld || GlobalStates.screenLocked) return;
         // Push to talk interrupts: whatever the orb is saying or working on stops, and it listens.
+        if (root.longerTaskActive && !Ai.speechService.speaking) {
+            root.listenForShortcut(true);
+            return;
+        }
         if (root.active || capture.running || Ai.speechService.speaking) root.stop();
-        else if (Ai.isGenerating) return;
         root.holdHeld = true;
         root.start(true);
     }
 
     function holdRelease() {
+        if (root.shortcutHeld) {
+            root.shortcutHeld = false;
+            if (shortcutCapture.running) shortcutCapture.signal(10);
+            return;
+        }
         if (!root.holdHeld)
             return;
         root.holdHeld = false;
@@ -242,6 +349,10 @@ Scope {
             }
             root.phase = "idle";
             if (!root.oneShot) listenTimer.restart();
+            return;
+        }
+        if (root.longerTaskActive) {
+            root.busyCommand(text);
             return;
         }
         const wantsFast = root.agentUseful && Ai.attachmentWorkPending === false
@@ -647,20 +758,21 @@ Scope {
     function fastDone(event) {
         root.timings = Object.assign({}, root.timings, {firstTokenMs: event.firstTokenMs ?? null});
         if (event.rule) root.sharedContextFields = [];
+        const text = String(event.text ?? "").trim();
+        const readback = event.rule && text === "" && root.fastNotes.length > 0;
+        const answer = readback ? root.fastNotes.join(". ") : text;
         if (root.typed) {
-            root.typedFinish(root.fastText, String(event.text ?? "").trim(), root.fastNotes, !!event.rule);
+            root.typedFinish(root.fastText, answer, readback ? [] : root.fastNotes, !!event.rule);
             return;
         }
-        const chime = root.chimeAllowed(event);
-        // A rule hit carries its confirmation in `text` only; speak it unless chiming instead.
-        if (event.rule && !chime) root.fastBuffer = String(event.text ?? "");
+        const chime = !readback && root.chimeAllowed(event);
+        if (event.rule && !chime) root.fastBuffer = answer;
         root.drainSpeech(true);
         if (event.rule) root.route = "rule";
         else if (root.fastLooked) root.route = "look";
         root.timings = Object.assign({}, root.timings, {
             generationMs: Date.now() - root.generationStarted, firstTokenMs: event.firstTokenMs ?? 0});
-        const answer = String(event.text ?? "").trim();
-        const notes = root.fastNotes;
+        const notes = readback ? [] : root.fastNotes;
         const marks = root.turnMarks(notes);
         root.fastLooked = false;
         // The model turned a sentence no rule knew into actions that all ran: let the agent weigh remembering it.
@@ -738,29 +850,37 @@ Scope {
             root.fastDone({text: reply});
             return;
         }
-        if (["watch", "stream", "download"].includes(String(event.verb)))
-            root.mediatorAsker = {session: root.fastSessionId, typed: root.typed};
-        const result = actions.run(event.verb, event.args, event.confirmed === true);
+        const result = actions.run(event.verb, event.args, event.confirmed === true,
+            {session: root.fastSessionId, typed: root.typed,
+                source: event.source === "model" ? root.fastModelId() : "rules"});
         if (event.source === "model") {
             if (result.ok) root.chosenActions = root.chosenActions.concat([[String(event.verb), Array.from(event.args ?? []).map(a => String(a))]]);
             else root.chosenAllRan = false;
         }
         if (result.ok) {
+            root.presentOutcome(result.note, event.source === "model" ? root.fastModelId() : "rules");
             root.fastNotes = root.fastNotes.concat([result.note]);
             root.turnActions = root.turnActions.concat([result.note]);
             root.setMood("delighted", 2200);
+            return;
+        }
+        const verb = String(event.verb);
+        if (event.source !== "model" && (verb === "mediator"
+                || (verb === "download" && Array.from(event.args ?? []).join(" ") === "next episode"))) {
+            root.abortAgentTurn();
+            root.presentOutcome(result.note, "rules", false);
+            root.fastDone({ rule: true, text: result.note });
             return;
         }
         root.abortAgentTurn();
         root.fastFallback("action refused");
     }
     // ── Mediator's answer, which can arrive after the turn ──────────────────────
-    property var mediatorAsker: null
     property var mediatorReports: []
     property Connections mediatorFailures: Connections {
         target: actions
-        function onMediatorFailed(note) {
-            const asker = root.mediatorAsker;
+        function onMediatorReported(note, asker, ok) {
+            root.presentOutcome(note, asker.source ?? "rules", ok);
             if (!asker) return;
             root.mediatorReports = root.mediatorReports.concat([{note: note, session: asker.session,
                 typed: asker.typed, posted: false}]).slice(-3);
@@ -951,6 +1071,7 @@ Scope {
     }
 
     function stop() {
+        if (shortcutCapture.running) shortcutCapture.running = false;
         root.abortAgentTurn();
         if (root.typed && root.fastSessionId === Ai.sessions.currentId && !Ai.draft)
             Ai.draft = root.fastText;
@@ -976,6 +1097,10 @@ Scope {
         root.level = 0;
     }
     function toggle() {
+        if (shortcutCapture.running) {
+            shortcutCapture.signal(10);
+            return;
+        }
         if (root.holdHeld) {
             root.stop();
             return;
@@ -993,6 +1118,8 @@ Scope {
         } else if (root.phase === "speaking" || root.phase === "preparing") {
             root.stop();
             root.start();
+        } else if (root.longerTaskActive) {
+            root.listenForShortcut(false);
         } else if (root.active) {
             root.stop();
         } else {
@@ -1001,6 +1128,10 @@ Scope {
     }
     function beginListening() {
         if (!root.active || GlobalStates.screenLocked || (root.oneShot && !root.holdHeld)) return;
+        if (root.shortcutListening || Ai.voiceService.activeSurface === "orb-shortcut") {
+            listenTimer.restart();
+            return;
+        }
         if (!Ai.voiceService.detectionSettled) {
             if (++root.detectionAttempts > 30) {
                 root.fail("Microphone detection timed out.");
@@ -1101,6 +1232,14 @@ Scope {
     Connections {
         target: Ai.voiceService
         function onStateChanged() {
+            if (Ai.voiceService.activeSurface === "orb-shortcut") {
+                if (Ai.voiceService.state === "review") {
+                    const text = Ai.voiceService.draftText.trim();
+                    Ai.voiceService.attachDraft("");
+                    root.busyCommand(text);
+                }
+                return;
+            }
             if (Ai.voiceService.activeSurface !== "orb" || !root.active) return;
             if (Ai.voiceService.state === "error") { root.fail(Ai.voiceService.errorText); return; }
             if (Ai.voiceService.state !== "review") return;
@@ -1224,7 +1363,14 @@ Scope {
     }
     Connections {
         target: GlobalStates
-        function onScreenLockedChanged() { if (GlobalStates.screenLocked) root.stop(); }
+        function onScreenLockedChanged() {
+            if (!GlobalStates.screenLocked) return;
+            root.stop();
+            root.actionOutcomeVisible = false;
+            root.actionOutcomeExpanded = false;
+            root.actionOutcome = null;
+            if (Ai.voiceService.activeSurface === "orb-shortcut") Ai.voiceService.cancel();
+        }
     }
     // The orb's helper daemons (warm Kokoro voice, private ydotoold) are started by the shell, not by
     // systemd. The script only starts what is not running, so this also revives a crashed one.
@@ -1248,7 +1394,7 @@ Scope {
     // or the dictation key stops it so one thing owns the microphone at a time. A hidden orb
     // stops it too: closed means the microphone is off, not silently listening.
     readonly property bool wakeWanted: root.orbEnabled && (Config.options.ai.voice.wakeWord ?? false)
-        && !root.active && root.phase === "idle" && !GlobalStates.screenLocked
+        && !root.shortcutListening && !root.active && root.phase === "idle" && !GlobalStates.screenLocked
         && !Ai.speechService.speaking && Ai.voiceService.state === "idle"
         && !DictationService.recording
         && AiCompanionUi.saved.visible

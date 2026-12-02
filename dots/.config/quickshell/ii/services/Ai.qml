@@ -1743,6 +1743,8 @@ Singleton {
                 networkUsed: envelope.networkUsed,
                 truncated: envelope.truncated
             });
+            if (root.companionVoice.active && String(record.tool).startsWith("mediator_") && envelope.summary)
+                root.companionVoice.presentOutcome(envelope.summary, root.companionVoice.routeModel(), envelope.status === "success");
         }
     }
     /** Local Settings metadata and strict typed writes; never a config dump. */
@@ -2028,6 +2030,11 @@ Singleton {
             "mediator_open": call => root.toolMediatorOpen(call),
             "mediator_play": call => root.toolMediatorPlay(call),
             "mediator_download": call => root.toolMediatorDownload(call),
+            "mediator_read": call => root.toolMediatorRead(call),
+            "mediator_playback": call => root.mediatorToolResult(AiCompanionApps.mediatorPlayback(
+                String(call.args?.action ?? ""), Number(call.args?.seconds))),
+            "mediator_watch_later": call => root.toolMediatorWatchLater(call),
+            "mediator_setting": call => root.toolMediatorSetting(call),
             "lyrics_get": call => root.toolLyricsGet(call),
             "song_identify": call => root.toolSongIdentify(call),
             "system_get_status": call => root.toolSystemGetStatus(call),
@@ -6524,8 +6531,84 @@ Singleton {
     // ── Mediator: one `mediator show`, then settle ────────────────────────
     // The library lives in the mediator CLI, not in QML, and `show` may take a moment on a
     // title it has not met. The process settles the broker instead of making the turn wait.
-    function toolMediatorInfo(call: var): var { return root.beginMediatorTool(call, "info"); }
-    function toolMediatorOpen(call: var): var { return root.beginMediatorTool(call, "open"); }
+    function toolMediatorInfo(call: var): var {
+        const provider = String(call.args?.provider ?? "auto");
+        if (provider === "auto")
+            return root.beginMediatorTool(call);
+        const key = String(call.key ?? "");
+        const search = provider === "anime" ? AiCompanionApps.streamInfo : AiCompanionApps.stremioInfo;
+        search(call.args?.title, Math.max(0, Number(call.args?.season ?? 0)),
+            result => root.broker.settle(key, root.mediatorToolResult(result)));
+        return { status: "pending" };
+    }
+    function mediatorToolResult(result): var {
+        return { status: result.ok ? "success" : "error", summary: String(result.note ?? ""),
+            data: result.data ?? null, retryable: !result.ok };
+    }
+
+    function toolMediatorOpen(call: var): var {
+        if (call.args?.tab)
+            return root.mediatorToolResult(AiCompanionApps.mediatorTab(call.args.tab));
+        const key = String(call.key ?? "");
+        AiCompanionApps.mediatorOpenTitle(call.args?.title, String(call.args?.provider ?? "auto"),
+            result => root.broker.settle(key, root.mediatorToolResult(result)));
+        return { status: "pending" };
+    }
+
+    function toolMediatorRead(call: var): var {
+        const key = String(call.key ?? "");
+        AiCompanionApps.mediatorReadDetails(String(call.args?.view ?? "status"),
+            result => root.broker.settle(key, root.mediatorToolResult(result)));
+        return { status: "pending" };
+    }
+
+    function toolMediatorWatchLater(call: var): var {
+        const action = String(call.args?.action ?? "");
+        if (!["save", "remove"].includes(action))
+            return root.mediatorToolResult({ ok: false, note: "Choose save or remove" });
+        const key = String(call.key ?? "");
+        const done = result => root.broker.settle(key, root.mediatorToolResult(result));
+        if (call.args?.current === true) {
+            if (action !== "save")
+                return root.mediatorToolResult({ ok: false, note: "Name the title to remove from Watch Later." });
+            const result = AiCompanionApps.mediatorSaveCurrent(done);
+            if (!result.ok)
+                return root.mediatorToolResult(result);
+        } else {
+            AiCompanionApps.mediatorWatchLater(call.args?.title, action === "save",
+                String(call.args?.provider ?? "auto"), done);
+        }
+        return { status: "pending" };
+    }
+
+    function toolMediatorSetting(call: var): var {
+        const setting = String(call.args?.setting ?? "");
+        const raw = String(call.args?.value ?? "").trim();
+        const allowed = {
+            "playback.speed": "number", "playback.keep_streams": "boolean", "playback.stream_cache_gib": "number",
+            "playback.load_ahead": "string", "streaming.quality": "string", "streaming.hls": "boolean",
+            "streaming.stremio": "boolean", "streaming.prefer_stremio": "boolean",
+            "streaming.ask_before_torrent": "boolean", "session.watch_together": "boolean"
+        };
+        const type = /^addons\.[a-zA-Z0-9_-]+$/.test(setting) ? "boolean" : allowed[setting];
+        if (!type || !raw || (type === "boolean" && !["true", "false"].includes(raw))
+                || (type === "number" && (!Number.isFinite(Number(raw)) || Number(raw) <= 0)))
+            return root.mediatorToolResult({ ok: false, note: "Choose a supported Mediator setting and a valid value" });
+        const value = type === "boolean" ? raw === "true" : type === "number" ? Number(raw) : raw;
+        if (setting === "session.watch_together") {
+            MediatorService.watchTogether = value;
+            if (value && !SyncplayService.configured)
+                GlobalStates.openSyncplayApp();
+            return root.mediatorToolResult({ ok: true,
+                note: value ? "Enabled Watch Together for this session" : "Disabled Watch Together for this session" });
+        }
+        const key = String(call.key ?? "");
+        if (!MediatorService.saveSettings({ [setting]: value }, (ok, error) => {
+            root.broker.settle(key, root.mediatorToolResult({ ok: ok, note: ok ? "Saved " + setting : error }));
+        }))
+            return root.mediatorToolResult({ ok: false, note: "Mediator is already saving settings" });
+        return { status: "pending" };
+    }
 
     /// One playback request at a time; the app layer reports back when the episode or the
     /// online provider resolves, which can be after the turn has already returned.
@@ -6558,7 +6641,8 @@ Singleton {
     property string mediatorDownloadKey: ""
     function toolMediatorDownload(call: var): var {
         const title = String(call.args?.title ?? "").trim();
-        if (title.length === 0)
+        const next = call.args?.next === true;
+        if (!next && title.length === 0)
             return { status: "error", summary: Translation.tr("Which title?"), data: null, retryable: true };
         if (root.mediatorDownloadKey.length > 0)
             return { status: "error", summary: Translation.tr("A download request is already running"), data: null, retryable: true };
@@ -6567,30 +6651,32 @@ Singleton {
         const season = Math.max(0, Number(call.args?.season ?? 0));
         const episode = Math.max(0, Number(call.args?.episode ?? 0));
         const provider = String(call.args?.provider ?? "auto");
-        AiCompanionApps.mediatorDownload(title, season, episode, result => {
+        const done = result => {
             if (root.mediatorDownloadKey === key)
                 root.mediatorDownloadKey = "";
-            root.broker.settle(key, {
-                status: result.ok ? "success" : "error",
-                summary: String(result.note ?? ""),
-                data: result.data ?? result,
-                retryable: !result.ok
-            });
-        }, provider);
+            root.broker.settle(key, root.mediatorToolResult(result));
+        };
+        if (next) {
+            const result = AiCompanionApps.mediatorDownloadNext(done);
+            if (!result.ok) {
+                root.mediatorDownloadKey = "";
+                return root.mediatorToolResult(result);
+            }
+        } else {
+            AiCompanionApps.mediatorDownload(title, season, episode, done, provider);
+        }
         return { status: "pending" };
     }
 
-    function beginMediatorTool(call: var, action: string): var {
+    function beginMediatorTool(call: var): var {
         const title = String(call.args?.title ?? "").trim();
         if (title.length === 0)
             return { status: "error", summary: Translation.tr("Which title?"), data: null, retryable: true };
         if (mediatorToolProc.running)
             return { status: "error", summary: Translation.tr("Mediator is already answering"), data: null, retryable: true };
         mediatorToolProc.toolKey = String(call.key ?? "");
-        mediatorToolProc.action = action;
         mediatorToolProc.wanted = title;
         mediatorToolProc.season = Math.max(0, Number(call.args?.season ?? 0));
-        mediatorToolProc.provider = String(call.args?.provider ?? "auto");
         mediatorToolProc.settled = false;
         mediatorToolProc.errorText = "";
         mediatorToolProc.command = [MediatorService.binary, "show", title, "--all", "--json"];
@@ -6630,11 +6716,6 @@ Singleton {
         if (!found || !String(found.id ?? "").length)
             return;
         const name = String(found.name ?? found.display ?? mediatorToolProc.wanted);
-        if (mediatorToolProc.action === "open") {
-            GlobalStates.openMediatorApp("", null, String(found.id));
-            root.settleMediatorTool("success", Translation.tr("Opened %1").arg(name), { id: found.id, name: name });
-            return;
-        }
         const season = mediatorToolProc.season;
         const entries = Array.from(found.entries ?? []).filter(entry => season <= 0 || Number(entry.season ?? 0) === season);
         const episodeList = entries.slice(0, 40).map(entry => ({
@@ -8614,7 +8695,6 @@ Singleton {
         property string action: "info"
         property string wanted: ""
         property int season: 0
-        property string provider: "auto"
         property bool settled: false
         property string errorText: ""
         stdout: StdioCollector {
@@ -8630,15 +8710,13 @@ Singleton {
                 return;
             }
             // Not in the library is not "no episodes": the provider can list them too.
-            if (mediatorToolProc.action === "info" && !mediatorToolProc.settled
+            if (!mediatorToolProc.settled
                     && /nothing matches/i.test(mediatorToolProc.errorText)) {
                 mediatorToolProc.settled = true;
                 const key = mediatorToolProc.toolKey;
                 const wanted = mediatorToolProc.wanted;
                 const season = mediatorToolProc.season;
-                const provider = mediatorToolProc.provider;
-                const search = provider === "anime" ? AiCompanionApps.streamInfo : AiCompanionApps.stremioInfo;
-                search(wanted, season, result => {
+                AiCompanionApps.stremioInfo(wanted, season, result => {
                     root.broker.settle(key, {
                         status: result.ok ? "success" : "error",
                         summary: String(result.note ?? ""),

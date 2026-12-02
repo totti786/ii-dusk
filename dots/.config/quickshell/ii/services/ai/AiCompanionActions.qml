@@ -144,33 +144,41 @@ QtObject {
 
     // Mediator searches and opens players after the turn has answered. What it reports is kept
     // for the model's next turn, and a failure is passed on to whoever asked.
-    signal mediatorFailed(string note)
+    signal mediatorReported(string note, var asker, bool ok)
     property var mediatorResult: null
-    property bool awaitingMediator: false
-    function noteMediator(ok, note) {
+    property var awaitingMediator: null
+    property var actionAsker: null
+
+    function noteMediator(note, asker, announce, ok = true): void {
         root.mediatorResult = {note: root.clip(note, 220), at: Date.now()};
-        if (!ok) root.mediatorFailed(note);
+        if (announce && asker) root.mediatorReported(note, asker, ok);
     }
-    function followed(plays, start) {
+
+    function followed(plays, start, reportSuccess = false): var {
         let accepted = false;
-        if (plays) root.awaitingMediator = true;
+        const pending = { asker: root.actionAsker };
         const result = start(outcome => {
-            // A refusal returned at once already ends the turn; only later answers are news.
             if (!accepted) return;
             const ok = outcome.ok === true;
-            if (!ok) root.awaitingMediator = false;
-            root.noteMediator(ok, String(outcome.note ?? "") + (ok && plays ? " (not confirmed playing yet)" : ""));
+            if (plays && root.awaitingMediator === pending) {
+                if (ok)
+                    root.noteMediator(outcome.note + " (waiting for playback)", pending.asker, false);
+                else
+                    root.awaitingMediator = null;
+            }
+            if (!plays || !ok)
+                root.noteMediator(String(outcome.note ?? ""), pending.asker, !ok || reportSuccess, ok);
         });
         accepted = result.ok === true;
-        if (!accepted) root.awaitingMediator = false;
+        if (accepted && plays) root.awaitingMediator = pending;
         return result;
     }
     property Connections playbackReport: Connections {
         target: AiCompanionApps
         function onPlaybackSettled(ok, note) {
-            if (!root.awaitingMediator) return;
-            root.awaitingMediator = false;
-            root.noteMediator(ok, note);
+            const pending = root.awaitingMediator;
+            root.awaitingMediator = null;
+            if (pending) root.noteMediator(note, pending.asker, !ok, ok);
         }
     }
 
@@ -228,6 +236,13 @@ QtObject {
         },
         open: args => AiCompanionApps.launch(args.join(" ")),
         timer: args => {
+            if (args[0] === "cancel") {
+                const timers = TimerService.countdowns.filter(item => !item.notified);
+                if (timers.length !== 1)
+                    return root.no(timers.length > 1 ? "More than one timer is active" : "No active timer");
+                TimerService.removeCountdown(timers[0].id);
+                return root.ok("Timer cancelled");
+            }
             const minutes = root.number(args[0], 1, 600);
             if (!Number.isFinite(minutes)) return root.no("bad timer length");
             TimerService.addCountdown(minutes, root.clip(args.slice(1).join(" "), 40));
@@ -381,7 +396,24 @@ QtObject {
         },
         watch: args => root.followed(AiCompanionApps.parseTitleRequest(args.join(" ")).episode > 0, report => AiCompanionApps.mediatorWatch(args.join(" "), report)),
         stream: args => root.followed(true, report => AiCompanionApps.mediatorStream(args.join(" "), report)),
-        download: args => root.followed(false, report => AiCompanionApps.mediatorDownloadText(args.join(" "), report)),
+        download: args => root.followed(false, report => {
+            const query = args.join(" ");
+            return /^(?:the )?next episode$/i.test(query)
+                ? AiCompanionApps.mediatorDownloadNext(report)
+                : AiCompanionApps.mediatorDownloadText(query, report);
+        }, true),
+        mediator: args => {
+            const action = String(args[0] ?? "");
+            const query = args.slice(1).join(" ");
+            if (action === "tab") return AiCompanionApps.mediatorTab(query);
+            if (action === "downloads") return AiCompanionApps.open("downloads");
+            if (["status", "continue", "watch-later"].includes(action)) return AiCompanionApps.mediatorRead(action);
+            if (action === "save-current")
+                return root.followed(false, report => AiCompanionApps.mediatorSaveCurrent(report), true);
+            if (action === "save" || action === "remove")
+                return root.followed(false, report => AiCompanionApps.mediatorWatchLater(query, action === "save", "auto", report), true);
+            return AiCompanionApps.mediatorPlayback(action, Number(args[1]));
+        },
         browser: args => {
             const first = String(args[0] ?? "").toLowerCase();
             if (first === "search")
@@ -463,13 +495,14 @@ QtObject {
         root.laterTimer.restart();
     }
 
-    function run(verb, args, confirmed) {
+    function run(verb, args, confirmed, asker = null) {
         const name = String(verb);
         if (root.settings.actions === false) return root.no("actions are off");
         if (!Object.prototype.hasOwnProperty.call(root.table, name)) return root.no("unknown action " + root.clip(name, 20));
         const mustConfirm = root.needsConfirm.includes(name) || (name === "session" && ["send", "stop"].includes(String(args?.[0])));
         if (mustConfirm && confirmed !== true) return root.no(name + " needs the user's confirmation");
         try {
+            root.actionAsker = asker;
             const result = root.table[name](Array.from(args ?? []).map(item => String(item)));
             console.log("[voice] action", name, result.ok ? "completed" : "refused");
             if (result.ok)
@@ -478,6 +511,8 @@ QtObject {
         } catch (error) {
             console.log("[voice] action", name, "failed:", String(error));
             return root.no(String(error));
+        } finally {
+            root.actionAsker = null;
         }
     }
 }

@@ -1,4 +1,6 @@
+import json
 import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -141,6 +143,26 @@ class Extended(unittest.TestCase):
         ("open the camera", [("app", ["camera"])]),
         ("open my calendar", [("calendar", ["open"])]),
         ("open mediator", [("app", ["mediator"])]),
+        ("show my new episodes", [("mediator", ["tab", "new-episodes"])]),
+        ("open my watch later list", [("mediator", ["tab", "watch-later"])]),
+        ("what's on my watch later", [("mediator", ["watch-later"])]),
+        ("save this show", [("mediator", ["save-current"])]),
+        ("add this movie to my watch later", [("mediator", ["save-current"])]),
+        ("save it to watch later", [("mediator", ["save-current"])]),
+        ("download the next episode", [("download", ["next", "episode"])]),
+        ("download next episode of this show", [("download", ["next", "episode"])]),
+        ("add the wire to watch later", [("mediator", ["save", "the", "wire"])]),
+        ("remove the wire from my watch later", [("mediator", ["remove", "the", "wire"])]),
+        ("what's playing in mediator", [("mediator", ["status"])]),
+        ("what can i continue watching", [("mediator", ["continue"])]),
+        ("open mediator settings", [("mediator", ["tab", "settings"])]),
+        ("show mediator downloads", [("mediator", ["downloads"])]),
+        ("continue watching", [("mediator", ["resume"])]),
+        ("play the next episode", [("mediator", ["next"])]),
+        ("pause this episode", [("mediator", ["pause"])]),
+        ("rewind fifteen seconds", [("mediator", ["seek", "-15"])]),
+        ("download the wire season two", [("download", ["wire", "season", "2"])]),
+        ("play the wire in mediator", [("stream", ["the", "wire"])]),
         ("watch the wire", [("watch", ["wire"])]),
         ("watch movies", [("watch", ["movies"])]),
         ("stream pachinko", [("stream", ["pachinko"])]),
@@ -388,3 +410,19 @@ class Spoken(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandsDuringModelWork(unittest.TestCase):
+    def test_recognizes_immediate_commands_only(self):
+        self.assertEqual(vr.busy_command("pause"), ["media", ["pause"]])
+        self.assertEqual(vr.busy_command("pause this episode"), ["mediator", ["pause"]])
+        self.assertEqual(vr.busy_command("mute the sound"), ["volume", ["mute"]])
+        self.assertEqual(vr.busy_command("cancel my timer"), ["timer", ["cancel"]])
+        for request in ("download the next episode", "set a five minute timer", "shutdown", "what is the weather"):
+            with self.subTest(request=request):
+                self.assertIsNone(vr.busy_command(request))
+        self.assertIsNone(vr.busy_command("mute", ["volume"]))
+
+    def test_busy_command_cli_emits_one_json_reply(self):
+        reply = subprocess.check_output([sys.executable, vr.__file__, "--busy-command", "[]", "cancel my timer"])
+        self.assertEqual(json.loads(reply), ["timer", ["cancel"]])

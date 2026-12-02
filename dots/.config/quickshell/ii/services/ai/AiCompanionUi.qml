@@ -26,12 +26,13 @@ Singleton {
         root.fileHover = false;
     }
     readonly property bool reducedMotion: Appearance.reducedMotion || Config.options.sidebar.ai.reducedMotion
-    readonly property string phase: voice.state === "idle" && Ai.speechService.speaking ? Ai.speechService.phase : voice.state
+    readonly property string phase: voice.shortcutListening ? "listening" : voice.state === "idle" && Ai.speechService.speaking ? Ai.speechService.phase : voice.state
     readonly property real level: Ai.speechService.speaking ? Ai.speechService.level : voice.level
     readonly property bool canDock: IslandPolicy.enabled && IslandPolicy.auxiliaryBubble && IslandPolicy.widgetEnabled("companion")
     readonly property bool docked: root.saved.docked && root.canDock
     readonly property string label: {
         if (root.fileHover) return Translation.tr("Drop files to attach");
+        if (root.voice.shortcutListening) return Translation.tr("Listening for a quick command");
         switch (root.phase) {
         case "starting": return Translation.tr("Opening microphone");
         case "listening":
@@ -48,6 +49,11 @@ Singleton {
         default: return Translation.tr("Ready to talk");
         }
     }
+    readonly property string outcomeSource: root.voice.actionOutcome?.source === "rules" ? Translation.tr("Handled locally")
+        : Translation.tr("Model · %1").arg(root.voice.actionOutcome?.source ?? "")
+    readonly property string outcomeLabel: !root.voice.actionOutcome ? "" : root.voice.actionOutcome.note
+        + (root.voice.actionOutcomeExpanded ? " · " + root.outcomeSource : "")
+
     readonly property string symbol: phase === "listening" ? "mic" : phase === "speaking" ? "volume_up"
         : phase === "attention" ? "approval" : phase === "error" ? "error" : phase === "thinking" || phase === "transcribing" ? "more_horiz" : "graphic_eq"
     // ── Personality ─────────────────────────────────────────────────────────────

@@ -325,8 +325,10 @@ Singleton {
     // "Streaming X" only means Mediator was asked. Whether it opened is known seconds later.
     signal playbackSettled(bool ok, string note)
     property string watchedPlayback: ""
-    function watchPlayback(label): void {
+    property string watchedLocalId: ""
+    function watchPlayback(label, localId = ""): void {
         root.watchedPlayback = String(label);
+        root.watchedLocalId = String(localId);
         root.playbackWait.restart();
     }
     function settlePlayback(ok, problem): void {
@@ -334,6 +336,7 @@ Singleton {
         if (label.length === 0)
             return;
         root.watchedPlayback = "";
+        root.watchedLocalId = "";
         root.playbackWait.stop();
         const note = ok ? label + " started playing"
             : "Mediator could not play " + label + ": " + root.short(problem, 160);
@@ -343,27 +346,364 @@ Singleton {
     // A local file reports nothing until the player closes, so silence just ends the watch.
     property Timer playbackWait: Timer {
         interval: 120000
-        onTriggered: root.watchedPlayback = ""
+        onTriggered: {
+            root.watchedPlayback = "";
+            root.watchedLocalId = "";
+        }
     }
     property Connections playbackWatch: Connections {
         target: MediatorService
-        function onProviderStreamStarted() { root.settlePlayback(true, "") }
+        function onProviderStreamStarted() {
+            if (root.watchedLocalId === "")
+                root.settlePlayback(true, "");
+        }
+        function onLocalSessionChanged() {
+            if (root.watchedLocalId !== "" && root.watchedLocalId === String(MediatorService.localSession?.title_id ?? ""))
+                root.settlePlayback(true, "");
+        }
         function onStreamErrorChanged() {
-            if (MediatorService.streamError !== "")
+            if (root.watchedLocalId === "" && MediatorService.streamError !== "")
                 root.settlePlayback(false, MediatorService.streamError);
         }
         function onPlaybackErrorChanged() {
-            if (MediatorService.playbackError !== "")
+            if (root.watchedLocalId !== "" && MediatorService.playbackError !== "")
                 root.settlePlayback(false, MediatorService.playbackError);
         }
         function onDirectFailedChanged() {
-            if (MediatorService.directFailed)
+            if (root.watchedLocalId === "" && MediatorService.directFailed)
                 root.settlePlayback(false, "the direct stream failed, and Mediator is asking on screen whether to try a torrent");
         }
     }
 
     // ── Mediator ─────────────────────────────────────────────────────────────
-    readonly property var mediatorTabs: ["all", "anime", "shows", "movies", "streaming"]
+    readonly property var mediatorTabs: ["all", "anime", "shows", "movies", "streaming", "stremio",
+        "watch-later", "new-episodes", "settings"]
+
+    function mediatorTab(tab): var {
+        const key = String(tab ?? "").trim().toLowerCase().replace(/^(watch later|new episodes)$/, value => value.replace(" ", "-"));
+        if (!root.mediatorTabs.includes(key))
+            return { ok: false, note: "Unknown Mediator tab" };
+        if (key === "new-episodes" && MediatorService.newEpisodeReleases.length === 0) {
+            MediatorService.refreshNewEpisodes();
+            return { ok: false, note: MediatorService.releasesBusy ? "Checking for newly released episodes" : "There are no new episodes" };
+        }
+        GlobalStates.openMediatorApp(key === "streaming" ? "stream" : key);
+        return { ok: true, note: "Opened Mediator " + key.replace("-", " ") };
+    }
+
+    function mediatorRead(view): var {
+        if (view === "watch-later") {
+            if (!MediatorService.watchLaterReady)
+                return { ok: false, note: MediatorService.watchLaterError || "Watch Later is loading" };
+            const items = MediatorService.watchLater.slice(0, 20).map(item => ({ name: item.name, source: item.kind }));
+            return { ok: true, note: items.length ? items.map(item => item.name).slice(0, 5).join(", ")
+                : "Watch Later is empty", data: { total: MediatorService.watchLater.length, items: items } };
+        }
+        if (view === "continue") {
+            const items = root.mediatorResumeItems().slice(0, 10).map(item => ({
+                name: item.name, episode: item.next?.code, position: item.next?.position
+            }));
+            return { ok: true, note: items.length ? items.map(item => item.name).slice(0, 5).join(", ")
+                : "No titles to continue", data: items };
+        }
+        if (view === "settings") {
+            const settings = MediatorService.settings;
+            if (!settings?.playback) {
+                MediatorService.loadSettings();
+                return { ok: false, note: "Mediator settings are loading" };
+            }
+            return { ok: true, note: "Read Mediator settings", data: {
+                playback: settings.playback, streaming: settings.streaming,
+                addons: settings.addons, watch_together: MediatorService.watchTogether
+            } };
+        }
+        const active = MediatorService.nativeActive;
+        const state = active ? MediatorService.displayState : null;
+        const data = { active: active, starting: MediatorService.streamBusy || (!active && MediatorService.playbackBusy),
+            title: state?.title || "", episode: state?.episode_number || "",
+            paused: active && MediatorService.nativePaused, buffering: active && MediatorService.nativeBuffering,
+            position: active ? Math.floor(MediatorService.nativePosition) : 0 };
+        return { ok: true, note: data.starting ? "Mediator is starting playback"
+            : !active ? "Mediator is idle" : (data.paused ? "Paused: " : "Playing: ") + (data.title || "Mediator")
+                + (data.episode ? " " + data.episode : ""),
+            data: data };
+    }
+
+    function mediatorReadDetails(view, done): void {
+        if (!["downloads", "addons"].includes(view)) {
+            root.callDone(done, root.mediatorRead(view));
+            return;
+        }
+        if (mediatorReadProc.running || mediatorReadProc.job) {
+            root.callDone(done, { ok: false, note: "Mediator is already answering a request" });
+            return;
+        }
+        mediatorReadProc.job = { view: view, done: done };
+        mediatorReadProc.command = view === "downloads"
+            ? ["python3", "-I", DownloadsService.script, "list"]
+            : [MediatorService.binary, "sources", "--no-test", "--json"];
+        mediatorReadProc.running = true;
+    }
+
+    Process {
+        id: mediatorReadProc
+        property var job: null
+        stdout: StdioCollector { id: mediatorReadReply; waitForEnd: true }
+        onExited: {
+            const job = mediatorReadProc.job;
+            mediatorReadProc.job = null;
+            let reply = null;
+            try { reply = JSON.parse(mediatorReadReply.text); } catch (error) {}
+            if (job.view === "downloads" && Array.isArray(reply?.jobs)) {
+                const jobs = reply.jobs.filter(item => /^(anime:|stremio-hls:)/.test(String(item.tag ?? "")));
+                const list = jobs.slice(0, 25).map(item => ({ title: item.title, state: item.status, percent: item.percent }));
+                root.callDone(job.done, { ok: true, note: jobs.length + " Mediator jobs in Downloads",
+                    data: { total: jobs.length, jobs: list } });
+            } else if (job.view === "addons" && Array.isArray(reply?.sources)) {
+                const items = reply.sources.filter(item => ["bundled", "yours"].includes(item.from))
+                    .map(item => ({ name: item.name, enabled: item.enabled, status: item.state }));
+                root.callDone(job.done, { ok: true, note: items.length + " Mediator add-ons", data: items });
+            } else {
+                root.callDone(job.done, { ok: false, note: "Could not read Mediator " + job.view });
+            }
+        }
+    }
+
+    function mediatorResumeItems(): var {
+        const local = Array.from(MediatorService.recent ?? []).filter(t => t.next && t.watched < t.total);
+        return local.concat(MediatorService.streamResumeRow ?? [])
+            .sort((a, b) => Number(b.last_played ?? 0) - Number(a.last_played ?? 0))
+            .filter((t, index, all) => all.findIndex(item => MediatorService.normTitle(item.name) === MediatorService.normTitle(t.name)) === index);
+    }
+
+    function mediatorPlayback(action, seconds = 0): var {
+        if (action === "resume" && !MediatorService.nativeActive && !MediatorService.streamBusy && !MediatorService.playbackBusy) {
+            const latest = root.mediatorResumeItems()[0];
+            if (!latest)
+                return { ok: false, note: "No saved episode or movie to continue" };
+            if (latest.stream)
+                MediatorService.resumeStream(latest.stream);
+            else
+                MediatorService.continueTitle(String(latest.id));
+            return { ok: true, note: "Starting " + latest.name };
+        }
+        if (!MediatorService.nativeActive)
+            return { ok: false, note: "Mediator has no active player" };
+        if (action === "next" || action === "previous") {
+            const state = MediatorService.displayState;
+            const episodes = Array.isArray(state?.episodes) ? state.episodes : [];
+            const index = episodes.findIndex(item => String(item.id) === String(state.episode_id));
+            const target = index + (action === "next" ? 1 : -1);
+            if (index < 0 || !episodes[target] || MediatorService.streamBusy)
+                return { ok: false, note: "No " + action + " episode is available right now" };
+            MediatorService.launchEpisode(target);
+            return { ok: true, note: "Switching to the " + action + " episode" };
+        }
+        if (action === "seek" && Number.isFinite(seconds)) {
+            const duration = Number(MediatorService.nativeDuration);
+            if (duration <= 0 || MediatorService.nativeBuffering)
+                return { ok: false, note: "Mediator cannot seek while playback is loading" };
+            const position = Math.max(0, Math.min(duration, Number(MediatorService.nativePosition) + seconds));
+            return MediatorService.nativeControl("seek_to", position)
+                ? { ok: true, note: "Requested seek to " + Math.floor(position) + " seconds" }
+                : { ok: false, note: "Mediator's player is unavailable or busy" };
+        }
+        const control = { resume: "play", pause: "pause", stop: "stop" }[action];
+        if (!control)
+            return { ok: false, note: "Unknown Mediator playback action" };
+        return MediatorService.nativeControl(control)
+            ? { ok: true, note: "Requested " + action + " in Mediator" }
+            : { ok: false, note: "Mediator's player is unavailable or busy" };
+    }
+
+    function mediatorPlayingTitle(): var {
+        const state = MediatorService.displayState;
+        if (!MediatorService.nativeActive || MediatorService.streamResolving || MediatorService.switchingInPlayer
+                || MediatorService.directFailed || !state?.show_id)
+            return null;
+        let entry;
+        if (state.local) {
+            entry = MediatorService.watchLaterEntry("local", MediatorService.titleById(String(state.show_id))
+                ?? { id: state.show_id, name: state.title, poster: state.poster });
+        } else {
+            const stream = String(state.show_id).match(/^stremio:(series|movie):([^:]+)$/);
+            entry = stream ? MediatorService.watchLaterEntry("stremio",
+                { id: stream[2], type: stream[1], name: state.title, poster: state.poster })
+                : MediatorService.watchLaterEntry("anime", { id: state.anilist_id, title: state.title,
+                    poster: state.poster, episodes: state.total, format: Number(state.season) === 0 ? "MOVIE" : "TV" });
+        }
+        return entry ? { entry: entry, state: state, localPath: state.local ? MediatorService.localSession?.path : null } : null;
+    }
+
+    function mediatorSaveCurrent(done): var {
+        const context = MediatorService.companionPage ?? root.mediatorPlayingTitle();
+        if (!context)
+            return { ok: false, note: "Open a title in Mediator or start playing it, then say “save this show.”" };
+        return root.finishWatchLater(context.entry, true, done);
+    }
+
+    function mediatorDownloadNext(done): var {
+        const page = MediatorService.companionPage;
+        const playing = root.mediatorPlayingTitle();
+        const sameTitle = page && playing && (page.entry.key === playing.entry.key
+            || (page.entry.kind === "anime" && playing.entry.kind === "anime" && page.showId
+                && page.showId === String(playing.state.show_id)));
+        if (page && playing && !sameTitle)
+            return { ok: false, note: "You’re viewing " + page.entry.name + " and playing " + playing.entry.name
+                + ". Say which title and episode to download." };
+        const context = sameTitle ? Object.assign({}, page, { state: playing.state, localPath: playing.localPath })
+            : page ?? playing;
+        if (!context)
+            return { ok: false, note: "Open a show in Mediator or start playing an episode first." };
+        const entry = context.entry;
+        if (entry.card.type === "movie" || entry.card.format === "MOVIE" || context.state?.movie)
+            return { ok: false, note: entry.name + " is a movie." };
+        if (entry.kind === "anime") {
+            const state = context.state;
+            const target = state && MediatorService.nextEpisodeOf(state);
+            if (!target?.id || !state?.show_id)
+                return { ok: false, note: state ? "No next episode of " + entry.name + " is available."
+                    : "Start an episode of " + entry.name + ", or say which episode to download." };
+            root.queueAnimeDownload(root.animeDownloadPayload(state.show_id, entry.name, [target],
+                state.episodes.length, state.dub === true, state.quality), entry.name + " episode " + target.number, done);
+            return { ok: true, note: "Checking the next episode of " + entry.name };
+        }
+        if (entry.kind === "local") {
+            const detail = context.detail?.id === entry.card.id ? context.detail : MediatorService.detail;
+            if (detail?.id === entry.card.id && Array.isArray(detail.entries))
+                return root.downloadNextLocal(context, detail, done);
+            return root.readNextEpisode(["show", entry.card.id, "--all", "--json"], context, done,
+                reply => root.downloadNextLocal(context, reply, done));
+        }
+        if (!context.state?.episode_id)
+            return { ok: false, note: "Start an episode of " + entry.name + ", or say which episode to download." };
+        if (Array.isArray(context.videos) && context.videos.length)
+            return root.downloadNextStremio(context.videos, entry.card, context.state.episode_id, [], done);
+        return root.readNextEpisode(["stremio", "meta", "series", entry.card.id], context, done,
+            reply => reply.id === entry.card.id
+                ? root.downloadNextStremio(reply.videos, entry.card, context.state.episode_id, [], done)
+                : { ok: false, note: "Could not verify the episode list for " + entry.name });
+    }
+
+    function downloadNextLocal(context, detail, done): var {
+        const entry = context.entry;
+        if (detail.id !== entry.card.id || !Array.isArray(detail.entries))
+            return { ok: false, note: "Could not read the library episodes for " + entry.name };
+        if (detail.lib === "movies" || detail.episodes === 0)
+            return { ok: false, note: entry.name + " is a movie." };
+        const episodes = detail.entries.filter(item => item.kind === "episode");
+        const current = context.localPath
+            ? episodes.find(item => item.path === context.localPath)
+            : episodes.filter(item => item.progress?.watched || Number(item.progress?.position ?? 0) > 0)
+                .sort((a, b) => Number(b.progress?.updated ?? 0) - Number(a.progress?.updated ?? 0))[0];
+        if (!current?.episode)
+            return { ok: false, note: "Play an episode of " + entry.name + ", or say which episode to download." };
+        const season = Number(current.season ?? 1);
+        const number = Number(current.episode_end || current.episode);
+        if (episodes.some(item => Number(item.season ?? 1) === season && Number(item.episode) <= number + 1
+                && Number(item.episode_end || item.episode) >= number + 1))
+            return { ok: false, note: entry.name + " S" + root.two(season) + "E" + root.two(number + 1) + " is already in your library." };
+        const imdb = [detail.info?.imdb_id, detail.info?.imdb, detail.info?.imdbId, detail.meta?.imdb_id,
+            detail.meta?.imdb, detail.meta?.imdbId, detail.imdb_id].find(id => /^tt\d+$/.test(String(id)));
+        if (!imdb)
+            return { ok: false, note: "I can’t verify the next episode from the library page. Open its streaming title, or say which episode to download." };
+        const card = { id: imdb, type: "series", name: detail.name || entry.name, year: detail.year };
+        const episodeId = imdb + ":" + season + ":" + number;
+        return root.readNextEpisode(["stremio", "meta", "series", imdb], context, done,
+            reply => reply.id === imdb ? root.downloadNextStremio(reply.videos, card, episodeId, episodes, done)
+                : { ok: false, note: "Could not verify the episode list for " + entry.name });
+    }
+
+    function downloadNextStremio(videos, card, currentId, libraryEpisodes, done): var {
+        const episodes = (Array.isArray(videos) ? videos : []).filter(item => item.id && Number(item.season) > 0 && Number(item.episode) > 0)
+            .sort((a, b) => Number(a.season) - Number(b.season) || Number(a.episode) - Number(b.episode));
+        const index = episodes.findIndex(item => String(item.id) === String(currentId));
+        if (index < 0)
+            return { ok: false, note: "I couldn’t match the current episode of " + card.name };
+        const next = episodes.slice(index + 1).find(item => item.season !== episodes[index].season
+            || item.episode !== episodes[index].episode);
+        if (!next || (next.released && next.released > new Date().toISOString().slice(0, 10)))
+            return { ok: false, note: "No next episode of " + card.name + " is available yet." };
+        const label = card.name + " S" + root.two(next.season) + "E" + root.two(next.episode);
+        if (libraryEpisodes.some(item => Number(item.season ?? 1) === Number(next.season)
+                && Number(item.episode) <= Number(next.episode) && Number(item.episode_end || item.episode) >= Number(next.episode)))
+            return { ok: false, note: label + " is already in your library." };
+        if (!StremioService.downloadEpisode(card, String(next.id), reply => root.completeMediatorDownload(label, reply, done)))
+            return { ok: false, note: "Mediator is already queueing a download." };
+        return { ok: true, note: "Checking " + label };
+    }
+
+    function readNextEpisode(args, context, done, finish): var {
+        if (nextEpisodeProc.running || nextEpisodeProc.job)
+            return { ok: false, note: "Mediator is already checking an episode." };
+        nextEpisodeProc.job = { name: context.entry.name, done: done, finish: finish };
+        nextEpisodeProc.command = ["timeout", "25s", MediatorService.binary].concat(args);
+        nextEpisodeProc.running = true;
+        return { ok: true, note: "Checking the next episode of " + context.entry.name };
+    }
+
+    Process {
+        id: nextEpisodeProc
+        property var job: null
+        stdout: StdioCollector { id: nextEpisodeReply; waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
+        onExited: code => {
+            const job = nextEpisodeProc.job;
+            nextEpisodeProc.job = null;
+            let reply = null;
+            try { reply = JSON.parse(nextEpisodeReply.text); } catch (error) {}
+            const result = code === 0 && reply ? job.finish(reply)
+                : { ok: false, note: "Could not read the episode list for " + job.name };
+            if (!result.ok)
+                root.callDone(job.done, result);
+        }
+    }
+
+    function finishWatchLater(entry, saved, done): var {
+        if (!entry || !MediatorService.setWatchLater(entry, saved, (ok, error) => {
+            const result = { ok: ok, note: ok ? (saved ? "Saved " + entry.name + " to Watch Later"
+                : "Removed " + entry.name + " from Watch Later") : error };
+            root.callDone(done, result);
+        })) {
+            const result = { ok: false, note: MediatorService.watchLaterError || "Watch Later is busy or still loading" };
+            root.callDone(done, result);
+            return result;
+        }
+        return { ok: true, note: (saved ? "Saving " : "Removing ") + entry.name };
+    }
+
+    function mediatorWatchLater(query, saved, provider, done): var {
+        const value = String(query ?? "").trim();
+        if (value === "" || !MediatorService.watchLaterCanEdit) {
+            const result = { ok: false, note: value === "" ? "Which title?"
+                : MediatorService.watchLaterError || "Watch Later is busy or still loading" };
+            root.callDone(done, result);
+            return result;
+        }
+        if (!saved) {
+            const wanted = MediatorService.normTitle(value).replace(/^the /, "");
+            const nameOf = item => MediatorService.normTitle(item.name).replace(/^the /, "");
+            const hits = MediatorService.watchLater.filter(item => wanted !== "" && nameOf(item).includes(wanted)
+                && (provider === "auto" || provider === item.kind));
+            const exact = hits.filter(item => nameOf(item) === wanted);
+            const matches = exact.length > 0 ? exact : hits;
+            if (matches.length === 1)
+                return root.finishWatchLater(matches[0], false, done);
+            const result = { ok: false, note: matches.length ? "Several saved titles match. Say the full title or source."
+                : "That title is not in Watch Later" };
+            root.callDone(done, result);
+            return result;
+        }
+        if (provider === "anime")
+            return root.streamOnline(value, 0, 0, done, "bookmark");
+        if (provider === "stremio")
+            return root.beginStremio(value, 0, 0, done, "bookmark");
+        if (!MediatorService.loaded)
+            return root.waitForMediator(() => root.mediatorWatchLater(value, saved, provider, done), done, value);
+        const title = root.findMediatorTitle(value);
+        return title ? root.finishWatchLater(MediatorService.watchLaterEntry("local", title), true, done)
+            : root.beginStremio(value, 0, 0, done, "bookmark");
+    }
 
     /** The library Mediator has already listed (local files and Jellyfin). */
     function mediatorTitles(): var {
@@ -392,6 +732,21 @@ Singleton {
         return hits.length > 0 ? hits[0].title : null;
     }
 
+    /** A show from Continue watching that was streamed, matched by name; null when none is. */
+    function findStreamedTitle(query): var {
+        const want = MediatorService.normTitle(query);
+        if (want.length < 2)
+            return null;
+        const rank = name => {
+            const key = MediatorService.normTitle(name);
+            return key === want ? 0 : key.startsWith(want) ? 1 : key.includes(want) || want.includes(key) ? 2 : 9;
+        };
+        const hits = MediatorService.streamResumeItems(MediatorService.streamHistory ?? [])
+            .map(item => ({ item: item, rank: rank(item.name) })).filter(hit => hit.rank < 9)
+            .sort((a, b) => a.rank - b.rank || Number(b.item.last_played ?? 0) - Number(a.item.last_played ?? 0));
+        return hits.length > 0 ? hits[0].item : null;
+    }
+
     /**
      * "pachinko episode 3" -> { title: "pachinko", season: 0, episode: 3 }. Also reads
      * "s02e03", "season 2 episode 3" and "ep 3". The words are removed from the title, so
@@ -409,17 +764,18 @@ Singleton {
             episode = Number(match[1]);
         } else if ((match = rest.match(/\be\s*(\d{1,3})\b/i))) {
             episode = Number(match[1]);
+        } else if ((match = rest.match(/\bseason\s*(\d{1,2})\b/i))) {
+            season = Number(match[1]);
         }
-        if (match)
-            rest = (rest.slice(0, match.index) + " " + rest.slice(match.index + match[0].length)).replace(/\s+/g, " ").trim();
+        if (match) {
+            const before = rest.slice(0, match.index);
+            let after = rest.slice(match.index + match[0].length);
+            if (before.trim() === "")
+                after = after.trim().replace(/^(?:of|from)\s+/i, "");
+            rest = (before + " " + after).replace(/\s+/g, " ").trim();
+        }
         rest = rest.replace(/\b(?:of|from)\s*$/i, "").replace(/\s+/g, " ").trim();
         return { title: rest, season: season, episode: episode };
-    }
-
-    function episodeText(title, season, episode): string {
-        if (episode <= 0)
-            return String(title ?? "");
-        return String(title ?? "") + (season > 0 ? " season " + season : "") + " episode " + episode;
     }
 
     /** Calls a completion once the caller has had a chance to return "pending" first. */
@@ -437,21 +793,34 @@ Singleton {
         const request = root.parseTitleRequest(query);
         if (request.episode > 0)
             return root.mediatorPlay(request.title, request.season, request.episode, done);
-        const value = request.title;
-        if (value.length === 0 || root.mediatorTabs.indexOf(value.toLowerCase()) >= 0)
-            return root.open("mediator", value);
-        if (!MediatorService.loaded) {
-            root.pendingMediator = { action: "watch", text: value };
-            if (!MediatorService.loading)
-                MediatorService.refresh();
-            mediatorWait.restart();
-            return { ok: true, note: "Looking for " + root.short(value, 40) };
+        return root.mediatorOpenTitle(request.title, "auto", done);
+    }
+
+    function mediatorOpenTitle(query, provider, done): var {
+        const value = String(query ?? "").trim();
+        if (value === "") {
+            const result = { ok: false, note: "Which Mediator title or tab?" };
+            root.callDone(done, result);
+            return result;
         }
+        if (root.mediatorTabs.includes(value.toLowerCase().replace(/^(watch later|new episodes)$/, value => value.replace(" ", "-")))) {
+            const result = root.mediatorTab(value);
+            root.callDone(done, result);
+            return result;
+        }
+        if (provider === "anime")
+            return root.streamOnline(value, 0, 0, done, "open");
+        if (provider === "stremio")
+            return root.stremioOpen(value, done);
+        if (!MediatorService.loaded)
+            return root.waitForMediator(() => root.mediatorOpenTitle(value, provider, done), done, value);
         const title = root.findMediatorTitle(value);
         if (title === null)
             return root.stremioOpen(value, done);
         GlobalStates.openMediatorApp("", null, String(title.id ?? ""));
-        return { ok: true, note: "Opened " + root.short(title.name, 60) };
+        const result = { ok: true, note: "Opened " + root.short(title.name, 60) };
+        root.callDone(done, result);
+        return result;
     }
 
     /** "stream pachinko episode 3": a local title, or an online provider when it is not owned. */
@@ -473,15 +842,28 @@ Singleton {
             root.callDone(done, result);
             return result;
         }
-        if (!MediatorService.loaded) {
-            root.pendingMediator = { action: "stream", text: root.episodeText(value, season, episode),
-                done: done, provider: provider };
-            if (!MediatorService.loading)
-                MediatorService.refresh();
-            mediatorWait.restart();
-            return { ok: true, note: "Looking for " + root.short(value, 40) };
+        if (provider === "auto" && !MediatorService.loaded)
+            return root.waitForMediator(() => root.mediatorPlay(value, season, episode, done, provider), done, value);
+        const title = provider === "auto" ? root.findMediatorTitle(value) : null;
+        // What was already streamed comes before any search: "resume X" means the X in Continue watching
+        if (title === null && provider === "auto" && episode <= 0) {
+            const streamed = root.findStreamedTitle(value);
+            if (streamed !== null) {
+                if (MediatorService.playbackBusy) {
+                    const busy = { ok: false, note: "Mediator is already starting playback" };
+                    root.callDone(done, busy);
+                    return busy;
+                }
+                MediatorService.resumeStream(streamed.stream);
+                root.watchPlayback(root.short(streamed.name, 60));
+                const code = String(streamed.next?.code ?? "");
+                const played = { ok: true, note: "Playing " + root.short(streamed.name, 60) + (code.length > 0 ? " " + code : ""),
+                    data: { name: streamed.name, next: streamed.next } };
+                root.setNote(played.note);
+                root.callDone(done, played);
+                return played;
+            }
         }
-        const title = root.findMediatorTitle(value);
         if (title === null)
             return provider === "anime"
                 ? root.streamOnline(value, season, episode, done)
@@ -494,7 +876,7 @@ Singleton {
             return result;
         }
         MediatorService.continueTitle(String(title.id ?? ""));
-        root.watchPlayback(root.short(title.name, 60));
+        root.watchPlayback(root.short(title.name, 60), title.id);
         const next = title.next ?? {};
         const code = String(next.code ?? "");
         const result = { ok: true, note: "Playing " + root.short(title.name, 60) + (code.length > 0 ? " " + code : ""),
@@ -521,15 +903,9 @@ Singleton {
             root.callDone(done, result);
             return result;
         }
-        if (!MediatorService.loaded) {
-            root.pendingMediator = { action: "download", text: root.episodeText(value, season, episode),
-                done: done, provider: provider };
-            if (!MediatorService.loading)
-                MediatorService.refresh();
-            mediatorWait.restart();
-            return { ok: true, note: "Looking for " + root.short(value, 40) };
-        }
-        const title = root.findMediatorTitle(value);
+        if (provider === "auto" && !MediatorService.loaded)
+            return root.waitForMediator(() => root.mediatorDownload(value, season, episode, done, provider), done, value);
+        const title = provider === "auto" ? root.findMediatorTitle(value) : null;
         if (title !== null) {
             const result = { ok: false, note: root.short(title.name, 50) + " is already in your library" };
             root.setNote(result.note);
@@ -590,10 +966,8 @@ Singleton {
                 return;
             }
             const entries = Array.from(found.entries ?? []);
-            let pick = entries.find(entry => Number(entry.episode ?? 0) === job.episode
+            const pick = entries.find(entry => Number(entry.episode ?? 0) === job.episode
                 && (job.season <= 0 || Number(entry.season ?? 0) === job.season));
-            if (!pick)
-                pick = entries.find(entry => Number(entry.episode ?? 0) === job.episode);
             if (!pick) {
                 root.finishPlay({ ok: false, note: "No episode " + job.episode + " in " + job.name }, job.done);
                 return;
@@ -603,12 +977,12 @@ Singleton {
                 return;
             }
             MediatorService.playPath(job.id, String(pick.path ?? ""));
-            root.watchPlayback(root.short(job.name, 60));
+            root.watchPlayback(root.short(job.name, 60), job.id);
             const episodeCode = String(pick.code ?? "");
             root.finishPlay({
                 ok: true,
                 note: "Playing " + root.short(job.name, 50) + (episodeCode.length > 0 ? " " + episodeCode : ""),
-                data: { id: job.id, name: job.name, code: episodeCode, path: pick.path }
+                data: { id: job.id, name: job.name, code: episodeCode }
             }, job.done);
         }
     }
@@ -632,11 +1006,16 @@ Singleton {
         const hits = results.map(show => ({show: show, rank: rank(show)}))
             .filter(item => item.rank < 9)
             .sort((a, b) => a.rank - b.rank || String(a.show.title ?? "").length - String(b.show.title ?? "").length);
-        return hits.length > 0 ? hits[0].show : (results[0] ?? null);
+        return hits.length > 0 ? hits[0].show : null;
     }
 
     function streamOnline(query, season, episode, done, mode = "play"): var {
         const value = String(query ?? "").trim();
+        if (value === "") {
+            const result = { ok: false, note: "Which anime?" };
+            root.callDone(done, result);
+            return result;
+        }
         if (root.onlineJob !== null || MediatorService.providerSearchBusy || MediatorService.providerEpisodesBusy) {
             const busy = { ok: false, note: "An anime search is already running" };
             root.callDone(done, busy);
@@ -692,8 +1071,27 @@ Singleton {
             root.finishOnline(false, reason.length > 0 ? reason : "No anime matched " + job.query, null);
             return;
         }
-        job.stage = "episodes";
         root.onlineShow = root.pickProviderShow(results, job.query);
+        if (!root.onlineShow) {
+            root.finishOnline(false, "No anime matched " + job.query, null);
+            return;
+        }
+        if (job.mode === "bookmark" || job.mode === "open") {
+            const show = root.onlineShow;
+            const name = String(show.title ?? show.name ?? job.query);
+            if (job.mode === "bookmark") {
+                const done = job.done;
+                job.done = null;
+                root.finishOnline(true, "Found " + name, null);
+                root.finishWatchLater(MediatorService.watchLaterEntry("anime", { id: show.anilist_id, title: name, search: name, poster: show.poster }), true, done);
+            } else {
+                GlobalStates.openMediatorApp("stream", null, "", { show_id: show.id, title: name,
+                    anilist_id: Number(show.anilist_id ?? 0), total: Number(show.total ?? 0) });
+                root.finishOnline(true, "Opened " + name, null);
+            }
+            return;
+        }
+        job.stage = "episodes";
         MediatorService.loadProviderEpisodes(root.onlineShow);
     }
 
@@ -730,36 +1128,35 @@ Singleton {
                 list = episodes.filter(item => Number(item.number ?? 0) === job.episode);
             else if (job.season > 0) {
                 const inSeason = episodes.filter(item => Number(item.season ?? 0) === job.season);
-                if (inSeason.length > 0)
+                if (inSeason.length > 0 || job.season !== 1 || episodes.some(item => Number(item.season ?? 0) > 0))
                     list = inSeason;
             }
             if (showId.length === 0 || list.length === 0) {
                 root.finishOnline(false, "The provider has no such episode of " + root.short(showTitle, 40), null);
                 return;
             }
-            const payload = {
-                show: showId,
-                title: showTitle,
-                pad: episodes.length > 99 ? 3 : 2,
-                dub: false,
-                quality: "best",
-                height: Number(Config.options.mediator.animeDownloadQuality ?? 1080),
-                episodes: list.map(item => ({ id: String(item.id ?? ""), number: String(item.number ?? "") }))
-            };
-            Quickshell.execDetached([MediatorService.binary, "download",
-                list.length > 1 ? "anime-season" : "anime-episode", JSON.stringify(payload)]);
-            const label = list.length > 1
-                ? list.length + " episodes of "
-                : "episode " + String(list[0].number ?? "") + " of ";
-            root.finishOnline(true, "Downloading " + label + root.short(showTitle, 50),
-                { show: show, episodes: list, online: true, provider: "anime", download: true });
+            const payload = root.animeDownloadPayload(showId, showTitle, list, episodes.length);
+            const label = list.length > 1 ? showTitle : showTitle + " episode " + String(list[0].number);
+            const done = job.done;
+            job.done = null;
+            root.finishOnline(true, "Preparing download for " + root.short(label, 60), null);
+            root.queueAnimeDownload(payload, label, done);
             return;
         }
-        let pick = job.episode > 0 ? episodes.find(item => Number(item.number ?? 0) === job.episode) : null;
-        if (!pick)
-            pick = episodes[0];
+        const inSeason = episodes.filter(item => Number(item.season ?? 0) === job.season);
+        const numbered = episodes.some(item => Number(item.season ?? 0) > 0);
+        const candidates = job.season <= 0 || (job.season === 1 && !numbered) ? episodes : inSeason;
+        let pick = job.episode > 0 ? candidates.find(item => Number(item.number ?? 0) === job.episode) : null;
+        if (job.episode <= 0 && job.season > 0) {
+            pick = candidates[0];
+        } else if (job.episode <= 0) {
+            const showState = MediatorService.streamShows(MediatorService.streamHistory,
+                state => String(state.show_id) === String(show.id))[0];
+            const target = showState?.watched ? MediatorService.nextEpisodeOf(showState)?.id : showState?.episode_id;
+            pick = episodes.find(item => String(item.id) === String(target)) ?? episodes[0];
+        }
         if (!pick || String(show.id ?? "").length === 0 || String(pick.id ?? "").length === 0) {
-            root.finishOnline(false, "The provider did not return a playable episode", null);
+            root.finishOnline(false, "No matching playable episode of " + String(show.title ?? job.query), null);
             return;
         }
         MediatorService.playProviderEpisode(String(show.id), String(pick.id), String(show.title ?? job.query),
@@ -824,7 +1221,8 @@ Singleton {
         return { ok: true, note: (mode === "info" ? "Looking for " : "Searching for ") + root.short(value, 50) };
     }
 
-    function pickStremioCard(results, query): var {        const want = MediatorService.normTitle(query);
+    function pickStremioCard(results, query): var {
+        const want = MediatorService.normTitle(query);
         const rank = card => {
             const name = MediatorService.normTitle(card.name ?? "");
             if (name === want) return 0;
@@ -832,11 +1230,18 @@ Singleton {
             if (name.includes(want)) return 2;
             return 9;
         };
-        const hits = results.map(card => ({ card: card, rank: rank(card) }))
-            .filter(item => item.rank < 9)
+        // Where the catalog listed each card among its own kind: its best match is 0. A stub film
+        // that shares a famous series' name sits far down its list, so this beats "newest first".
+        const seen = ({});
+        const hits = results.map(card => {
+            const kind = String(card.type ?? "");
+            seen[kind] = (seen[kind] ?? -1) + 1;
+            return { card: card, rank: rank(card), place: seen[kind] };
+        }).filter(item => item.rank < 9)
             .sort((a, b) => a.rank - b.rank
-                || Number(String(b.card.year ?? "").slice(0, 4)) - Number(String(a.card.year ?? "").slice(0, 4))
-                || (a.card.type === "series" ? -1 : 1));
+                || a.place - b.place
+                || (a.card.type === "series" ? -1 : 1) - (b.card.type === "series" ? -1 : 1)
+                || Number(String(b.card.year ?? "").slice(0, 4)) - Number(String(a.card.year ?? "").slice(0, 4)));
         return hits.length > 0 ? hits[0].card : null;
     }
 
@@ -844,6 +1249,10 @@ Singleton {
         const job = root.stremioJob;
         if (!job || job.stage !== "search" || StremioService.busy)
             return;
+        if (StremioService.searchQuery !== job.query) {
+            root.finishStremio(false, "The streaming search was replaced by another request", null);
+            return;
+        }
         const results = Array.from(StremioService.results ?? []);
         if (results.length === 0) {
             const notice = String(StremioService.notice ?? "").trim();
@@ -866,6 +1275,13 @@ Singleton {
             root.finishStremio(false, "Nothing on Stremio matched " + job.query, null);
             return;
         }
+        if (job.mode === "bookmark") {
+            const done = job.done;
+            job.done = null;
+            root.finishStremio(true, "Found " + card.name, null);
+            root.finishWatchLater(MediatorService.watchLaterEntry("stremio", card), true, done);
+            return;
+        }
         job.stage = "meta";
         job.card = card;
         StremioService.openTitle(card);
@@ -876,7 +1292,7 @@ Singleton {
         if (!job || job.stage !== "meta")
             return;
         const title = StremioService.title;
-        if (!title || String(title.id ?? "") !== String(job.card?.id ?? ""))
+        if (!title || String(title.id ?? "") !== String(job.card?.id ?? "") || title.type !== job.card?.type)
             return;
         const isSeries = String(title.type ?? "") === "series";
         const videos = Array.from(title.videos ?? []);
@@ -886,8 +1302,8 @@ Singleton {
 
         if (job.mode === "open") {
             job.stage = "done";
-            GlobalStates.openMediatorApp("streaming", null);
-            root.finishStremio(true, "Opened " + root.short(name, 60), { title: title, online: true, provider: "stremio" });
+            GlobalStates.openMediatorApp("stremio");
+            root.finishStremio(true, "Opened " + root.short(name, 60), { name: name, provider: "stremio" });
             return;
         }
 
@@ -908,44 +1324,49 @@ Singleton {
         }
 
         if (job.mode === "download") {
-            job.stage = "done";
+            let label = name;
+            let start;
             if (!isSeries) {
-                StremioService.downloadBest(String(title.id ?? ""));
-                root.finishStremio(true, "Downloading " + root.short(name, 50),
-                    { title: title, online: true, provider: "stremio", download: true });
-                return;
-            }
-            if (job.episode > 0) {
+                if (job.season > 0 || job.episode > 0) {
+                    root.finishStremio(false, name + " is a movie", null);
+                    return;
+                }
+                start = done => StremioService.downloadBest(String(title.id), done);
+            } else if (job.episode > 0) {
                 const pick = videos.find(v => Number(v.episode ?? 0) === job.episode
                     && (job.season <= 0 || Number(v.season ?? 0) === job.season));
-                if (!pick) {
-                    root.finishStremio(false, "Stremio has no episode " + job.episode
-                        + (job.season > 0 ? " in season " + job.season : "") + " of " + name, null);
+                if (!pick || (pick.released && pick.released > new Date().toISOString().slice(0, 10))) {
+                    root.finishStremio(false, "That episode of " + name + " is unavailable", null);
                     return;
                 }
-                StremioService.downloadBest(String(pick.id ?? ""));
-                root.finishStremio(true, "Downloading " + root.short(name, 40)
-                    + " S" + root.two(Number(pick.season ?? 0)) + "E" + root.two(Number(pick.episode ?? 0)),
-                    { title: title, videoId: pick.id, online: true, provider: "stremio", download: true });
+                label += " S" + root.two(Number(pick.season)) + "E" + root.two(Number(pick.episode));
+                start = done => StremioService.downloadBest(String(pick.id), done);
+            } else if (job.season > 0 && videos.some(v => Number(v.season) === job.season)) {
+                label += " season " + job.season;
+                start = done => StremioService.downloadSeason(job.season, done);
+            } else {
+                root.finishStremio(false, job.season > 0 ? name + " has no season " + job.season
+                    : "Which episode or season of " + name + "?", null);
                 return;
             }
-            if (job.season > 0) {
-                if (!videos.some(v => Number(v.season ?? 0) === job.season)) {
-                    root.finishStremio(false, "Stremio has no season " + job.season + " of " + name, null);
-                    return;
-                }
-                StremioService.downloadSeason(job.season);
-                root.finishStremio(true, "Downloading season " + job.season + " of " + root.short(name, 40),
-                    { title: title, season: job.season, online: true, provider: "stremio", download: true });
+            job.stage = "queue";
+            const done = job.done;
+            if (!start(reply => root.completeMediatorDownload(label, reply, done))) {
+                root.finishStremio(false, "Mediator is already queueing a download", null);
                 return;
             }
-            root.finishStremio(false, "Which episode or season of " + root.short(name, 40) + "?", null);
+            job.done = null;
+            root.finishStremio(true, "Preparing download for " + root.short(label, 60), null);
             return;
         }
 
         job.stage = "done";
         let videoId = String(title.id ?? "");
         let label = name;
+        if (!isSeries && (job.season > 0 || job.episode > 0)) {
+            root.finishStremio(false, name + " is a movie", null);
+            return;
+        }
         if (isSeries) {
             let pick = null;
             if (job.episode > 0)
@@ -953,10 +1374,13 @@ Singleton {
                     && (job.season <= 0 || Number(v.season ?? 0) === job.season));
             else if (job.season > 0)
                 pick = videos.find(v => Number(v.season ?? 0) === job.season);
-            else
-                pick = videos[0];
-            if (!pick) {
-                root.finishStremio(false, "Stremio has no "
+            else {
+                const history = StremioService.historyFor(title);
+                const target = StremioService.resumeTarget(history);
+                pick = videos.find(v => String(v.id) === String(target?.id)) ?? videos[0];
+            }
+            if (!pick || (pick.released && pick.released > new Date().toISOString().slice(0, 10))) {
+                root.finishStremio(false, "Stremio has no available "
                     + (job.episode > 0 ? "episode " + job.episode : "episodes")
                     + (job.season > 0 ? " in season " + job.season : "") + " of " + name, null);
                 return;
@@ -980,7 +1404,57 @@ Singleton {
             return;
         }
         root.watchPlayback(root.short(label, 60));
-        root.finishStremio(true, "Streaming " + root.short(label, 60), { title: title, videoId: videoId, online: true, provider: "stremio" });
+        root.finishStremio(true, "Streaming " + root.short(label, 60), { name: name, videoId: videoId, provider: "stremio" });
+    }
+
+    function completeMediatorDownload(label, reply, done): void {
+        const ok = reply?.ok === true && reply.result !== "error";
+        const count = Number(reply?.queued ?? reply?.started ?? 0);
+        const failed = Number(reply?.failed ?? 0);
+        const note = !ok ? (reply?.error || "Could not queue " + label)
+            : reply.result === "have" || reply.total === 0 ? "Nothing left to download for " + label
+            : reply.result === "active" ? label + " is already downloading"
+            : reply.total !== undefined || reply.queued !== undefined
+                ? "Queued " + count + " for " + label + (failed ? ". " + failed + " unavailable" : "")
+                : "Queued " + label;
+        root.setNote(note);
+        root.callDone(done, { ok: ok, note: note });
+    }
+
+    function animeDownloadPayload(showId, title, list, count, dub = false, quality = "best"): var {
+        return {
+            show: String(showId), title: title, pad: count > 99 ? 3 : 2,
+            dub: dub, quality: String(quality || "best"),
+            height: Number(Config.options.mediator.animeDownloadQuality ?? 1080),
+            episodes: list.map(item => ({ id: String(item.id ?? ""), number: String(item.number ?? "") }))
+        };
+    }
+
+    function queueAnimeDownload(payload, label, done): void {
+        if (animeQueueProc.running || animeQueueProc.job) {
+            root.callDone(done, { ok: false, note: "Mediator is already queueing an anime download" });
+            return;
+        }
+        animeQueueProc.job = { label: label, done: done };
+        animeQueueProc.command = [MediatorService.binary, "download",
+            payload.episodes.length > 1 ? "anime-season" : "anime-episode", JSON.stringify(payload)];
+        animeQueueProc.running = true;
+    }
+
+    Process {
+        id: animeQueueProc
+        property var job: null
+        stdout: StdioCollector { id: animeQueueReply; waitForEnd: true }
+        stderr: StdioCollector { id: animeQueueError; waitForEnd: true }
+        onExited: code => {
+            const job = animeQueueProc.job;
+            animeQueueProc.job = null;
+            let reply = null;
+            try { reply = JSON.parse(animeQueueReply.text); } catch (error) {}
+            if (code !== 0 || !reply)
+                reply = { error: reply?.error || animeQueueError.text.trim() };
+            root.completeMediatorDownload(job.label, reply, job.done);
+        }
     }
 
     function finishStremio(ok, note, data): void {
@@ -1018,6 +1492,19 @@ Singleton {
         }
     }
 
+    function waitForMediator(run, done, title): var {
+        if (root.pendingMediator !== null) {
+            const result = { ok: false, note: "Mediator is already looking up a title" };
+            root.callDone(done, result);
+            return result;
+        }
+        root.pendingMediator = { run: run, done: done };
+        if (!MediatorService.loading)
+            MediatorService.refresh();
+        mediatorWait.restart();
+        return { ok: true, note: "Looking for " + root.short(title, 40) };
+    }
+
     property var pendingMediator: null
     property Connections mediatorWatchConn: Connections {
         target: MediatorService
@@ -1040,28 +1527,21 @@ Singleton {
     }
     function drainPendingMediator(): void {
         const pending = root.pendingMediator;
-        if (pending === null)
+        if (pending === null || !MediatorService.loaded)
             return;
         root.pendingMediator = null;
         mediatorWait.stop();
-        const result = pending.action === "stream"
-            ? root.mediatorStream(String(pending.text ?? ""), pending.done ?? null, String(pending.provider ?? "auto"))
-            : pending.action === "download"
-            ? root.mediatorDownloadText(String(pending.text ?? ""), pending.done ?? null, String(pending.provider ?? "auto"))
-            : root.mediatorWatch(String(pending.text ?? ""));
-        root.setNote(result.note);
+        root.setNote(pending.run().note);
     }
 
     /** What was watched last and what comes next, for the orb's context. */
     function mediatorLine(): string {
-        const recent = Array.from(MediatorService.recent ?? []).filter(item => item && String(item.name ?? "").length > 0);
-        const title = recent[0] ?? null;
-        if (title === null)
-            return "";
-        const next = title.next ?? {};
-        const code = String(next.code ?? "");
-        const where = Number(next.position ?? 0) > 0 ? ", resume" : "";
-        return "watching: " + root.short(title.name, 50) + (code.length > 0 ? " " + code : "") + where;
+        const current = root.mediatorRead("status");
+        if (current.data.active || current.data.starting)
+            return "Mediator: " + current.note;
+        const title = root.mediatorResumeItems()[0];
+        const code = String(title?.next?.code ?? "");
+        return title ? "Continue watching: " + root.short(title.name, 50) + (code ? " " + code : "") : "";
     }
 
     // ── Phone ────────────────────────────────────────────────────────────────
