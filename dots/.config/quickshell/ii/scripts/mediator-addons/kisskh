@@ -254,32 +254,67 @@ def search(query: str, budget: Budget) -> list:
                      headers, budget, "the search")
 
 
-def pick_show(title: str, season: int, budget: Budget) -> dict:
-    """The KissKH show for a title: an exact name wins, a season suffix is tried first
-    for season 2+, and the closest match otherwise."""
-    tried = []
-    if season > 1:
-        tried = [(f"{title} season {season}", search(f"{title} season {season}", budget)),
-                 (title, search(title, budget))]
-    else:
-        tried = [(title, search(title, budget))]
+def matches_title(name: str, title: str, season: int, year: str) -> bool:
+    """Whether a KissKH name is this title and this season, not merely a search hit.
+    Season 2+ must be named in the entry ("Name Season 2", "Name 2"); a bare name is
+    the first season. A year in brackets has to agree with Cinemeta's, give or take one."""
+    name = name.strip()
+    dated = re.search(r"\s*\((\d{4})\)$", name)
+    if dated:
+        if year.isdigit() and season <= 1 and abs(int(dated[1]) - int(year)) > 1:
+            return False
+        name = name[:dated.start()]
     wanted = title_key(title)
-    best = None
-    for query, results in tried:
-        for show in results:
-            name = str(show.get("title") or "")
-            key = title_key(name)
-            if not key:
-                continue
-            if key == wanted:
+    if not wanted:
+        return False
+    if season <= 1 and title_key(name) == wanted:
+        return True
+    if season < 1:
+        return False
+    mark = r"(?:season|part|s)\s*" if season == 1 else r"(?:(?:season|part|s)\s*)?"
+    numbered = re.fullmatch(rf"(.+?)[\s:\-–]+{mark}0*{season}", name, re.IGNORECASE)
+    return bool(numbered) and title_key(numbered[1]) == wanted
+
+
+def show_facts(show_id: str, cache_dir: str, budget: Budget) -> dict:
+    """The type and release year of a KissKH show, which search results do not carry."""
+    path = os.path.join(cache_dir, "kisskh", f"show-{show_id}.json") if cache_dir else ""
+    if path:
+        try:
+            hit = json.loads(read_text(path))
+            if isinstance(hit, dict) and "type" in hit:
+                return hit
+        except ValueError:
+            pass
+    info = show_detail(show_id, budget)
+    out = {"type": str(info.get("type") or ""), "year": str(info.get("releaseDate") or "")[:4]}
+    if path:
+        write_text(path, json.dumps(out))
+    return out
+
+
+def same_work(facts: dict, kind: str, season: int, year: str) -> bool:
+    """Whether a namesake is the same work: a film is not a series, and the first season
+    (or the film) came out when Cinemeta says it did, give or take a year."""
+    if facts["type"] and (facts["type"].lower() == "movie") != (kind == "movie"):
+        return False
+    if season <= 1 and year.isdigit() and facts["year"].isdigit():
+        return abs(int(facts["year"]) - int(year)) <= 1
+    return True
+
+
+def pick_show(title: str, kind: str, season: int, year: str, cache_dir: str,
+              budget: Budget) -> dict:
+    """The KissKH show for a title. The search answers with unrelated shows when it has
+    nothing, so only a matching name counts: otherwise the next source gets its turn."""
+    queries = [f"{title} season {season}", title] if season > 1 else [title]
+    for query in queries:
+        for show in search(query, budget):
+            if (show.get("id") and matches_title(str(show.get("title") or ""), title, season, year)
+                    and same_work(show_facts(str(show["id"]), cache_dir, budget), kind, season, year)):
                 return show
-            if season > 1 and re.search(rf"(season|s|part)\s*0*{season}\b", name.lower()) and wanted in key:
-                return show
-            if best is None:
-                best = show
-    if best is None:
-        raise Failed(f"nothing called '{title}' on KissKH")
-    return best
+    which = f" season {season}" if season > 1 else ""
+    raise Failed(f"'{title}'{which} is not on KissKH")
 
 
 def show_episodes(show_id: str, cache_dir: str, budget: Budget) -> list:
@@ -346,7 +381,7 @@ def resolve(request):
     skip = [str(s) for s in request.get("skip") or []]
 
     info = cinemeta_title(kind, imdb, store, budget)
-    show = pick_show(info["title"], season, budget)
+    show = pick_show(info["title"], kind, season, str(info.get("year") or ""), store, budget)
     show_id = str(show.get("id") or "")
     if not show_id:
         raise Failed(f"the search result for '{info['title']}' has no id")

@@ -21,7 +21,12 @@ Singleton {
 
     property string view: "home"          // "home" | "title"
     property string mode: "trending"
-    property string heading: "Trending anime"
+    property string query: ""
+    property var filters: root._noFilters()
+    property int page: 1
+    property bool moreAvailable: false
+    property bool listBusy: false
+    property bool loadingMore: false
     property var items: []
     property string error: ""
     property var title: null
@@ -35,7 +40,7 @@ Singleton {
     property var chosen: null             // the provider show playing this title
     property bool matching: false
     property bool starting: false
-    readonly property bool busy: listProc.running || mediaProc.running
+    readonly property bool busy: root.listBusy || mediaProc.running
     readonly property var candidates: Array.isArray(MediatorService.providerSearchResults)
         ? MediatorService.providerSearchResults : []
     readonly property var episodes: root.chosen?.id && root.chosen.id === MediatorService.providerEpisodesTitle?.id
@@ -58,26 +63,182 @@ Singleton {
         proc.running = true;
     }
 
+    // ── Categories and filters ─────────────────────────────────────────────
+    readonly property var categories: [
+        { mode: "trending", label: Translation.tr("Trending"), heading: Translation.tr("Trending anime") },
+        { mode: "season", label: Translation.tr("This season"), heading: Translation.tr("This season") },
+        { mode: "next", label: Translation.tr("Next season"), heading: Translation.tr("Next season") },
+        { mode: "last", label: Translation.tr("Last season"), heading: Translation.tr("Last season") },
+        { mode: "airing", label: Translation.tr("Airing now"), heading: Translation.tr("Airing now") },
+        { mode: "popular", label: Translation.tr("Popular"), heading: Translation.tr("Most popular") },
+        { mode: "top", label: Translation.tr("Top rated"), heading: Translation.tr("Top rated") },
+        { mode: "favourites", label: Translation.tr("Most favourited"), heading: Translation.tr("Most favourited") },
+        { mode: "gems", label: Translation.tr("Hidden gems"), heading: Translation.tr("Hidden gems") },
+        { mode: "new", label: Translation.tr("New releases"), heading: Translation.tr("New releases") },
+        { mode: "upcoming", label: Translation.tr("Upcoming"), heading: Translation.tr("Upcoming") },
+        { mode: "movies", label: Translation.tr("Movies"), heading: Translation.tr("Anime movies") },
+        { mode: "donghua", label: Translation.tr("Donghua"), heading: Translation.tr("Chinese animation") }
+    ]
+    // Values are AniList's own names. Picking several narrows: a title must have them all.
+    readonly property var genreOptions: ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Romance",
+        "Sci-Fi", "Slice of Life", "Supernatural", "Mystery", "Psychological", "Thriller", "Horror",
+        "Sports", "Music", "Mecha", "Mahou Shoujo", "Ecchi"]
+    readonly property var tagOptions: ["Isekai", "Shounen", "Seinen", "Shoujo", "Josei", "School",
+        "Magic", "Super Power", "Martial Arts", "Dungeon", "Reincarnation", "Revenge", "Survival",
+        "Time Manipulation", "Historical", "Samurai", "Military", "Post-Apocalyptic", "Cyberpunk",
+        "Space", "Vampire", "Demons", "Mythology", "Detective", "Video Games", "Idol",
+        "Coming of Age", "Found Family", "Female Protagonist", "Anti-Hero", "Parody", "Tragedy",
+        "Gore", "Work", "Iyashikei", "Cute Girls Doing Cute Things"]
+
+    function _options(first, pairs): var {
+        return [{ "v": "", "t": first }].concat(pairs.map(p => ({ "v": p[0], "t": p[1] })));
+    }
+
+    function _years(): var {
+        const out = [];
+        const now = new Date().getFullYear();
+        for (let y = now + 1; y >= 2020; y--)
+            out.push([String(y), String(y)]);
+        return out.concat([["2010s", "2010–2019"], ["2000s", "2000–2009"], ["1990s", "1990–1999"],
+            ["1980s", "1980–1989"], ["older", Translation.tr("Before 1980")]]);
+    }
+
+    readonly property var filterFields: [
+        { key: "sort", label: Translation.tr("Sort by"), options: root._options(Translation.tr("Category order"), [
+            ["TRENDING_DESC", Translation.tr("Trending")], ["POPULARITY_DESC", Translation.tr("Popularity")],
+            ["SCORE_DESC", Translation.tr("Score")], ["FAVOURITES_DESC", Translation.tr("Favourites")],
+            ["START_DATE_DESC", Translation.tr("Newest first")], ["START_DATE", Translation.tr("Oldest first")],
+            ["TITLE_ROMAJI", Translation.tr("Title")]]) },
+        { key: "format", label: Translation.tr("Format"), options: root._options(Translation.tr("Any format"), [
+            ["TV", Translation.tr("TV series")], ["MOVIE", Translation.tr("Movie")], ["TV_SHORT", Translation.tr("TV short")],
+            ["ONA", "ONA"], ["OVA", "OVA"], ["SPECIAL", Translation.tr("Special")]]) },
+        { key: "status", label: Translation.tr("Status"), options: root._options(Translation.tr("Any status"), [
+            ["RELEASING", Translation.tr("Airing")], ["FINISHED", Translation.tr("Finished")],
+            ["NOT_YET_RELEASED", Translation.tr("Not yet aired")], ["HIATUS", Translation.tr("On hiatus")],
+            ["CANCELLED", Translation.tr("Cancelled")]]) },
+        { key: "season", label: Translation.tr("Season"), options: root._options(Translation.tr("Any season"), [
+            ["WINTER", Translation.tr("Winter")], ["SPRING", Translation.tr("Spring")],
+            ["SUMMER", Translation.tr("Summer")], ["FALL", Translation.tr("Fall")]]) },
+        { key: "year", label: Translation.tr("Year"), options: root._options(Translation.tr("Any year"), root._years()) },
+        { key: "length", label: Translation.tr("Episodes"), options: root._options(Translation.tr("Any length"), [
+            ["short", Translation.tr("Up to 13")], ["cour", "11–26"], ["long", "27–100"], ["epic", Translation.tr("Over 100")]]) },
+        { key: "minScore", label: Translation.tr("Score"), options: root._options(Translation.tr("Any score"), [
+            ["60", "6.0+"], ["70", "7.0+"], ["75", "7.5+"], ["80", "8.0+"], ["85", "8.5+"]]) },
+        { key: "source", label: Translation.tr("Adapted from"), options: root._options(Translation.tr("Any source"), [
+            ["MANGA", Translation.tr("Manga")], ["LIGHT_NOVEL", Translation.tr("Light novel")],
+            ["ORIGINAL", Translation.tr("Original")], ["VISUAL_NOVEL", Translation.tr("Visual novel")],
+            ["VIDEO_GAME", Translation.tr("Video game")], ["WEB_NOVEL", Translation.tr("Web novel")],
+            ["NOVEL", Translation.tr("Novel")]]) },
+        { key: "country", label: Translation.tr("Made in"), options: root._options(Translation.tr("Any country"), [
+            ["JP", Translation.tr("Japan")], ["CN", Translation.tr("China")], ["KR", Translation.tr("South Korea")],
+            ["TW", Translation.tr("Taiwan")]]) }
+    ]
+
+    function _noFilters(): var {
+        return { "genres": [], "tags": [], "sort": "", "format": "", "status": "", "season": "", "year": "",
+            "length": "", "minScore": "", "source": "", "country": "" };
+    }
+
+    /// How many of the drop-down filters are set (genres and themes show on their own chips)
+    readonly property int fieldCount: root.filterFields.filter(f => String(root.filters[f.key] ?? "") !== "").length
+    readonly property bool filtered: root.fieldCount > 0 || root.filters.genres.length > 0 || root.filters.tags.length > 0
+
+    readonly property string heading: {
+        const base = root.mode === "search" ? Translation.tr("Results for “%1”").arg(root.query)
+            : root.categories.find(c => c.mode === root.mode)?.heading ?? "Anime";
+        const picked = root.filters.genres.concat(root.filters.tags);
+        for (const field of root.filterFields) {
+            const value = String(root.filters[field.key] ?? "");
+            if (value !== "")
+                picked.push(field.options.find(o => o.v === value)?.t ?? value);
+        }
+        return [base].concat(picked).join(" · ");
+    }
+
+    function setFilter(key, value): void {
+        if (String(root.filters[key] ?? "") === value)
+            return;
+        root.filters = Object.assign({}, root.filters, { [key]: value });
+        root._reload();
+    }
+
+    /// A genre or theme chip: on, or off again
+    function toggleFilter(key, value): void {
+        const list = root.filters[key];
+        root.filters = Object.assign({}, root.filters,
+            { [key]: list.includes(value) ? list.filter(v => v !== value) : list.concat([value]) });
+        root._reload();
+    }
+
+    function clearFilters(): void {
+        if (!root.filtered)
+            return;
+        root.filters = root._noFilters();
+        root._reload();
+    }
+
     function load(mode): void {
         root.mode = mode;
+        root._reload();
+    }
+
+    function _reload(): void {
         root.view = "home";
         root.error = "";
-        root.heading = ({ "trending": "Trending anime", "season": "Airing this season",
-            "popular": "Most popular", "top": "Top rated" })[mode] ?? "Anime";
         root.items = [];
-        root._run(listProc, [mode]);
+        root.page = 1;
+        root.moreAvailable = false;
+        root.loadingMore = false;
+        root._fetch(1);
+    }
+
+    function loadMore(): void {
+        if (root.listBusy || !root.moreAvailable)
+            return;
+        root.loadingMore = true;
+        root.error = "";
+        root._fetch(root.page + 1);
+    }
+
+    property var _pending: null
+
+    // One process per request: a slow answer to an earlier choice can never land on a later one
+    function _fetch(page): void {
+        if (root._pending)
+            root._pending.running = false;
+        const chosen = Object.assign({}, root.filters, { "minScore": Number(root.filters.minScore || 0) });
+        const command = [MediatorService.binary, "anime-browse", "--filters=" + JSON.stringify(chosen),
+            "--page=" + page, "--", root.mode].concat(root.mode === "search" ? [root.query] : []);
+        root.listBusy = true;
+        root._pending = listRequest.createObject(root, { "command": command, "page": page });
+        root._pending.running = true;
+    }
+
+    function _received(page, text): void {
+        root.listBusy = false;
+        root.loadingMore = false;
+        let r = null;
+        try {
+            r = JSON.parse(String(text ?? "").trim());
+        } catch (e) {}
+        if (!Array.isArray(r)) {
+            root.error = String(r?.error ?? Translation.tr("Could not load anime."));
+            return;
+        }
+        const have = new Set(page > 1 ? root.items.map(i => i.id) : []);
+        root.items = (page > 1 ? root.items : []).concat(r.filter(i => !have.has(i.id)));
+        root.page = page;
+        root.moreAvailable = r.length >= 30;
+        root.error = root.items.length > 0 ? ""
+            : root.filtered ? Translation.tr("Nothing matches these filters.") : Translation.tr("Nothing found.");
     }
 
     function search(query): void {
         const text = String(query ?? "").trim();
         if (text === "")
             return;
-        root.mode = "search";
-        root.view = "home";
-        root.error = "";
-        root.heading = Translation.tr("Results for “%1”").arg(text);
-        root.items = [];
-        root._run(listProc, ["search", text]);
+        root.query = text;
+        root.load("search");
     }
 
     function openTitle(card, saved = null): void {
@@ -356,25 +517,24 @@ Singleton {
         }
     }
 
-    Process {
-        id: listProc
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                try {
-                    const r = JSON.parse(String(text ?? "").trim());
-                    if (Array.isArray(r)) {
-                        root.items = r;
-                        root.error = r.length === 0 ? Translation.tr("Nothing found.") : "";
-                    } else {
-                        root.items = [];
-                        root.error = String(r.error ?? "Could not load anime.");
-                    }
-                } catch (e) {
-                    root.items = [];
-                    root.error = Translation.tr("Could not load anime.");
+    Component {
+        id: listRequest
+
+        Process {
+            id: request
+            property int page: 1
+            stdout: StdioCollector {
+                id: output
+                waitForEnd: true
+                onStreamFinished: {
+                    if (root._pending !== request)
+                        return;
+                    root._pending = null;
+                    root._received(request.page, output.text);
+                    request.destroy(1000);
                 }
             }
+            onRunningChanged: if (!running && root._pending !== request) request.destroy(1000)
         }
     }
 

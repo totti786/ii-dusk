@@ -368,13 +368,22 @@ fn changes_quality_in_the_same_player() {
     let listed = Source::from_json(&json!({"url": format!("{web}hls/master.m3u8"), "hls": true, "height": 238, "bandwidth": small_rate})).unwrap();
 
     let episodes: Vec<Value> = (1..=3).map(|n| json!({"id": format!("e{n}"), "number": format!("S01E0{n}"), "title": ""})).collect();
+    // subtitles and a bandwidth, as the add-ons send them: both are settings of the entry's own
+    std::fs::write(www.join("next.srt"), "1\n00:00:00,000 --> 00:01:00,000\nnext\n").unwrap();
+    let subtitles = format!("{web}next.srt");
     let asked_next: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
     let quality = Mutex::new("best".to_string());
     let episode = |id: &str| episodes.iter().find(|e| e["id"] == id).cloned().unwrap();
     let resolve_next = |id: &str| -> Result<(Value, Source), ProviderError> {
         asked_next.lock().unwrap().push((id.to_string(), quality.lock().unwrap().clone()));
+        if id == "e3" {
+            std::fs::copy(file("small"), file("third")).unwrap();
+            return Ok((episode(id), pieces("third", 240))); // a queued list of pieces
+        }
         let mut s = Source::new(format!("{web}hls/v0.m3u8?{id}-{}", quality.lock().unwrap()));
         s.hls = true;
+        s.subtitles = subtitles.clone();
+        s.bandwidth = 5_000_000;
         Ok((episode(id), s))
     };
     let requality = |id: &str, wanted: &str| -> Result<(Value, Source), ProviderError> {
@@ -384,6 +393,13 @@ fn changes_quality_in_the_same_player() {
             "720" => Ok((episode(id), pieces("small", 240))),
             "480" => Ok((episode(id), pieces("missing", 480))),
             "360" => Ok((episode(id), listed.clone())),
+            // the address the entry was queued with, asking for another variant of it
+            "1080" => {
+                let mut s = Source::new(format!("{web}hls/v0.m3u8?e2-360"));
+                (s.hls, s.bandwidth, s.height) = (true, 4_000_000, 1080);
+                s.subtitles = subtitles.clone();
+                Ok((episode(id), s))
+            }
             _ => Err(ProviderError("no source".into())),
         }
     };
@@ -412,6 +428,12 @@ fn changes_quality_in_the_same_player() {
             }
             until("both tracks", || get(&sock, "track-list").is_some_and(|t| t.as_array().is_some_and(|t| t.len() == 2)));
             until("the queue", || asked_next.lock().unwrap().len() >= 2);
+            // queued entries carry settings of their own and still have a name before they play
+            let titles = || -> Vec<String> {
+                get(&sock, "playlist").and_then(|l| l.as_array().cloned()).unwrap_or_default().iter().skip(1)
+                    .map(|e| e["title"].as_str().unwrap_or("").to_string()).collect()
+            };
+            until("queued names", || titles() == ["Show S01E02", "Show S01E03"]);
 
             ask("240");
             until("the smaller one", || said("quality_switched", "240").is_some());
@@ -444,6 +466,26 @@ fn changes_quality_in_the_same_player() {
             until("its smaller variant", || picture() == 240 && playing().ends_with("master.m3u8") && position() >= before - 1.0);
             assert_eq!(get(&sock, "pid").unwrap(), pid, "one player the whole time");
             assert_eq!(get(&sock, "media-title"), Some(json!("Show S01E01")));
+
+            // a queued entry gets its settings as it opens
+            until("the queue again", || get(&sock, "playlist-count") == Some(json!(3)));
+            player::ipc_command(&sock, &[json!("playlist-next")], 3.0);
+            until("the next episode", || playing().contains("v0.m3u8?e2") && position() >= 0.0);
+            assert_eq!(get(&sock, "media-title"), Some(json!("Show S01E02")));
+            assert_eq!(get(&sock, "options/hls-bitrate"), Some(json!(5000000)));
+            until("its subtitles", || get(&sock, "track-list").is_some_and(|t| t.as_array().is_some_and(|t|
+                t.iter().any(|t| t["external-filename"] == subtitles.as_str()))));
+
+            // the settings it was queued with do not come back over the new ones
+            ask("1080");
+            until("the other variant", || said("quality_switched", "1080").is_some());
+            assert_eq!(get(&sock, "options/hls-bitrate"), Some(json!(4000000)));
+
+            // a queued list of pieces opens from a playlist file too
+            until("the last one queued", || get(&sock, "playlist-count") == Some(json!(2)) && titles() == ["Show S01E03"]);
+            player::ipc_command(&sock, &[json!("playlist-next")], 3.0);
+            until("its pieces", || playing() == file("third") && picture() == 240 && position() >= 0.0);
+            assert_eq!(get(&sock, "media-title"), Some(json!("Show S01E03")));
         });
         let result = play(SHOW, "e1", Play {
             title: "Show".into(),

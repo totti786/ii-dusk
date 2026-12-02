@@ -313,7 +313,10 @@ def variants(master, playlist):
 
 
 def choose(vs, quality):
-    """The variant a fixed quality asks for: exact, else the largest below, else the smallest above."""
+    """The variant a fixed quality asks for: exact, else the largest below, else the smallest above.
+    "lowest" is the smallest picture at its smallest rate."""
+    if quality == "lowest":
+        return min(vs, key=lambda v: (v["height"] or float("inf"), v["bandwidth"]))
     wanted = int(re.sub(r"\D", "", quality or "") or 0)
     ranked = sorted(vs, key=lambda v: (-v["height"], -v["bandwidth"]))
     if not wanted:

@@ -96,7 +96,7 @@ pub struct Streaming {
     pub stremio: bool,
     /// when a direct stream fails, ask before playing a torrent instead of switching silently
     pub ask_before_torrent: bool,
-    /// the picture wanted from a direct stream: "best", "1080", "720" or "480"
+    /// the picture wanted from a direct stream: "best", "1080", "720", "480" or "lowest"
     pub quality: String,
     /// set for one run, never saved: the address goes to other people (Watch Together)
     pub remote_only: bool,
@@ -105,7 +105,7 @@ pub struct Streaming {
     pub arabic: bool,
 }
 
-pub const QUALITIES: [&str; 4] = ["best", "1080", "720", "480"];
+pub const QUALITIES: [&str; 5] = ["best", "1080", "720", "480", "lowest"];
 
 /// How much is fetched before it is watched: far ahead and the next episode too, this episode
 /// only, or about a minute.
@@ -513,7 +513,7 @@ mod tests {
         assert_eq!(load_from(&p).streaming.quality, "480");
         apply_settings(json!({"streaming.quality": 720}).as_object().unwrap(), &p).unwrap();
         assert_eq!(load_from(&p).streaming.quality, "720");
-        assert!(apply_settings(json!({"streaming.quality": "8k"}).as_object().unwrap(), &p).unwrap_err().contains("best, 1080, 720, 480"));
+        assert!(apply_settings(json!({"streaming.quality": "8k"}).as_object().unwrap(), &p).unwrap_err().contains("best, 1080, 720, 480, lowest"));
     }
 
     #[test]

@@ -183,6 +183,14 @@ pub(crate) fn titled_entry(label: &str, url: &str) -> std::io::Result<String> {
     Ok(path)
 }
 
+/// Writes the script that gives queued entries their settings, for the length of the player.
+fn entry_script() -> std::io::Result<String> {
+    let path = std::env::temp_dir().join(format!("mediator-entries-{}.lua", std::process::id())).to_string_lossy().into_owned();
+    std::fs::write(&path, crate::episode_switch::ENTRY_SCRIPT)?;
+    ENTRY_FILES.lock().unwrap().push(path.clone());
+    Ok(path)
+}
+
 pub type ResolveNext<'a> = &'a (dyn Fn(&str) -> Result<(Value, Source), ProviderError> + Sync);
 
 pub struct Play<'a> {
@@ -310,6 +318,11 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
         }
     }
     flags.extend(player::script_flags());
+    if o.syncplay.is_none() && o.resolve_next.is_some() && !o.dry_run {
+        if let Ok(path) = entry_script() {
+            flags.push(format!("--script={path}"));
+        }
+    }
     flags.extend(player::network_cache());
     if !source.subtitles.is_empty() {
         flags.push(format!("--sub-file={}", source.subtitles));

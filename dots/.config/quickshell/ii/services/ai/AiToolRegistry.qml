@@ -2106,7 +2106,7 @@ Singleton {
             timeoutMs: 15000,
             maxResultTokens: 180,
             idempotent: true,
-            description: "Set one Mediator preference with the user's approval. Supported keys: playback.speed (positive number), playback.keep_streams (boolean), playback.stream_cache_gib (positive GiB, decimals allowed; reducing it may evict cached media), playback.load_ahead (everything, episode, saver), streaming.quality (best, 1080, 720, 480, as a string), streaming.hls, streaming.stremio, streaming.prefer_stremio, streaming.ask_before_torrent, addons.<name>, and session.watch_together (all booleans). Watch Together applies to the current shell session. Use mediator_read settings before changing a preference that depends on the current value.",
+            description: "Set one Mediator preference with the user's approval. Supported keys: playback.speed (positive number), playback.keep_streams (boolean), playback.stream_cache_gib (positive GiB, decimals allowed; reducing it may evict cached media), playback.load_ahead (everything, episode, saver), streaming.quality (best, 1080, 720, 480, lowest, as a string), streaming.hls, streaming.stremio, streaming.prefer_stremio, streaming.ask_before_torrent, addons.<name>, and session.watch_together (all booleans). Watch Together applies to the current shell session. Use mediator_read settings before changing a preference that depends on the current value.",
             parameters: { type: "object", properties: {
                 setting: { type: "string", description: "Supported Mediator setting key" },
                 value: { type: "string", description: "New value as text, such as true, 0.5, or saver" }

@@ -8,8 +8,8 @@ import qs.modules.common
 import qs.modules.common.widgets
 
 /**
- * The Streaming tab's one control row: which source (anime or movies and shows), how to browse
- * it, and the AniList link. It pins to the top once the page scrolls under it. Every control
+ * The Streaming tab's one control row: which source (anime or movies and shows), which
+ * catalog of movies and shows, and the AniList link. It pins to the top once the page scrolls under it. Every control
  * has a key: Ctrl+Up/Down for the source, Ctrl+Left/Right for the browse chips.
  */
 Item {
@@ -22,12 +22,6 @@ Item {
     signal refreshRequested()
 
     readonly property bool stremio: root.onlineKind !== "anime"
-    readonly property var animeModes: [
-        { mode: "trending", label: Translation.tr("Trending") },
-        { mode: "season", label: Translation.tr("This season") },
-        { mode: "popular", label: Translation.tr("Popular") },
-        { mode: "top", label: Translation.tr("Top rated") }
-    ]
     readonly property var stremioKinds: [
         { kind: "movie", label: Translation.tr("Movies"), icon: "movie" },
         { kind: "series", label: Translation.isEnglish ? "Series" : Translation.tr("TV series"), icon: "tv" }
@@ -51,10 +45,12 @@ Item {
             StremioService.changeKind(k.kind);
             return;
         }
-        const i = root.animeModes.findIndex(m => m.mode === AnimeBrowseService.mode);
+        const modes = AnimeBrowseService.categories;
+        const i = modes.findIndex(m => m.mode === AnimeBrowseService.mode);
         // From search results, either direction lands on the first chip
-        const j = i < 0 ? 0 : Math.max(0, Math.min(root.animeModes.length - 1, i + delta));
-        AnimeBrowseService.load(root.animeModes[j].mode);
+        const j = i < 0 ? 0 : Math.max(0, Math.min(modes.length - 1, i + delta));
+        if (j !== i)
+            AnimeBrowseService.load(modes[j].mode);
     }
 
     RowLayout {
@@ -112,16 +108,7 @@ Item {
             Layout.preferredWidth: 8
         }
 
-        // How to browse it
-        Repeater {
-            model: root.stremio ? [] : root.animeModes
-            FilterChip {
-                required property var modelData
-                label: modelData.label
-                selected: AnimeBrowseService.mode === modelData.mode
-                onClicked: AnimeBrowseService.load(modelData.mode)
-            }
-        }
+        // How to browse movies and shows; anime's categories have a row of their own on the page
         Repeater {
             model: root.stremio ? root.kindChips : []
             FilterChip {

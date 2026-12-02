@@ -1586,7 +1586,8 @@ Singleton {
     }
 
     function qualityName(quality: string): string {
-        return quality === "best" ? Translation.tr("Best") : `${quality}p`;
+        return quality === "best" ? Translation.tr("Best")
+            : quality === "lowest" ? Translation.tr("Lowest") : `${quality}p`;
     }
 
     /// Saves the quality for every movie and series, and asks a running player for it
@@ -1638,10 +1639,11 @@ Singleton {
         const height = Number(reply.height ?? 0);
         if (reply.quality_failed !== undefined)
             root._noteQuality(Translation.tr("Couldn't change the quality: %1").arg(String(reply.reason ?? "")));
-        else if (height > 0 && quality !== "best" && String(height) !== quality)
+        else if (height > 0 && Number(quality) > 0 && String(height) !== quality)
             root._noteQuality(Translation.tr("Closest found: %1").arg(`${height}p`));
         else if (reply.quality_kept !== undefined && height > 0)
-            root._noteQuality(Translation.tr("Already the best found: %1").arg(`${height}p`));
+            root._noteQuality((quality === "lowest" ? Translation.tr("Already the lowest found: %1")
+                : Translation.tr("Already the best found: %1")).arg(`${height}p`));
     }
 
     function dismissDirectFailed(): void {

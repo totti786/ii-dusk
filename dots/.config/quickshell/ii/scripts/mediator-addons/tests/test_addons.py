@@ -555,10 +555,56 @@ class KissKH(unittest.TestCase):
         reply = self.resolve()
         self.assertNotIn("error", reply)
 
+    def test_an_unrelated_search_hit_is_not_played(self):
+        match = kisskh.matches_title
+        self.assertFalse(match("Heart Signal (China Version) Season 9", "Rick and Morty", 9, "2013"))
+        self.assertFalse(match("A Drama", "A Drama", 9, "2024"))  # that is season 1
+        self.assertFalse(match("A Drama Season 12", "A Drama", 2, "2024"))
+        self.assertFalse(match("The Return of A Drama Season 2", "A Drama", 2, "2024"))
+        self.assertFalse(match("A Drama (1999)", "A Drama", 1, "2024"))
+        self.assertTrue(match("A Drama (2024)", "A Drama", 1, "2024"))
+        self.assertTrue(match("A Drama - Season 1", "A Drama", 1, "2024"))
+        self.assertTrue(match("9-1-1: Lone Star - Season 2", "9-1-1: Lone Star", 2, "2020"))
+        self.assertTrue(match("A Drama 2", "A Drama", 2, "2024"))
+        self.assertTrue(match("A Drama", "A Drama", 0, "2024"))  # a film
+        reply = self.resolve(season=9)
+        self.assertIn("not on KissKH", reply["error"])
+
+    def test_a_namesake_from_another_year_or_kind_is_not_played(self):
+        same = kisskh.same_work
+        self.assertFalse(same({"type": "TVSeries", "year": "2019"}, "movie", 0, "2019"))
+        self.assertFalse(same({"type": "Movie", "year": "2019"}, "series", 1, "2019"))
+        self.assertFalse(same({"type": "TVSeries", "year": "2019"}, "series", 1, "2014"))
+        self.assertTrue(same({"type": "TVSeries", "year": "2025"}, "series", 1, "2024"))
+        self.assertTrue(same({"type": "TVSeries", "year": "2027"}, "series", 3, "2024"))
+        self.assertTrue(same({"type": "", "year": ""}, "series", 1, "2024"))
+        # "A Drama" is a series on the stand-in, so a film of that name is someone else's
+        cache = tempfile.mkdtemp()
+        os.makedirs(os.path.join(cache, "kisskh"))
+        with open(os.path.join(cache, "kisskh", "show-501.json"), "w") as f:
+            json.dump({"type": "TVSeries", "year": "2024"}, f)
+        reply = self.ask(kind="movie", imdb="tt1234567", cache_dir=cache)
+        self.assertIn("not on KissKH", reply["error"])
+
     def test_missing_episode_is_explained(self):
         reply = self.resolve(episode=9)
         self.assertIn("error", reply)
         self.assertIn("not in", reply["error"])
+
+
+class Lowest(unittest.TestCase):
+    def test_vidy_takes_the_smallest_there_is(self):
+        want = module("vidy").Want("lowest")
+        self.assertEqual((want.name, want.pick([1080, 360, 720]), want.pick([0])), ("lowest", 360, 0))
+        self.assertEqual(want.pick([1080, 720]), 720)  # no 480: still the smallest
+        self.assertTrue(want.met(480) and want.met(360))
+        self.assertFalse(want.met(720) or want.met(0))
+        self.assertEqual(max([1080, 0, 360, 720], key=want.score), 360)
+
+    def test_miruro_takes_the_smallest_variant(self):
+        variants = [{"height": 1080, "bandwidth": 5}, {"height": 360, "bandwidth": 2},
+                    {"height": 360, "bandwidth": 1}, {"height": 0, "bandwidth": 0}]
+        self.assertEqual(module("miruro").choose(variants, "lowest"), variants[2])
 
 
 if __name__ == "__main__":

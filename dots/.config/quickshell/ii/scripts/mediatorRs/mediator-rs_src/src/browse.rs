@@ -487,9 +487,17 @@ pub fn choose(args: &Value) -> Res {
 
 const ANILIST: &str = "https://graphql.anilist.co";
 const ANIME_QUERY: &str = "
-query ($sort: [MediaSort], $search: String, $season: MediaSeason, $year: Int, $id: Int) {
-  Page(perPage: 30) {
-    media(id: $id, type: ANIME, sort: $sort, search: $search, season: $season, seasonYear: $year, isAdult: false) {
+query ($page: Int, $sort: [MediaSort], $search: String, $season: MediaSeason, $year: Int, $id: Int,
+    $genres: [String], $tags: [String], $format: [MediaFormat], $status: MediaStatus, $notStatus: [MediaStatus],
+    $source: [MediaSource], $country: CountryCode, $minScore: Int, $minPopularity: Int, $maxPopularity: Int,
+    $minEpisodes: Int, $maxEpisodes: Int, $startAfter: FuzzyDateInt, $startBefore: FuzzyDateInt) {
+  Page(page: $page, perPage: 30) {
+    media(id: $id, type: ANIME, sort: $sort, search: $search, season: $season, seasonYear: $year,
+        genre_in: $genres, tag_in: $tags, format_in: $format, status: $status, status_not_in: $notStatus,
+        source_in: $source, countryOfOrigin: $country, averageScore_greater: $minScore,
+        popularity_greater: $minPopularity, popularity_lesser: $maxPopularity,
+        episodes_greater: $minEpisodes, episodes_lesser: $maxEpisodes,
+        startDate_greater: $startAfter, startDate_lesser: $startBefore, isAdult: false) {
       id format episodes seasonYear averageScore description(asHtml: false) genres duration
       title { romaji english }
       bannerImage status season source
@@ -527,19 +535,116 @@ fn title_case(s: &str) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-pub fn anime(mode: &str, arg: &str) -> Res {
-    let variables = match mode {
-        "season" => { let (s, y) = current_season(); json!({"sort": ["POPULARITY_DESC"], "season": s, "year": y}) }
+const SEASONS: [&str; 4] = ["WINTER", "SPRING", "SUMMER", "FALL"];
+
+/// The season `step` places from the given one, carrying the year across December.
+fn shift_season(season: &str, year: i64, step: i64) -> (&'static str, i64) {
+    let at = year * 4 + SEASONS.iter().position(|s| *s == season).unwrap_or(0) as i64 + step;
+    (SEASONS[at.rem_euclid(4) as usize], at.div_euclid(4))
+}
+
+/// The GraphQL variables for one list: what the category asks for, then what the filters
+/// change. A variable left out does not filter, so only chosen ones are set.
+fn anime_variables(mode: &str, arg: &str, filters: &Value, page: i64) -> Res {
+    if mode == "media" {
+        return Ok(json!({"id": arg.parse::<i64>().map_err(|_| "media needs an AniList id".to_string())?}));
+    }
+    let (season, year) = current_season();
+    let mut v = match mode {
+        "season" | "next" | "last" => {
+            let (s, y) = shift_season(season, year, match mode { "next" => 1, "last" => -1, _ => 0 });
+            json!({"sort": ["POPULARITY_DESC"], "season": s, "year": y})
+        }
+        "airing" => json!({"sort": ["TRENDING_DESC"], "status": "RELEASING"}),
         "popular" => json!({"sort": ["POPULARITY_DESC"]}),
         "top" => json!({"sort": ["SCORE_DESC"]}),
-        "media" => json!({"id": arg.parse::<i64>().map_err(|_| "media needs an AniList id".to_string())?}),
+        "favourites" => json!({"sort": ["FAVOURITES_DESC"]}),
+        // well liked, not widely seen
+        "gems" => json!({"sort": ["SCORE_DESC"], "minScore": 74, "minPopularity": 3000, "maxPopularity": 40000}),
+        "new" => json!({"sort": ["START_DATE_DESC"], "notStatus": ["NOT_YET_RELEASED", "CANCELLED"], "minPopularity": 500}),
+        "upcoming" => json!({"sort": ["POPULARITY_DESC"], "status": "NOT_YET_RELEASED"}),
+        "movies" => json!({"sort": ["POPULARITY_DESC"], "format": ["MOVIE"]}),
+        "donghua" => json!({"sort": ["POPULARITY_DESC"], "country": "CN"}),
         "search" => json!({"sort": ["SEARCH_MATCH"], "search": arg}),
         _ => json!({"sort": ["TRENDING_DESC"]}),
     };
+    let map = v.as_object_mut().expect("an object");
+    map.insert("page".into(), json!(page.max(1)));
+    let chosen = |key: &str| filters[key].as_str().filter(|s| !s.is_empty());
+    for key in ["genres", "tags"] {
+        if filters[key].as_array().is_some_and(|a| !a.is_empty()) {
+            map.insert(key.into(), filters[key].clone());
+        }
+    }
+    for key in ["format", "source"] {
+        if let Some(one) = chosen(key) {
+            map.insert(key.into(), json!([one]));
+        }
+    }
+    for key in ["status", "country"] {
+        if let Some(one) = chosen(key) {
+            map.insert(key.into(), json!(one));
+        }
+    }
+    if let Some(sort) = chosen("sort") {
+        map.insert("sort".into(), json!([sort]));
+    }
+    if let Some(score) = filters["minScore"].as_i64().filter(|n| *n > 0) {
+        // AniList's bound is exclusive
+        map.insert("minScore".into(), json!(score - 1));
+    }
+    let length = match chosen("length") {
+        Some("short") => (None, Some(14)),
+        Some("cour") => (Some(10), Some(27)),
+        Some("long") => (Some(26), Some(101)),
+        Some("epic") => (Some(100), None),
+        _ => (None, None),
+    };
+    if let Some(n) = length.0 {
+        map.insert("minEpisodes".into(), json!(n));
+    }
+    if let Some(n) = length.1 {
+        map.insert("maxEpisodes".into(), json!(n));
+    }
+    // A chosen season or year replaces the category's own, never half of it
+    let (when, span) = (chosen("season"), chosen("year"));
+    if when.is_some() || span.is_some() {
+        map.remove("season");
+        map.remove("year");
+        if let Some(s) = when {
+            map.insert("season".into(), json!(s));
+        }
+        if let Some(span) = span {
+            if let Ok(one) = span.parse::<i64>() {
+                if when.is_some() {
+                    map.insert("year".into(), json!(one));
+                } else {
+                    // by start date: films and specials often carry no season year
+                    map.insert("startAfter".into(), json!(one * 10000));
+                    map.insert("startBefore".into(), json!((one + 1) * 10000));
+                }
+            } else if let Some(decade) = span.strip_suffix('s').and_then(|d| d.parse::<i64>().ok()) {
+                map.insert("startAfter".into(), json!(decade * 10000));
+                map.insert("startBefore".into(), json!((decade + 10) * 10000));
+            } else if span == "older" {
+                map.insert("startBefore".into(), json!(19800000));
+            }
+        }
+    }
+    Ok(v)
+}
+
+pub fn anime(mode: &str, arg: &str) -> Res {
+    anime_page(mode, arg, &Value::Null, 1)
+}
+
+/// One page (30 titles at most) of a category or search, narrowed by `filters`.
+pub fn anime_page(mode: &str, arg: &str, filters: &Value, page: i64) -> Res {
+    let variables = anime_variables(mode, arg, filters, page)?;
     // Lists change slowly: a repeat visit is answered from disk (a searched title for a few
     // minutes, a list for half an hour). A stale copy covers a dead network.
     let ttl = if mode == "search" { 600.0 } else if mode == "media" { 3600.0 } else { 1800.0 };
-    let path = http_dir().join(format!("anilist-{}.json", fileio::hex(&Sha256::digest(format!("{variables}v3").as_bytes()))));
+    let path = http_dir().join(format!("anilist-{}.json", fileio::hex(&Sha256::digest(format!("{variables}v4").as_bytes()))));
     let media = match fresh(&path, ttl) {
         Some(m) => m,
         None => {
@@ -638,6 +743,38 @@ mod tests {
         assert_eq!(s["fileIdx"], -1);
         assert_eq!(s["title"], "Dune.2021.mkv  ·  👤 42 💾 3.1 GB");
         assert_eq!(s["filename"], "Dune.mkv");
+    }
+
+    #[test]
+    fn seasons_carry_across_the_year() {
+        assert_eq!(shift_season("FALL", 2026, 1), ("WINTER", 2027));
+        assert_eq!(shift_season("WINTER", 2026, -1), ("FALL", 2025));
+        assert_eq!(shift_season("SPRING", 2026, 0), ("SPRING", 2026));
+    }
+
+    #[test]
+    fn anime_filters_narrow_a_category() {
+        let plain = anime_variables("trending", "", &Value::Null, 0).unwrap();
+        assert_eq!(plain, json!({"sort": ["TRENDING_DESC"], "page": 1}));
+        let v = anime_variables("popular", "", &json!({"genres": ["Action"], "tags": [], "format": "TV",
+            "status": "", "minScore": 80, "length": "cour", "sort": "SCORE_DESC", "year": "2010s"}), 3).unwrap();
+        assert_eq!(v, json!({"sort": ["SCORE_DESC"], "page": 3, "genres": ["Action"], "format": ["TV"],
+            "minScore": 79, "minEpisodes": 10, "maxEpisodes": 27, "startAfter": 20100000, "startBefore": 20200000}));
+        let search = anime_variables("search", "naruto", &json!({"country": "JP"}), 1).unwrap();
+        assert_eq!((search["search"].as_str(), search["sort"][0].as_str(), search["country"].as_str()),
+            (Some("naruto"), Some("SEARCH_MATCH"), Some("JP")));
+        assert!(anime_variables("media", "x", &Value::Null, 1).is_err());
+    }
+
+    #[test]
+    fn a_chosen_year_replaces_the_season_category() {
+        let year = anime_variables("season", "", &json!({"year": "2020"}), 1).unwrap();
+        assert!(year.get("season").is_none() && year.get("year").is_none());
+        assert_eq!(year["startAfter"], 20200000);
+        let both = anime_variables("season", "", &json!({"year": "2020", "season": "FALL"}), 1).unwrap();
+        assert_eq!((both["season"].as_str(), both["year"].as_i64()), (Some("FALL"), Some(2020)));
+        let untouched = anime_variables("next", "", &json!({}), 1).unwrap();
+        assert!(untouched["season"].is_string() && untouched["year"].is_i64());
     }
 
     #[test]

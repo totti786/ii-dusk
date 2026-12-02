@@ -56,7 +56,9 @@ pub fn run(cmd: Cmd, ctx: &mut Ctx) -> Res {
                 _ => browse_out(crate::download::anime_cancel(args.first().map(String::as_str).unwrap_or(""))),
             }
         }
-        Cmd::AnimeBrowse { mode, arg } => browse_out(crate::browse::anime(&mode, &arg.join(" "))),
+        Cmd::AnimeBrowse { mode, arg, filters, page } => browse_out(
+            if filters.is_empty() { Ok(serde_json::Value::Null) } else { serde_json::from_str(&filters).map_err(|e| format!("bad filters: {e}")) }
+                .and_then(|filters| crate::browse::anime_page(&mode, &arg.join(" "), &filters, page))),
         _ => unreachable!(),
     }
 }

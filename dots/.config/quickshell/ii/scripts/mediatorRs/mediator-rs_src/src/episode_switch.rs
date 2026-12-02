@@ -15,7 +15,7 @@ use std::thread::Scope;
 use std::time::{Duration, Instant};
 
 pub const MESSAGE: &str = "mediator-goto";
-/// `script-message mediator-quality <best|1080|720|480>`: the same episode, another quality.
+/// `script-message mediator-quality <best|1080|720|480|lowest>`: the same episode, another quality.
 pub const QUALITY_MESSAGE: &str = "mediator-quality";
 
 /// Resolves an episode a front end asked for; the flag says a torrent was explicitly accepted.
@@ -72,6 +72,8 @@ pub struct Playlist<'a> {
     held: Mutex<Option<Held>>,
     lookups: AtomicUsize,
     cache: Option<&'a StreamCache>,
+    /// stream URL -> the settings handed to the player's script
+    handed: Mutex<serde_json::Map<String, Value>>,
 }
 
 pub struct Setup<'a> {
@@ -91,32 +93,59 @@ pub struct Setup<'a> {
     pub(crate) cache: Option<&'a StreamCache>,
 }
 
-/// mpv's options for one playlist entry.
-fn entry_options(label: &str, source: &Source) -> String {
-    let mut opts = vec![format!("force-media-title={}", player::kv_value(label))];
+/// What an entry needs beyond its address, as mpv option names and values.
+fn entry_settings(label: &str, source: &Source) -> Vec<(&'static str, String)> {
+    let mut set = vec![("force-media-title", label.to_string())];
     if !source.subtitles.is_empty() {
-        opts.push(format!("sub-file={}", player::kv_value(&source.subtitles)));
+        set.push(("sub-file", source.subtitles.clone()));
     }
     if !source.audio.is_empty() {
-        opts.push(format!("audio-file={}", player::kv_value(&source.audio)));
+        set.push(("audio-file", source.audio.clone()));
     }
     if source.hls_hint() {
-        opts.push("demuxer-lavf-format=hls".to_string());
+        set.push(("demuxer-lavf-format", "hls".to_string()));
     }
     if source.bandwidth > 0 {
-        opts.push(format!("hls-bitrate={}", source.bandwidth));
+        set.push(("hls-bitrate", source.bandwidth.to_string()));
     }
     if !source.referer.is_empty() {
-        opts.push(format!("referrer={}", player::kv_value(&source.referer)));
+        set.push(("referrer", source.referer.clone()));
     }
     if source.needs_headers() {
-        opts.push(format!("user-agent={}", player::kv_value(source.user_agent())));
+        set.push(("user-agent", source.user_agent().to_string()));
         if let Some(origin) = source.origin_header() {
-            opts.push(format!("http-header-fields={}", player::kv_value(&format!("Origin: {origin}"))));
+            set.push(("http-header-fields", format!("Origin: {origin}")));
         }
     }
-    opts.join(",")
+    set
 }
+
+/// The settings as the option string `loadfile` takes.
+fn entry_options(label: &str, source: &Source) -> String {
+    entry_settings(label, source).iter().map(|(name, value)| format!("{name}={}", player::kv_value(value))).collect::<Vec<_>>().join(",")
+}
+
+/// The settings as the properties [`ENTRY_SCRIPT`] sets, where files and headers are lists.
+fn entry_properties(label: &str, source: &Source) -> Value {
+    Value::Object(entry_settings(label, source).into_iter().map(|(name, value)| match name {
+        "sub-file" => ("sub-files".to_string(), json!([value])),
+        "audio-file" => ("audio-files".to_string(), json!([value])),
+        "http-header-fields" => (name.to_string(), json!([value])),
+        _ => (name.to_string(), json!(value)),
+    }).collect())
+}
+
+/// An mpv entry only has a name before it plays if it came from a playlist file, and such a
+/// file cannot carry settings. This script hands them over as the entry opens.
+pub(crate) const ENTRY_SCRIPT: &str = r#"mp.set_property_native("user-data/mediator-entry-script", true)
+mp.add_hook("on_load", 50, function()
+    local entries = mp.get_property_native("user-data/mediator-entries")
+    local settings = entries and entries[mp.get_property("stream-open-filename")]
+    for name, value in pairs(settings or {}) do
+        mp.set_property_native("file-local-options/" .. name, value)
+    end
+end)
+"#;
 
 impl<'a> Playlist<'a> {
     pub fn new(s: Setup<'a>) -> Self {
@@ -131,6 +160,7 @@ impl<'a> Playlist<'a> {
             held: Mutex::new(None),
             lookups: AtomicUsize::new(0),
             cache: s.cache,
+            handed: Mutex::new(serde_json::Map::new()),
         }
     }
 
@@ -225,16 +255,28 @@ impl<'a> Playlist<'a> {
     fn append(&self, episode_id: &str, episode: Value, source: Source) -> bool {
         let source = self.cache_source(episode_id, source);
         let title = self.remember(episode_id, episode, &source);
-        // its own files (and headers the player was not started with) can only travel as
-        // loadfile options
+        // its own files, and headers the player was not started with, need settings of its own
         let other_headers = source.needs_headers()
             && (source.origin_header() != self.first.origin_header() || source.referer_origin() != self.first.referer_origin() || source.user_agent() != self.first.user_agent());
-        if !source.subtitles.is_empty() || !source.audio.is_empty() || source.hls_hint() || source.edl || source.bandwidth > 0 || other_headers {
-            self.command(&[json!("loadfile"), json!(source.url), json!("append"), json!(-1), json!(entry_options(&title, &source))])
-        } else {
-            // a one-entry m3u gives the playlist menu the episode's name, not its URL
-            titled_entry(&title, &source.url).map(|f| self.command(&[json!("loadlist"), json!(f), json!("append")])).unwrap_or(false)
+        let own = !source.subtitles.is_empty() || !source.audio.is_empty() || source.hls_hint() || source.edl || source.bandwidth > 0 || other_headers;
+        if !self.hand_over(&source.url, own.then(|| entry_properties(&title, &source))) && own {
+            // without them it would not play: a nameless entry is the lesser fault
+            return self.command(&[json!("loadfile"), json!(source.url), json!("append"), json!(-1), json!(entry_options(&title, &source))]);
         }
+        // a one-entry m3u gives the playlist menu the episode's name, not its URL
+        titled_entry(&title, &source.url).map(|f| self.command(&[json!("loadlist"), json!(f), json!("append")])).unwrap_or(false)
+    }
+
+    /// Leaves an entry's settings where [`ENTRY_SCRIPT`] looks for them, or takes an older load's
+    /// away: the script has the last word over `loadfile`'s options. False without the script.
+    fn hand_over(&self, url: &str, properties: Option<Value>) -> bool {
+        let mut handed = self.handed.lock().unwrap();
+        match properties {
+            Some(properties) => { handed.insert(url.to_string(), properties); }
+            None => { handed.remove(url); }
+        }
+        self.get("user-data/mediator-entry-script").is_some()
+            && self.command(&[json!("set_property"), json!("user-data/mediator-entries"), Value::Object(handed.clone())])
     }
 
     fn cache_source(&self, episode_id: &str, source: Source) -> Source {
@@ -386,6 +428,7 @@ impl<'a> Playlist<'a> {
     fn replace(&self, url: &str, at: Option<f64>) -> bool {
         let Some(source) = self.sources.lock().unwrap().get(url).cloned() else { return false };
         let title = self.by_url.lock().unwrap().get(url).map(|v| v.2.clone()).unwrap_or_else(|| self.name.to_string());
+        self.hand_over(url, None);
         let mut options = entry_options(&title, &source);
         if let Some(at) = at.filter(|at| *at > 0.0) {
             options.push_str(&format!(",start={at:.2}"));
@@ -426,7 +469,10 @@ impl<'a> Playlist<'a> {
         let Some(requality) = self.requality else { return };
         let failed = |reason: &str| self.tell(json!({"ok": true, "quality_failed": quality, "reason": reason}));
         let Some(episode_id) = self.playing().1 else { return failed("nothing is playing") };
-        let name = if quality == "best" { "the best quality".to_string() } else { format!("{quality}p") };
+        let name = match quality {
+            "best" | "lowest" => format!("the {quality} quality"),
+            _ => format!("{quality}p"),
+        };
         self.osd(&format!("Looking for {name}\u{2026}"), 600_000);
         let found = self.lookup(|| requality(&episode_id, quality));
         if self.stale(ticket) {

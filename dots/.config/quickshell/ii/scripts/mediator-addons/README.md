@@ -36,8 +36,8 @@ from the Cinemeta catalog. An episode's optional `thumbnail` is an HTTP(S) URL f
 its still image. A stream is `{"url", "quality", "referer", "origin",
 "audio", "subtitles", "hls", "server"}`, only `url` required, best first.
 
-For movies and series `quality` is `best`, `1080`, `720` or `480`: answer with
-the closest there is, first. Say what a stream plays as `"height": 720`, which is
+For movies and series `quality` is `best`, `1080`, `720`, `480` or `lowest`:
+answer with the closest there is, first. Say what a stream plays as `"height": 720`, which is
 how Mediator tells whether a change of quality found something else. Optional:
 `"bandwidth"`, the variant to take from a playlist listing several, and
 `"format": "edl"`, whose `url` is an mpv EDL file saved under `cache_dir` and

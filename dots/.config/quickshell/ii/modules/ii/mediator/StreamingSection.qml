@@ -150,8 +150,10 @@ Item {
         target: AnimeBrowseService
         function onViewChanged() { titlePage.cursor = -1; }
     }
-    // Billboard candidates: the first entries that have a banner
-    readonly property var featured: AnimeBrowseService.mode === "search" ? []
+    property bool filtersOpen: false
+    // Billboard candidates: the first entries that have a banner. A filtered list or a search
+    // is being looked through, so its results come first.
+    readonly property var featured: AnimeBrowseService.mode === "search" || AnimeBrowseService.filtered ? []
         : AnimeBrowseService.items.slice(0, 14).filter(i => i.banner).slice(0, 5)
     property int featuredIndex: 0
     readonly property bool billboardShown: AnimeBrowseService.view === "home" && root.featured.length > 0
@@ -347,27 +349,6 @@ Item {
                 spacing: 14
                 visible: AnimeBrowseService.view === "home"
 
-            // The controls live in the toolbar above; this line only names a search
-            RowLayout {
-                visible: AnimeBrowseService.mode === "search"
-                Layout.fillWidth: true
-                spacing: 10
-
-                StyledText {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: AnimeBrowseService.heading
-                    color: Appearance.colors.colOnLayer0
-                    font.pixelSize: Appearance.font.pixelSize.larger
-                    font.weight: Font.Medium
-                }
-                StyledText {
-                    text: Translation.tr("Esc for trending")
-                    color: Appearance.colors.colSubtext
-                    font.pixelSize: Appearance.font.pixelSize.smaller
-                }
-            }
-
             BackdropHero {
                 id: billboard
                 readonly property var f: root.featured[root.featuredIndex] ?? null
@@ -408,13 +389,132 @@ Item {
                 onTriggered: root.featuredIndex = (root.featuredIndex + 1) % root.featured.length
             }
 
-            StyledText {
-                visible: AnimeBrowseService.mode !== "search" && AnimeBrowseService.heading !== ""
+            RowLayout {
+                Layout.fillWidth: true
                 Layout.topMargin: 6
-                text: AnimeBrowseService.heading
-                color: Appearance.colors.colOnLayer0
-                font.pixelSize: Appearance.font.pixelSize.huge
-                font.weight: Font.DemiBold
+                spacing: 10
+
+                StyledText {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: AnimeBrowseService.heading
+                    color: Appearance.colors.colOnLayer0
+                    font.pixelSize: Appearance.font.pixelSize.huge
+                    font.weight: Font.DemiBold
+                }
+                StyledText {
+                    visible: AnimeBrowseService.mode === "search"
+                    text: Translation.tr("Esc for trending")
+                    color: Appearance.colors.colSubtext
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                }
+            }
+
+            // Categories, then genres and themes, each one sideways-scrolling row
+            ChipRow {
+                id: categoryRow
+                Layout.fillWidth: true
+
+                Repeater {
+                    id: categoryChips
+                    model: AnimeBrowseService.categories
+                    FilterChip {
+                        required property var modelData
+                        label: modelData.label
+                        selected: AnimeBrowseService.mode === modelData.mode
+                        onSelectedChanged: if (selected) categoryRow.reveal(this)
+                        onClicked: AnimeBrowseService.load(modelData.mode)
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                FilterChip {
+                    label: AnimeBrowseService.fieldCount > 0
+                        ? Translation.tr("Filters (%1)").arg(AnimeBrowseService.fieldCount) : Translation.tr("Filters")
+                    selected: root.filtersOpen || AnimeBrowseService.fieldCount > 0
+                    onClicked: root.filtersOpen = !root.filtersOpen
+                }
+                FilterChip {
+                    visible: AnimeBrowseService.filtered
+                    label: Translation.tr("Clear")
+                    onClicked: AnimeBrowseService.clearFilters()
+                }
+                Item {
+                    Layout.preferredWidth: 6
+                }
+                ChipRow {
+                    Layout.fillWidth: true
+
+                    Repeater {
+                        model: AnimeBrowseService.genreOptions
+                        FilterChip {
+                            required property string modelData
+                            label: Translation.tr(modelData)
+                            selected: AnimeBrowseService.filters.genres.includes(modelData)
+                            onClicked: AnimeBrowseService.toggleFilter("genres", modelData)
+                        }
+                    }
+                }
+            }
+
+            ChipRow {
+                Layout.fillWidth: true
+
+                Repeater {
+                    model: AnimeBrowseService.tagOptions
+                    FilterChip {
+                        required property string modelData
+                        label: Translation.tr(modelData)
+                        selected: AnimeBrowseService.filters.tags.includes(modelData)
+                        onClicked: AnimeBrowseService.toggleFilter("tags", modelData)
+                    }
+                }
+            }
+
+            Flow {
+                visible: root.filtersOpen
+                Layout.fillWidth: true
+                spacing: 10
+
+                Repeater {
+                    model: AnimeBrowseService.filterFields
+                    ColumnLayout {
+                        id: field
+                        required property var modelData
+                        width: 176
+                        spacing: 3
+
+                        StyledText {
+                            text: field.modelData.label
+                            color: Appearance.colors.colSubtext
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                        }
+                        StyledComboBox {
+                            id: choice
+                            Layout.fillWidth: true
+                            implicitHeight: 36
+                            textRole: "t"
+                            model: field.modelData.options
+                            readonly property int chosen: Math.max(0, field.modelData.options.findIndex(
+                                o => o.v === String(AnimeBrowseService.filters[field.modelData.key] ?? "")))
+                            currentIndex: chosen
+                            Accessible.name: field.modelData.label
+                            onActivated: index => {
+                                AnimeBrowseService.setFilter(field.modelData.key, field.modelData.options[index].v);
+                                choice.currentIndex = Qt.binding(() => choice.chosen);
+                            }
+                            // typing goes back to the search box once the list closes
+                            Connections {
+                                target: choice.popup
+                                function onClosed() { root.refocusRequested(); }
+                            }
+                        }
+                    }
+                }
             }
 
             Flow {
@@ -435,7 +535,11 @@ Item {
 
                 Repeater {
                     id: browseRepeater
-                    model: AnimeBrowseService.items
+                    // appending a page keeps the covers already on screen
+                    model: ScriptModel {
+                        values: AnimeBrowseService.items
+                        objectProp: "id"
+                    }
 
                     CoverCard {
                         required property var modelData
@@ -461,6 +565,16 @@ Item {
                 text: AnimeBrowseService.error
                 color: Appearance.colors.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.smaller
+            }
+
+            ClockButton {
+                visible: AnimeBrowseService.items.length > 0 && AnimeBrowseService.moreAvailable
+                Layout.alignment: Qt.AlignHCenter
+                symbol: AnimeBrowseService.loadingMore ? "hourglass_top" : "expand_more"
+                label: AnimeBrowseService.loadingMore ? Translation.tr("Loading…") : Translation.tr("Load more")
+                variant: "tonal"
+                enabled: !AnimeBrowseService.loadingMore
+                onClicked: AnimeBrowseService.loadMore()
             }
 
             // ── AniList queue ─────────────────────────────────────────────
@@ -622,6 +736,34 @@ Item {
                 onRefocusRequested: root.refocusRequested()
                 visible: AnimeBrowseService.view === "title"
             }
+        }
+    }
+
+    /// A row of chips that scrolls sideways
+    component ChipRow: Flickable {
+        id: chipRow
+        default property alias chips: row.data
+        implicitHeight: 32
+        contentWidth: row.implicitWidth
+        contentHeight: height
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.HorizontalFlick
+        WheelScroll {}
+
+        /// Bring a chip into view, as Ctrl+Left/Right walks past the edge
+        function reveal(chip): void {
+            const left = chip.x;
+            if (left < chipRow.contentX)
+                chipRow.contentX = left;
+            else if (left + chip.width > chipRow.contentX + chipRow.width)
+                chipRow.contentX = left + chip.width - chipRow.width;
+        }
+
+        Row {
+            id: row
+            spacing: 6
+            height: chipRow.height
         }
     }
 }

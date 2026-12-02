@@ -8,7 +8,7 @@ at ~/.config/mediator/addons/vidy, which wins over this one.
     vidy resolve  < request   -> {"streams": [...]} or {"error": "..."}
 
 The request is JSON on stdin: {"kind": "movie"|"series", "imdb": "tt…", "season": 1,
-"episode": 1, "quality": "best"|"1080"|"720"|"480", "skip": ["chicago"], "remote_only": false,
+"episode": 1, "quality": "best"|"1080"|"720"|"480"|"lowest", "skip": ["chicago"], "remote_only": false,
 "cache_dir": "…", "deadline": 90}. Mirrors are asked one at a time, the ones that worked last
 first, and every link's real resolution is read from the stream itself (the site only says
 "Auto"). The search stops at the first link with the wanted quality; without one it looks at a
@@ -54,6 +54,7 @@ FFPROBE = os.environ.get("MEDIATOR_FFPROBE") or "ffprobe"
 PROBE_BYTES = 600_000       # of the first segment: enough to read the picture's size
 RUNGS = (2160, 1440, 1080, 720, 576, 480, 360, 240)
 BEST = 1080                 # for "best" the search stops here: nothing higher has been seen
+LOWEST = 480                # for "lowest": a link going this low is low enough to stop at
 LINKS_PER_MIRROR = 3
 MAX_SEGMENTS = 20_000
 ENOUGH_MIRRORS = 3          # working mirrors compared when none has the wanted quality
@@ -460,27 +461,34 @@ def inspect(url, headers, budget):
 class Want:
     def __init__(self, quality):
         digits = str(quality or "").strip().lower().rstrip("p")
-        self.best = not (digits.isdigit() and int(digits) > 0)
-        self.height = BEST if self.best else int(digits)
-        self.name = "best" if self.best else str(self.height)
+        self.lowest = digits == "lowest"
+        self.best = not self.lowest and not (digits.isdigit() and int(digits) > 0)
+        self.height = BEST if self.best else LOWEST if self.lowest else int(digits)
+        self.name = "best" if self.best else "lowest" if self.lowest else str(self.height)
 
     def pick(self, heights):
         """Which of a link's qualities to play: the highest not above what was asked."""
         known = [h for h in heights if h]
         if not known:
             return 0
+        if self.lowest:
+            return min(known)
         below = [h for h in known if h <= self.height * 1.1]
         return max(known) if self.best else max(below) if below else min(known)
 
     def met(self, height):
         if self.best:
             return height >= self.height * 0.9
+        if self.lowest:
+            return 0 < height <= self.height * 1.1
         return abs(height - self.height) <= self.height * 0.1
 
     def score(self, height):
         """Higher is closer. A link of unknown quality comes after every known one."""
         if not height:
             return (0, 0, 0)
+        if self.lowest:
+            return (1, -height, 0)
         return (1, height, 0) if self.best else (1, -abs(height - self.height), height)
 
 
@@ -523,7 +531,7 @@ def candidate(url, name, want, headers, budget, cache_dir, remote_only, original
         # a playlist that lists several: the player is told which one to take
         rates = [rate for h, rate in variants if h == height and rate]
         if len({h for h, _ in variants}) > 1 and rates:
-            stream["bandwidth"] = max(rates)
+            stream["bandwidth"] = min(rates) if want.lowest else max(rates)
     return want.score(height), stream, url
 
 

@@ -156,6 +156,7 @@ Item {
         if (root.changingQuality)
             return Translation.tr("Looking for %1…").arg(
                 MediatorService.qualityPending === "best" ? Translation.tr("the best quality")
+                    : MediatorService.qualityPending === "lowest" ? Translation.tr("the lowest quality")
                     : MediatorService.qualityName(MediatorService.qualityPending));
         if (MediatorService.qualityNote !== "")
             return MediatorService.qualityNote;
@@ -706,7 +707,7 @@ Item {
                 spacing: 6
 
                 Repeater {
-                    model: ["best", "1080", "720", "480"]
+                    model: ["best", "1080", "720", "480", "lowest"]
 
                     delegate: RippleButton {
                         id: qualityChoice

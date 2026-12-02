@@ -105,7 +105,7 @@ pub enum Cmd {
         #[arg(long)] online: bool,
         /// dubbed audio (anime)
         #[arg(long)] dub: bool,
-        /// quality of an online stream: best, 1080p, 720p, 480p (else the streaming.quality setting)
+        /// quality of an online stream: best, 1080p, 720p, 480p, lowest (else the streaming.quality setting)
         #[arg(short, long, default_value = "", hide_default_value = true)] quality: String,
         /// say what would play without playing it
         #[arg(short = 'n', long)] dry_run: bool,
@@ -179,9 +179,16 @@ pub enum Cmd {
     /// download instead of streaming: add|auto|hls|batch JSON, status, finalize HASH IDX; anime-episode|anime-season JSON, anime-status JSON|SHOW, anime-cancel SHOW
     #[command(hide = true)]
     Download { #[arg(value_parser = ["add", "auto", "hls", "batch", "status", "finalize", "anime-episode", "anime-season", "anime-feed", "anime-status", "anime-cancel"])] action: String, #[arg(num_args = 0..)] args: Vec<String> },
-    /// anime catalogs from AniList: trending | season | popular | top | search QUERY | media ID (JSON)
+    /// anime catalogs from AniList (JSON): trending | season | next | last | airing | popular | top |
+    /// favourites | gems | new | upcoming | movies | donghua | search QUERY | media ID
     #[command(hide = true)]
-    AnimeBrowse { #[arg(default_value = "trending")] mode: String, #[arg(num_args = 0..)] arg: Vec<String> },
+    AnimeBrowse {
+        #[arg(default_value = "trending")] mode: String,
+        #[arg(num_args = 0..)] arg: Vec<String>,
+        /// a JSON object: genres, tags, format, status, season, year, source, country, minScore, length, sort
+        #[arg(long, default_value = "")] filters: String,
+        #[arg(long, default_value_t = 1)] page: i64,
+    },
     /// list native provider episodes for an exact title id
     #[command(hide = true)]
     StreamEpisodes { provider_id: String, #[command(flatten)] f: Fmt },
