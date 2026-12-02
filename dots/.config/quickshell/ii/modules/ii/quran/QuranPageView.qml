@@ -23,6 +23,8 @@ Item {
     property string activeWordKey: ""
     /// { "2:255": true }
     property var savedKeys: ({})
+    /// Mistakes the recitation tracker confirmed: { "2:255": "omitted_word", "2:255:3": "omitted_word" }
+    property var mistakeKeys: ({})
     /// Where the sheet sits in the space it is given: Qt.AlignLeft or Qt.AlignRight hug that
     /// edge (the gutter of a spread), anything else centres it
     property int sheetAlign: Qt.AlignHCenter
@@ -58,6 +60,16 @@ Item {
     readonly property color ink: Appearance.colors.colOnLayer0
     readonly property color wordInk: Appearance.colors.colPrimary
     readonly property color gold: Appearance.colors.colPrimary
+
+    /// Mistake marks keep one hue per class on any theme: the wrong word is the theme's
+    /// error red, a missed word is the gap it left, an added one is an intruder, a
+    /// skipped passage is its own thing.
+    function mistakeColor(kind: int): color {
+        if (kind === 5) return "#e2b25c";      // omitted word: amber
+        if (kind === 6) return "#6fc7b4";      // added word: teal
+        if (kind === 7) return "#c39bf0";      // skipped passage: violet
+        return Appearance.colors.m3colors.m3error; // wrong word (4)
+    }
 
     FontLoader {
         id: quranFont
@@ -268,7 +280,7 @@ Item {
 
                         // Runs of words to tint, in row coordinates measured from the row's left edge
                         readonly property var marks: {
-                            const play = root.playingKey, sel = root.selectedKey, hov = ql.hoverKey, act = root.activeWordKey;
+                            const play = root.playingKey, sel = root.selectedKey, hov = ql.hoverKey, act = root.activeWordKey, mis = root.mistakeKeys;
                             const ws = ql.widths, words = ql.words;
                             const out = [], dots = [];
                             if (ws.length !== words.length)
@@ -279,8 +291,10 @@ Item {
                                 const w = words[i];
                                 const left = right - ws[i];
                                 let kind = 0;
-                                // the recited ayah is tinted; its current word only changes colour
+                                // the recited ayah is tinted; its current word only changes colour,
+                                // and a flagged mistake stands out from both, per class
                                 if (w.key === play) kind = 3;
+                                else if (w.i >= 0 && mis[w.key + ":" + w.i] !== undefined) kind = Core.mistakeKind(mis[w.key + ":" + w.i]);
                                 else if (w.key === sel) kind = 2;
                                 else if (w.key === hov) kind = 1;
                                 if (w.end && root.savedKeys[w.key] === true)
@@ -309,6 +323,7 @@ Item {
                                 model: ql.marks.runs
                                 delegate: Rectangle {
                                     required property var modelData
+                                    readonly property color kindInk: modelData.kind >= 4 ? root.mistakeColor(modelData.kind) : Appearance.colors.colPrimary
                                     x: modelData.left
                                     width: modelData.right - modelData.left
                                     anchors.top: parent.top
@@ -316,8 +331,13 @@ Item {
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 3
                                     radius: 5
-                                    color: Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b,
+                                    // a missed word is drawn as a gap: an outline, nothing filled
+                                    color: modelData.kind === 5 ? "transparent"
+                                        : modelData.kind >= 4 ? Qt.rgba(kindInk.r, kindInk.g, kindInk.b, modelData.kind === 4 ? 0.34 : 0.28)
+                                        : Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b,
                                         modelData.kind === 3 ? 0.25 : modelData.kind === 2 ? 0.2 : 0.12)
+                                    border.width: modelData.kind === 5 ? 2 : 0
+                                    border.color: kindInk
                                 }
                             }
                             Repeater {
@@ -465,10 +485,13 @@ Item {
                                             readonly property string key: modelData.key
                                             /// Word by word only while this ayah is recited
                                             readonly property bool detailed: key !== "" && key === root.playingKey
+                                            readonly property color classInk: root.mistakeKeys[key] !== undefined
+                                                ? root.mistakeColor(Core.mistakeKind(root.mistakeKeys[key])) : "transparent"
                                             height: root.lineHeight
                                             width: tokens.implicitWidth
                                             radius: 4
-                                            color: key !== "" && key === root.playingKey ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.28)
+                                            color: partBox.classInk.a > 0 ? Qt.rgba(partBox.classInk.r, partBox.classInk.g, partBox.classInk.b, 0.3)
+                                                : key !== "" && key === root.playingKey ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.28)
                                                 : key !== "" && key === root.selectedKey ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.2)
                                                 : partArea.containsMouse && key !== "" ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.12)
                                                 : "transparent"

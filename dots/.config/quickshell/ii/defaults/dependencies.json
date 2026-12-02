@@ -507,11 +507,10 @@
             "id": "screen-ocr",
             "tier": "optional",
             "label": "Screenshot tools",
-            "description": "OCR with tesseract and annotation with swappy.",
+            "description": "Local screenshot text recognition with Tesseract.",
             "packages": [
                 { "name": "tesseract", "bin": "tesseract" },
-                { "name": "tesseract-data-eng", "fedora": "tesseract-langpack-eng" },
-                { "name": "swappy", "bin": "swappy" }
+                { "name": "tesseract-data-eng", "fedora": "tesseract-langpack-eng" }
             ]
         },
         {
@@ -692,6 +691,15 @@
             "label": "Local voice",
             "description": "Pronunciation data for the local speech voice.",
             "packages": [{ "name": "espeak-ng", "bin": "espeak-ng" }]
+        },
+        {
+            "id": "quran-recite",
+            "tier": "optional",
+            "label": "Quran recitation tracking",
+            "description": "Recite from memory and the mushaf follows you word by word. The engine is a compiled helper that runs locally and listens through PipeWire; its model (68 MB) is downloaded on first use.",
+            "packages": [
+                { "name": "pipewire", "fedora": "pipewire-utils", "bin": "pw-record" }
+            ]
         }
     ]
 }

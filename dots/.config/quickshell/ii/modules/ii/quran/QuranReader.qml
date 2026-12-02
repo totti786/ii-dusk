@@ -15,7 +15,8 @@ import "QuranQcf.js" as Qcf
 
 /**
  * The Quran reader: a two-page Madina mushaf spread, an index (surah, juz, saved ayahs), a jump field ("2:255" or a page),
- * bookmarks and recitation that follows the page. Left/Right turn pages the way the book does
+ * bookmarks and recitation that follows the page, or your own recitation tracked word by
+ * word on it. Left/Right turn pages the way the book does
  * (Left is forward), Space plays or pauses, N and P step ayahs, B bookmarks, Ctrl+C copies the ayah, G jumps, Esc closes.
  */
 FocusScope {
@@ -388,6 +389,8 @@ FocusScope {
             }
             return null;
         };
+        recite.localWordsFor = root.player.localWordsFor;
+        recite.preload();
         const asked = GlobalStates.quranPendingKey !== "";
         root.takePending();
         // Reopened while reciting: show the page being recited
@@ -576,7 +579,75 @@ FocusScope {
                 root.goToPage(p);
         }
     }
-    Component.onDestruction: root.player.localWordsFor = null
+
+    /// Your own voice on the same keys. The tracker lives with the reader: closing
+    /// the reader stops the microphone.
+    QuranRecite { id: recite }
+    readonly property bool tracking: recite.listening
+    /// The first-use prompt once pushed aside stays away until the phase moves again
+    property bool recitePromptDismissed: false
+    Connections {
+        target: recite
+        function onAyahStarted(surah, ayah) {
+            if (!Config.options.quran.followAudio)
+                return;
+            if (!root.reading) {
+                root.tView?.goTo(surah, ayah);
+                return;
+            }
+            const p = Core.findPageForAyah(surah, ayah);
+            if (p > 0 && p !== root.page)
+                root.goToPage(p);
+        }
+        function onPhaseChanged() {
+            if (recite.phase !== "needs-install")
+                root.recitePromptDismissed = false;
+        }
+    }
+    Component.onDestruction: {
+        recite.localWordsFor = null;
+        recite.stop();
+        root.player.localWordsFor = null;
+    }
+
+    /// Recite: your own voice follows the page. An audio recitation is stopped first —
+    /// the microphone would otherwise track the player's own output. The first press
+    /// only asks: the engine and its model are downloads, not shipped with the shell.
+    function toggleRecite(): void {
+        if (recite.phase === "needs-install")
+            return;
+        if (recite.listening) {
+            recite.stop();
+            return;
+        }
+        if (root.player.active)
+            root.player.stop();
+        recite.start();
+        root.forceActiveFocus();
+    }
+
+    function mistakeLabel(c: string): string {
+        switch (c) {
+        case "wrong_word": return Translation.tr("Different word");
+        case "omitted_word": return Translation.tr("Missed word");
+        case "added_word": return Translation.tr("Extra word");
+        case "skipped_passage": return Translation.tr("Skipped passage");
+        }
+        return c;
+    }
+
+    /// One hue per mistake class, on the page and on the chips alike
+    function mistakeColor(kind: int): color {
+        if (kind === 5) return "#e2b25c";
+        if (kind === 6) return "#6fc7b4";
+        if (kind === 7) return "#c39bf0";
+        return Appearance.colors.m3colors.m3error;
+    }
+
+    function mistakeRef(key: string): string {
+        const p = key.split(":");
+        return Core.SURAH_NAMES_AR[+p[0]] + " " + Core.toArabicDigits(+p[1]);
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
@@ -617,6 +688,8 @@ FocusScope {
             player.step(1);
         } else if (event.key === Qt.Key_P) {
             player.step(-1);
+        } else if (event.key === Qt.Key_R) {
+            root.toggleRecite();
         } else if (event.key === Qt.Key_B) {
             root.toggleBookmark(root.selectedKey !== "" ? root.selectedKey : player.currentKey);
         } else if (event.key === Qt.Key_G || event.key === Qt.Key_Slash || (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier))) {
@@ -676,7 +749,7 @@ FocusScope {
 
             QuranButton { icon: "close"; onClicked: root.closeRequested() }
             QuranButton {
-                icon: root.windowed ? "fullscreen" : "open_in_new"
+                icon: root.windowed ? "fullscreen" : "filter_none"
                 onClicked: root.windowed ? root.overlayRequested() : root.windowRequested()
             }
 
@@ -784,6 +857,16 @@ FocusScope {
                 active: root.contentsOpen
                 onClicked: root.contentsOpen = !root.contentsOpen
             }
+
+            QuranPill {
+                icon: "mic"
+                text: root.barLevel >= 3 ? "" : root.tracking ? Translation.tr("Listening…")
+                    : recite.phase === "loading" && recite.progress > 0 ? Math.round(recite.progress * 100) + "%"
+                    : recite.phase === "loading" && recite.wanted ? Translation.tr("Loading…")
+                    : Translation.tr("Recite")
+                active: root.tracking
+                onClicked: root.toggleRecite()
+            }
         }
         }
 
@@ -821,8 +904,9 @@ FocusScope {
                         pageModel: index === 0 ? root.pageModel : root.leftModel
                         visible: pageModel !== null && (index === 0 || !root.single)
                         selectedKey: root.selectedKey
-                        playingKey: player.currentKey
-                        activeWordKey: player.activeWordKey
+                        playingKey: root.tracking ? recite.currentKey : player.currentKey
+                        activeWordKey: root.tracking ? recite.activeWordKey : player.activeWordKey
+                        mistakeKeys: root.tracking ? recite.mistakeKeys : ({})
                         savedKeys: root.savedMap
                         onAyahClicked: key => {
                             root.selectedKey = key;
@@ -843,6 +927,114 @@ FocusScope {
                 anchors.bottom: parent.bottom
                 width: 1
                 color: Qt.alpha(Appearance.colors.colOnLayer0, 0.18)
+            }
+
+            // First use: the engine and its model are downloads, and the shell asks first
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 14
+                visible: recite.phase === "needs-install" && !root.recitePromptDismissed
+                radius: Appearance.rounding.small
+                color: Appearance.colors.colLayer1
+                border.width: 1
+                border.color: Appearance.colors.colLayer2
+                implicitHeight: askRow.implicitHeight + 24
+                implicitWidth: Math.min(560, askRow.implicitWidth + 32)
+
+                Row {
+                    id: askRow
+                    anchors.centerIn: parent
+                    spacing: 12
+
+                    MaterialSymbol {
+                        text: "cloud_download"
+                        iconSize: 22
+                        color: Appearance.colors.colPrimary
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Column {
+                        width: 300
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        StyledText {
+                            text: Translation.tr("Recite from memory")
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnLayer0
+                        }
+                        StyledText {
+                            text: Translation.tr("The recitation engine runs here: about 120 MB, downloaded once, then offline. Your audio never leaves this machine.")
+                            font.pixelSize: Appearance.font.pixelSize.small
+                            color: Appearance.colors.colSubtext
+                            wrapMode: Text.WordWrap
+                            width: parent.width
+                        }
+                    }
+                    QuranPill {
+                        icon: "download"
+                        text: Translation.tr("Download once")
+                        onClicked: recite.confirmInstall()
+                    }
+                    QuranPill {
+                        text: Translation.tr("Not now")
+                        onClicked: {
+                            root.recitePromptDismissed = true;
+                            recite.dismiss();
+                        }
+                    }
+                }
+            }
+
+            // Recitation notes: what the tracker confirmed while you recite
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 14
+                spacing: 6
+                visible: root.tracking && recite.mistakes.length > 0
+
+                Repeater {
+                    model: recite.mistakes.slice(0, 4)
+
+                    delegate: Rectangle {
+                        id: note
+                        required property var modelData
+                        readonly property color cls: root.mistakeColor(Core.mistakeKind(modelData.errorClass))
+                        radius: Appearance.rounding.full
+                        color: Qt.rgba(cls.r, cls.g, cls.b, 0.14)
+                        border.width: 1
+                        border.color: Qt.rgba(cls.r, cls.g, cls.b, 0.45)
+                        implicitHeight: 30
+                        implicitWidth: noteRow.implicitWidth + 24
+
+                        Row {
+                            id: noteRow
+                            anchors.centerIn: parent
+                            spacing: 7
+                            MaterialSymbol {
+                                text: "error"
+                                iconSize: 16
+                                color: note.cls
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            StyledText {
+                                text: root.mistakeLabel(note.modelData.errorClass) + " · " + root.mistakeRef(note.modelData.key)
+                                color: Appearance.colors.colOnLayer0
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                    }
+                }
+
+                StyledText {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: recite.mistakes.length > 4
+                    text: Translation.tr("+ %1 more").arg(recite.mistakes.length - 4)
+                    color: Appearance.colors.colSubtext
+                    font.pixelSize: Appearance.font.pixelSize.small
+                }
             }
 
             // Left is forward in a right-to-left book
@@ -927,7 +1119,7 @@ FocusScope {
                     surah: root.topSurah
                     ready: root.loaded
                     savedKeys: root.savedMap
-                    playingKey: root.player.currentKey
+                    playingKey: root.tracking ? recite.currentKey : root.player.currentKey
                     selectedKey: root.selectedKey
                     arabicSize: Config.options.quran.arabicSize
                     transSize: Config.options.quran.translationSize

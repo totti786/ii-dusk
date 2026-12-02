@@ -71,6 +71,7 @@ HELPERS=(
     "mediator-rs:mediatorRs"
     "ii_link:iiLink"
     "app_stats_net:appStats"
+    "ii-tilawa:quran"
 )
 
 # name:installed path:installer, for helpers that do not run from beside their
@@ -83,7 +84,7 @@ INSTALLERS=(
 )
 
 # name:release tag prefix, for the helpers the CI publishes.
-# Only helpers that link nothing but libc, and whose build is described entirely by
+# Only helpers that link nothing but libc (ii-tilawa: libc and libstdc++, built natively), and whose build is described entirely by
 # Cargo.toml and src/ (no build.rs): that is all the release tag's hash covers.
 PREBUILT=(
     "ii_link:ii-link"
@@ -95,6 +96,7 @@ PREBUILT=(
     "workspace_profile_manager:workspace-profile-manager"
     "osk_autoshow:osk-autoshow"
     "touch_gestures:touch-gestures"
+    "ii-tilawa:ii-tilawa"
 )
 RELEASES_REPO="${II_HELPERS_REPO:-totti786/ii-dusk}"
 

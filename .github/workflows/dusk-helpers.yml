@@ -6,7 +6,8 @@
 #
 # Assets: <name>-x86_64 and <name>-aarch64 and SHA256SUMS. Static musl (any distro),
 # except health_watch: it tunes glibc's allocator (mallopt, malloc_trim), so it is
-# linked against glibc 2.31 and needs that or newer.
+# linked against glibc 2.31 and needs that or newer. ii-tilawa links ONNX Runtime (C++), so it
+# is built natively on glibc runners (Ubuntu 22.04, glibc 2.35) and needs libstdc++ at run time.
 name: Dusk Rust helpers
 
 on:
@@ -36,6 +37,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
+      native: ${{ steps.list.outputs.native }}
     steps:
       - uses: actions/checkout@v4
 
@@ -43,10 +45,17 @@ jobs:
         id: list
         run: |
           items=()
+          native=()
           while read -r name tag src; do
             [[ "$name" == ii_link ]] && continue
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "$tag exists"
+              continue
+            fi
+            if [[ "$name" == ii-tilawa ]]; then
+              for pair in "x86_64:ubuntu-22.04" "aarch64:ubuntu-22.04-arm"; do
+                native+=("$(jq -cn --arg name "$name" --arg tag "$tag" --arg src "${src#"$GITHUB_WORKSPACE/"}" --arg arch "${pair%%:*}" --arg runner "${pair#*:}" '{name: $name, tag: $tag, src: $src, arch: $arch, runner: $runner}')")
+              done
               continue
             fi
             items+=("$(jq -cn --arg name "$name" --arg tag "$tag" --arg src "${src#"$GITHUB_WORKSPACE/"}" '{name: $name, tag: $tag, src: $src}')")
@@ -54,6 +63,9 @@ jobs:
           matrix="$(printf '%s\n' "${items[@]}" | jq -cs 'map(select(. != null))')"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "To build: $matrix"
+          nmatrix="$(printf '%s\n' "${native[@]}" | jq -cs 'map(select(. != null))')"
+          echo "native=$nmatrix" >> "$GITHUB_OUTPUT"
+          echo "To build natively: $nmatrix"
 
   build:
     needs: plan
@@ -128,5 +140,71 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "$NAME $TAG" \
             --notes "Prebuilt $NAME for the sources of this tag (commit $GITHUB_SHA). Downloaded by scripts/rust-helpers.sh; not a shell release." \
+            --prerelease --latest=false \
+            "out/$NAME-x86_64" "out/$NAME-aarch64" out/SHA256SUMS
+
+  # Helpers that link C++ (ONNX Runtime): one native build per architecture, one release.
+  build-native:
+    needs: plan
+    if: needs.plan.outputs.native != '[]'
+    runs-on: ${{ matrix.helper.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        helper: ${{ fromJSON(needs.plan.outputs.native) }}
+    name: ${{ matrix.helper.name }} (${{ matrix.helper.arch }})
+    env:
+      NAME: ${{ matrix.helper.name }}
+      SRC: ${{ matrix.helper.src }}
+      ARCH: ${{ matrix.helper.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          rustup toolchain install stable --profile minimal
+          cd "$SRC"
+          cargo build --release
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp "target/release/$NAME" "$GITHUB_WORKSPACE/out/$NAME-$ARCH"
+
+      # Only the C and C++ runtimes, so it runs wherever those are.
+      - name: Check the binary
+        run: |
+          bin="out/$NAME-$ARCH"
+          file -b "$bin"
+          needed="$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+          echo "needs: $(echo $needed)"
+          if grep -vE '^(lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+)\.so\.[0-9]+|ld-linux.*)$' <<<"$needed"; then exit 1; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.helper.name }}-${{ matrix.helper.arch }}
+          path: out/${{ matrix.helper.name }}-${{ matrix.helper.arch }}
+
+  publish-native:
+    needs: [plan, build-native]
+    runs-on: ubuntu-latest
+    if: needs.plan.outputs.native != '[]'
+    env:
+      NAME: ${{ fromJSON(needs.plan.outputs.native)[0].name }}
+      TAG: ${{ fromJSON(needs.plan.outputs.native)[0].tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        run: |
+          cd out
+          sha256sum "$NAME"-* > SHA256SUMS
+          cat SHA256SUMS
+          cd ..
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$NAME $TAG" \
+            --notes "Prebuilt $NAME for the sources of this tag (commit $GITHUB_SHA), glibc. Downloaded by scripts/rust-helpers.sh; not a shell release." \
             --prerelease --latest=false \
             "out/$NAME-x86_64" "out/$NAME-aarch64" out/SHA256SUMS

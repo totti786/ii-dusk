@@ -551,3 +551,11 @@ var SURAH_NAMES_AR = ["", "الفاتحة", "البقرة", "آل عمران", "
 function toArabicDigits(n) {
     return String(n).replace(/\d/g, function (d) { return String.fromCharCode(0x0660 + (+d)); });
 }
+
+/** Recitation mistakes: the engine's error class to the page's mark kind. Kinds 0-3 belong to
+ * the page's own tints (none, hover, selected, playing); a mistake is 4 up. */
+var MISTAKE_KINDS = { wrong_word: 4, omitted_word: 5, added_word: 6, skipped_passage: 7 };
+
+function mistakeKind(errorClass) {
+    return MISTAKE_KINDS[errorClass] || 4;
+}
