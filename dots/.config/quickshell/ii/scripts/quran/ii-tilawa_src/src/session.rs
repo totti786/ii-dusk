@@ -153,6 +153,11 @@ impl<'a, B: Backend> Session<'a, B> {
         Ok(out)
     }
 
+    /// How long a suspected mistake must hold before it is confirmed (the default is 2500 ms).
+    pub fn set_confirm_ms(&mut self, ms: i64) {
+        self.checker.confirm = crate::checker::Confirm::Delay(ms.clamp(0, 10_000));
+    }
+
     /// 16 kHz mono audio.
     pub fn push_audio(&mut self, samples: &[f32]) -> Result<Vec<Event>, String> {
         if let Some(e) = self.listener.push(samples)? {

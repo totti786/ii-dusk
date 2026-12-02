@@ -3913,6 +3913,8 @@ Singleton {
                 property real volume: 0.9
                 property real speed: 1.5
                 property bool followAudio: true
+                /// A second model judges pronunciation and tajweed a stretch behind the recitation (experimental, 83 MB download)
+                property bool tajweedCheck: false
                 /// "translation" is the verse-by-verse page, "reading" the mushaf spread
                 property string mode: "reading"
                 property int surah: 1

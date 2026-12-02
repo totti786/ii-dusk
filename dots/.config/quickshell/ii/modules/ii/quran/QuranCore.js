@@ -554,7 +554,7 @@ function toArabicDigits(n) {
 
 /** Recitation mistakes: the engine's error class to the page's mark kind. Kinds 0-3 belong to
  * the page's own tints (none, hover, selected, playing); a mistake is 4 up. */
-var MISTAKE_KINDS = { wrong_word: 4, omitted_word: 5, added_word: 6, skipped_passage: 7 };
+var MISTAKE_KINDS = { wrong_word: 4, omitted_word: 5, added_word: 6, skipped_passage: 7, tajweed: 10 };
 
 function mistakeKind(errorClass) {
     return MISTAKE_KINDS[errorClass] || 4;

@@ -25,6 +25,33 @@ Item {
     property var savedKeys: ({})
     /// Mistakes the recitation tracker confirmed: { "2:255": "omitted_word", "2:255:3": "omitted_word" }
     property var mistakeKeys: ({})
+    /// Keys whose mark is only a suspicion so far: drawn fainter until the checker confirms it
+    property var provisionalKeys: ({})
+    /// Ayahs recited so far this session: kept softly tinted
+    property var recitedKeys: ({})
+    // Memorize: the passage is covered until each word is recited
+    property bool memorize: false
+    property var memKeys: ({})
+    property var revealedUpTo: ({})
+    /// "2:255:8" is 1 (a faint ghost) or 2 (shown) once a hint was given
+    property var hintLevels: ({})
+
+    /// A word of the passage that is not shown yet
+    function covered(key: string, i: int): bool {
+        if (!root.memorize || i < 0 || root.memKeys[key] !== true || root.recitedKeys[key] === true)
+            return false;
+        const heard = root.revealedUpTo[key];
+        if (heard !== undefined && i <= heard)
+            return false;
+        return root.hintLevels[key + ":" + i] !== 2;
+    }
+    function ghost(key: string, i: int): bool {
+        return root.hintLevels[key + ":" + i] === 1;
+    }
+    /// An ayah of the passage with no word heard yet
+    function ayahCovered(key: string): bool {
+        return root.memorize && root.memKeys[key] === true && root.recitedKeys[key] !== true && root.revealedUpTo[key] === undefined;
+    }
     /// Where the sheet sits in the space it is given: Qt.AlignLeft or Qt.AlignRight hug that
     /// edge (the gutter of a spread), anything else centres it
     property int sheetAlign: Qt.AlignHCenter
@@ -68,6 +95,7 @@ Item {
         if (kind === 5) return "#e2b25c";      // omitted word: amber
         if (kind === 6) return "#6fc7b4";      // added word: teal
         if (kind === 7) return "#c39bf0";      // skipped passage: violet
+        if (kind === 10) return "#6aa9f0";     // pronunciation remark: blue
         return Appearance.colors.m3colors.m3error; // wrong word (4)
     }
 
@@ -280,7 +308,7 @@ Item {
 
                         // Runs of words to tint, in row coordinates measured from the row's left edge
                         readonly property var marks: {
-                            const play = root.playingKey, sel = root.selectedKey, hov = ql.hoverKey, act = root.activeWordKey, mis = root.mistakeKeys;
+                            const play = root.playingKey, sel = root.selectedKey, hov = ql.hoverKey, act = root.activeWordKey, mis = root.mistakeKeys, done = root.recitedKeys;
                             const ws = ql.widths, words = ql.words;
                             const out = [], dots = [];
                             if (ws.length !== words.length)
@@ -293,8 +321,11 @@ Item {
                                 let kind = 0;
                                 // the recited ayah is tinted; its current word only changes colour,
                                 // and a flagged mistake stands out from both, per class
-                                if (w.key === play) kind = 3;
+                                // by weight: a flagged word, the ayah being said, ayahs already said (the word being said only changes its text colour)
+                                if (root.covered(w.key, w.i)) kind = 0;
                                 else if (w.i >= 0 && mis[w.key + ":" + w.i] !== undefined) kind = Core.mistakeKind(mis[w.key + ":" + w.i]);
+                                else if (w.key === play) kind = 3;
+                                else if (done[w.key] === true) kind = 8;
                                 else if (w.key === sel) kind = 2;
                                 else if (w.key === hov) kind = 1;
                                 if (w.end && root.savedKeys[w.key] === true)
@@ -331,13 +362,11 @@ Item {
                                     anchors.bottom: parent.bottom
                                     anchors.bottomMargin: 3
                                     radius: 5
-                                    // a missed word is drawn as a gap: an outline, nothing filled
-                                    color: modelData.kind === 5 ? "transparent"
-                                        : modelData.kind >= 4 ? Qt.rgba(kindInk.r, kindInk.g, kindInk.b, modelData.kind === 4 ? 0.34 : 0.28)
+                                    // ayahs already said keep a quiet wash
+                                    color: (modelData.kind >= 4 && modelData.kind <= 7) || modelData.kind === 10 ? Qt.rgba(kindInk.r, kindInk.g, kindInk.b, 0.1)
                                         : Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b,
-                                        modelData.kind === 3 ? 0.25 : modelData.kind === 2 ? 0.2 : 0.12)
-                                    border.width: modelData.kind === 5 ? 2 : 0
-                                    border.color: kindInk
+                                        modelData.kind === 3 ? 0.2 : modelData.kind === 2 ? 0.2 : modelData.kind === 8 ? 0.09 : 0.12)
+                                    border.width: 0
                                 }
                             }
                             Repeater {
@@ -371,6 +400,11 @@ Item {
                                     id: wordItem
                                     required property var modelData
                                     readonly property bool mark: modelData.marker === true
+                                    // A flagged word takes its class colour and a wavy underline, as on tilawa.dev
+                                    readonly property bool hiddenWord: !mark && root.covered(modelData.key, modelData.i)
+                                    readonly property bool ghostWord: hiddenWord && root.ghost(modelData.key, modelData.i)
+                                    readonly property var flaggedClass: modelData.i >= 0 ? root.mistakeKeys[modelData.key + ":" + modelData.i] : undefined
+                                    readonly property color flaggedInk: flaggedClass !== undefined ? root.mistakeColor(Core.mistakeKind(flaggedClass)) : "transparent"
                                     height: root.lineHeight
                                     // The sajdah bar and similar overlay glyphs have no advance but are as wide as their word. Qt
                                     // counts that overhang as width, which spread the words of the line apart; quran.com lays
@@ -397,8 +431,46 @@ Item {
                                         textFormat: Text.PlainText
                                         font.family: ql.qcfWords ? pageFont.name : root.fontFamily
                                         font.pixelSize: root.fontSize * (ql.qcfWords ? root.boost : 1)
-                                        color: wordItem.modelData.i >= 0 && root.activeWordKey === wordItem.modelData.key + ":" + wordItem.modelData.i ? root.wordInk : root.ink
+                                        opacity: wordItem.hiddenWord ? (wordItem.ghostWord ? 0.24 : 0) : 1
+                                        color: wordItem.flaggedClass !== undefined
+                                            ? (root.provisionalKeys[wordItem.modelData.key + ":" + wordItem.modelData.i] === true
+                                                ? Qt.tint(root.ink, Qt.rgba(wordItem.flaggedInk.r, wordItem.flaggedInk.g, wordItem.flaggedInk.b, 0.5)) : wordItem.flaggedInk)
+                                            : wordItem.modelData.i >= 0 && root.activeWordKey === wordItem.modelData.key + ":" + wordItem.modelData.i ? root.wordInk : root.ink
                                         renderType: Text.QtRendering
+                                    }
+                                    // A word not said yet: a soft block the size of the word
+                                    Rectangle {
+                                        visible: wordItem.hiddenWord && !wordItem.ghostWord
+                                        anchors.fill: parent
+                                        anchors.topMargin: root.lineHeight * 0.24
+                                        anchors.bottomMargin: root.lineHeight * 0.24
+                                        radius: height / 2
+                                        color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.11)
+                                    }
+                                    Loader {
+                                        active: wordItem.flaggedClass !== undefined && !wordItem.mark
+                                        opacity: root.provisionalKeys[wordItem.modelData.key + ":" + wordItem.modelData.i] === true ? 0.5 : 1
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.bottomMargin: 2
+                                        height: 6
+                                        sourceComponent: Canvas {
+                                            property color ink: wordItem.flaggedInk
+                                            onInkChanged: requestPaint()
+                                            onWidthChanged: requestPaint()
+                                            onPaint: {
+                                                const ctx = getContext("2d");
+                                                ctx.reset();
+                                                ctx.strokeStyle = ink;
+                                                ctx.lineWidth = 1.6;
+                                                ctx.lineCap = "round";
+                                                ctx.beginPath();
+                                                for (let x = 0; x <= width; x += 1)
+                                                    ctx.lineTo(x, 3 + 2 * Math.sin(x / 2.2));
+                                                ctx.stroke();
+                                            }
+                                        }
                                     }
                                     // Hafs rosette: the token is wide, so it is drawn smaller around its centre.
                                     // Built only for a marker: its vector paths are costly to create.
@@ -484,14 +556,18 @@ Item {
                                             required property var modelData
                                             readonly property string key: modelData.key
                                             /// Word by word only while this ayah is recited
-                                            readonly property bool detailed: key !== "" && key === root.playingKey
+                                            readonly property bool detailed: key !== "" && (key === root.playingKey
+                                                || (root.memorize && root.memKeys[key] === true && root.revealedUpTo[key] !== undefined && root.recitedKeys[key] !== true))
+                                            readonly property bool covering: root.ayahCovered(key)
                                             readonly property color classInk: root.mistakeKeys[key] !== undefined
                                                 ? root.mistakeColor(Core.mistakeKind(root.mistakeKeys[key])) : "transparent"
                                             height: root.lineHeight
                                             width: tokens.implicitWidth
                                             radius: 4
-                                            color: partBox.classInk.a > 0 ? Qt.rgba(partBox.classInk.r, partBox.classInk.g, partBox.classInk.b, 0.3)
-                                                : key !== "" && key === root.playingKey ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.28)
+                                            color: partBox.covering ? "transparent"
+                                                : partBox.classInk.a > 0 ? Qt.rgba(partBox.classInk.r, partBox.classInk.g, partBox.classInk.b, 0.3)
+                                                : key !== "" && key === root.playingKey ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.2)
+                                                : key !== "" && root.recitedKeys[key] === true ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.09)
                                                 : key !== "" && key === root.selectedKey ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.2)
                                                 : partArea.containsMouse && key !== "" ? Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.12)
                                                 : "transparent"
@@ -510,16 +586,18 @@ Item {
                                                         readonly property bool isMark: modelData.k === "m"
                                                         readonly property bool wordActive: modelData.k === "w" && partBox.key !== ""
                                                             && root.activeWordKey === partBox.key + ":" + modelData.i
+                                                        readonly property bool hiddenTok: !isMark && (partBox.detailed ? root.covered(partBox.key, modelData.i === undefined ? -1 : modelData.i) : partBox.covering)
+                                                        readonly property bool ghostTok: hiddenTok && partBox.detailed && root.ghost(partBox.key, modelData.i)
                                                         width: isMark ? root.markWidthFor(modelData.v.length) : tokenLabel.implicitWidth
                                                         height: root.lineHeight
 
                                                         Rectangle {
-                                                            visible: tk.wordActive
+                                                            visible: tk.hiddenTok && !tk.ghostTok
                                                             anchors.fill: parent
-                                                            anchors.topMargin: 6
-                                                            anchors.bottomMargin: 6
-                                                            radius: 3
-                                                            color: Qt.rgba(Appearance.colors.colPrimary.r, Appearance.colors.colPrimary.g, Appearance.colors.colPrimary.b, 0.5)
+                                                            anchors.topMargin: root.lineHeight * 0.24
+                                                            anchors.bottomMargin: root.lineHeight * 0.24
+                                                            radius: height / 2
+                                                            color: Qt.rgba(root.ink.r, root.ink.g, root.ink.b, 0.11)
                                                         }
                                                         Text {
                                                             id: tokenLabel
@@ -529,7 +607,8 @@ Item {
                                                             textFormat: Text.PlainText
                                                             font.family: root.fontFamily
                                                             font.pixelSize: root.fontSize
-                                                            color: root.ink
+                                                            opacity: tk.hiddenTok ? (tk.ghostTok ? 0.24 : 0) : 1
+                                                            color: tk.wordActive ? root.wordInk : root.ink
                                                             renderType: Text.QtRendering
                                                         }
                                                         AyahMark {

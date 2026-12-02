@@ -1,6 +1,7 @@
 //! `ii-tilawa serve`: the sidecar `QuranRecite.qml` talks to, in Rust. JSON lines on stdin (commands) and stdout (events),
 //! the same protocol the old Node sidecar spoke:
 //!   {"cmd":"start","mode":"free"} | {"cmd":"start","mode":"passage","surah":2,"from":255,"to":255}
+//! `"tajweed":true` on a start also judges pronunciation, a stretch behind (see `tajweed`).
 //!   {"cmd":"install"} | {"cmd":"stop"} | {"cmd":"dismiss"} | {"cmd":"dispose"}
 //! Test without a microphone: `--wav take.wav`.
 
@@ -8,6 +9,8 @@ use crate::backend::{Backend, Outputs, OrtBackend, Tensor};
 use crate::listener::Manifest;
 use crate::reference::{load_phrases, ReferenceIndex};
 use crate::session::{Event, Session};
+use crate::tajweed;
+use crate::events::TrackerState;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Read, Write};
@@ -37,6 +40,83 @@ enum Msg {
     AudioEnd(u64, Option<String>),
     Progress(f64),
     Installed(Result<(), String>),
+    Tajweed(Value),
+    TajweedModel(Result<(), String>),
+}
+
+/// The pronunciation check running beside a session: cuts the audio, hands the pieces to a worker thread.
+struct Second {
+    segmenter: Option<tajweed::Segmenter>,
+    worker: Option<Sender<tajweed::Job>>,
+    /// Counts the sessions: a stretch judged late must not land in the next one
+    session: u64,
+    /// The session of each job sent and not yet answered; the worker answers in order
+    pending: std::collections::VecDeque<u64>,
+    downloading: bool,
+}
+
+impl Second {
+    fn begin(&mut self, on: bool, dir: &Path, assets: &Path, tx: &Sender<Msg>) {
+        self.session += 1;
+        self.segmenter = on.then(tajweed::Segmenter::default);
+        if !on {
+            return;
+        }
+        if self.worker.is_none() {
+            let tx = tx.clone();
+            self.worker = Some(tajweed::worker(dir.join(tajweed::MODEL_FILE), assets.join("tajweed-ref.json"), move |v| {
+                let _ = tx.send(Msg::Tajweed(v));
+            }));
+        }
+        if tajweed::model_present(dir) {
+            emit(json!({ "type": "tajweed-status", "state": "ready" }));
+        } else if !self.downloading {
+            self.downloading = true;
+            emit(json!({ "type": "tajweed-status", "state": "downloading" }));
+            let (dir, tx) = (dir.to_path_buf(), tx.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::TajweedModel(tajweed::download(&dir)));
+            });
+        }
+    }
+
+    fn send(&mut self, job: Option<tajweed::Job>) {
+        if let (Some(job), Some(w)) = (job, &self.worker) {
+            if w.send(job).is_ok() {
+                self.pending.push_back(self.session);
+            }
+        }
+    }
+
+    fn follow(&mut self, e: &Event, texts: &Texts) {
+        let (Some(seg), Event::Position(p)) = (self.segmenter.as_mut(), e) else { return };
+        if p.state != TrackerState::Locked {
+            return;
+        }
+        let Some(c) = p.observed.first() else { return };
+        let job = seg.locked(p.time_ms, c.word, c.span.start, |s, a| texts.words_in(s, a));
+        self.send(job);
+    }
+
+    fn finish(&mut self) {
+        let job = self.segmenter.take().and_then(|mut s| s.finish());
+        self.send(job);
+    }
+
+    /// A worker's answer, with the reference text of each remarked word
+    fn answer(&mut self, mut v: Value, texts: &Texts) {
+        if self.pending.pop_front() != Some(self.session) {
+            return;
+        }
+        let (surah, ayah) = (v["surah"].clone(), v["ayah"].clone());
+        if let Some(words) = v["words"].as_array_mut() {
+            for w in words {
+                let t = texts.with_text(&json!({ "surah": surah, "ayah": ayah, "word": w["word"] }));
+                w["text"] = t["text"].clone();
+            }
+        }
+        emit(v);
+    }
 }
 
 fn emit(v: Value) {
@@ -190,6 +270,10 @@ impl<'a> Texts<'a> {
         emit(json!({ "type": "words", "surah": surah, "ayah": ayah, "words": words }));
     }
 
+    fn words_in(&self, surah: u32, ayah: u32) -> usize {
+        self.index.words.iter().filter(|w| w.surah == surah && w.ayah == ayah).count()
+    }
+
     fn announce_word(&mut self, w: &Value) {
         if let Some((s, a, _)) = Self::key(w) {
             self.announce(s, a);
@@ -270,6 +354,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut session: Option<Session<Shared>> = None;
     let mut shared: Option<Rc<RefCell<OrtBackend>>> = None;
     let mut texts = Texts::new(&index);
+    let mut second = Second { segmenter: None, worker: None, session: 0, pending: Default::default(), downloading: false };
 
     // A model that is present and whole loads straight to ready; otherwise the shell is asked first.
     let present = |m: &Path| std::fs::metadata(m).map(|x| x.len() == MODEL_BYTES).unwrap_or(false);
@@ -303,8 +388,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 match s.end() {
                     Ok(events) => {
                         for e in events {
+                            second.follow(&e, &texts);
                             texts.event(e);
                         }
+                        second.finish();
                         let ms: Vec<Value> = s
                             .mistakes()
                             .iter()
@@ -343,13 +430,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     let backend = Shared(shared.clone().ok_or("the model is not loaded")?);
                     let tracker_phrases = load_phrases(&phrases_raw)?;
                     let checker_phrases = load_phrases(&phrases_raw)?;
-                    session = Some(Session::new(&index, tracker_phrases, &checker_phrases, manifest, backend, passage));
+                    let mut s = Session::new(&index, tracker_phrases, &checker_phrases, manifest, backend, passage);
+                    if let Some(ms) = req["confirmMs"].as_i64() {
+                        s.set_confirm_ms(ms);
+                    }
+                    session = Some(s);
                     Ok(())
                 })();
                 match r {
                     Err(e) => status("error", json!({ "error": e })),
                     Ok(()) => {
                         status("listening", json!({ "mode": if req["mode"] == "passage" { "startMemorization" } else { "startFreeRecitation" } }));
+                        second.begin(req["tajweed"] == true, &dir, &assets, &tx);
                         if let Some(path) = &wav {
                             let tx = tx.clone();
                             let g = gen;
@@ -400,6 +492,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 _ => {}
             },
             Msg::StdinClosed => break,
+            Msg::Tajweed(v) => second.answer(v, &texts),
+            Msg::TajweedModel(r) => {
+                second.downloading = false;
+                emit(match r {
+                    Ok(()) => json!({ "type": "tajweed-status", "state": "ready" }),
+                    Err(e) => json!({ "type": "tajweed-status", "state": "error", "error": e }),
+                });
+            }
             Msg::Progress(p) => status("installing", json!({ "progress": p.min(1.0) })),
             Msg::Installed(r) => {
                 installing = false;
@@ -417,10 +517,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     continue;
                 }
                 texts.fed_ms += samples.len() as f64 / 16.0;
+                if let Some(s) = second.segmenter.as_mut() {
+                    s.push(&samples);
+                }
                 let r = session.as_mut().map(|s| s.push_audio(&samples));
                 match r {
                     Some(Ok(events)) => {
                         for e in events {
+                            second.follow(&e, &texts);
                             texts.event(e);
                         }
                     }
@@ -453,6 +557,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if let Some(mut c) = child.take() {
         let _ = c.kill();
         let _ = c.wait();
+    }
+    // a test run on a wav ends with stretches still being judged: wait for them
+    while wav.is_some() && !second.pending.is_empty() {
+        match rx.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(Msg::Tajweed(v)) => second.answer(v, &texts),
+            Ok(_) => {}
+            Err(_) => break,
+        }
     }
     Ok(())
 }

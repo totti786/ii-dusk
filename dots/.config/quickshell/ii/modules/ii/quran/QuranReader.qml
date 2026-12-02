@@ -613,6 +613,45 @@ FocusScope {
     /// Recite: your own voice follows the page. An audio recitation is stopped first —
     /// the microphone would otherwise track the player's own output. The first press
     /// only asks: the engine and its model are downloads, not shipped with the shell.
+    /// The passage to memorize: the selected ayah (else the first on the page) to the end of that
+    /// surah's ayahs on the open page or spread, at most 12
+    function memorizeRange(): var {
+        const seen = ({});
+        for (const m of [root.pageModel, root.leftModel])
+            if (m)
+                for (const key of Object.keys(Core.pageWords(m)))
+                    seen[key] = true;
+        const list = Object.keys(seen).map(k => k.split(":").map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        if (list.length === 0)
+            return null;
+        const start = seen[root.selectedKey] === true ? root.selectedKey.split(":").map(Number) : list[0];
+        const ayahs = list.filter(x => x[0] === start[0] && x[1] >= start[1]).map(x => x[1]).slice(0, 12);
+        return { surah: start[0], from: ayahs[0], to: ayahs[ayahs.length - 1] };
+    }
+
+    property bool memReviewOpen: false
+
+    function toggleMemorize(): void {
+        if (recite.phase === "needs-install")
+            return;
+        if (recite.listening) {
+            recite.stop();
+            return;
+        }
+        const range = root.memorizeRange();
+        if (!range)
+            return;
+        if (root.player.active)
+            root.player.stop();
+        root.memReviewOpen = false;
+        root.selectedKey = "";
+        recite.startMemorize(range.surah, range.from, range.to);
+        root.forceActiveFocus();
+    }
+
+    onTrackingChanged: if (!root.tracking && recite.memorize && recite.memKeys && Object.keys(recite.memKeys).length > 0)
+        root.memReviewOpen = true
+
     function toggleRecite(): void {
         if (recite.phase === "needs-install")
             return;
@@ -622,6 +661,7 @@ FocusScope {
         }
         if (root.player.active)
             root.player.stop();
+        root.memReviewOpen = false;
         recite.start();
         root.forceActiveFocus();
     }
@@ -632,8 +672,20 @@ FocusScope {
         case "omitted_word": return Translation.tr("Missed word");
         case "added_word": return Translation.tr("Extra word");
         case "skipped_passage": return Translation.tr("Skipped passage");
+        case "tajweed": return Translation.tr("Pronunciation");
         }
         return c;
+    }
+
+    /// What the mark means, in a sentence
+    function mistakeHint(c: string): string {
+        switch (c) {
+        case "wrong_word": return Translation.tr("It sounded like a different word here.");
+        case "omitted_word": return Translation.tr("This word seems to have been left out.");
+        case "added_word": return Translation.tr("An extra word seems to have been added here.");
+        case "skipped_passage": return Translation.tr("Part of the passage seems to have been skipped from here.");
+        }
+        return "";
     }
 
     /// One hue per mistake class, on the page and on the chips alike
@@ -641,6 +693,7 @@ FocusScope {
         if (kind === 5) return "#e2b25c";
         if (kind === 6) return "#6fc7b4";
         if (kind === 7) return "#c39bf0";
+        if (kind === 10) return "#6aa9f0";
         return Appearance.colors.m3colors.m3error;
     }
 
@@ -860,12 +913,20 @@ FocusScope {
 
             QuranPill {
                 icon: "mic"
-                text: root.barLevel >= 3 ? "" : root.tracking ? Translation.tr("Listening…")
+                text: root.barLevel >= 3 ? "" : root.tracking && !recite.memorize ? Translation.tr("Listening…")
                     : recite.phase === "loading" && recite.progress > 0 ? Math.round(recite.progress * 100) + "%"
                     : recite.phase === "loading" && recite.wanted ? Translation.tr("Loading…")
                     : Translation.tr("Recite")
-                active: root.tracking
+                active: root.tracking && !recite.memorize
                 onClicked: root.toggleRecite()
+            }
+
+            QuranPill {
+                icon: "psychology"
+                text: root.barLevel >= 3 ? "" : root.tracking && recite.memorize ? Translation.tr("Listening…") : Translation.tr("Memorize")
+                active: root.tracking && recite.memorize
+                enabled: root.reading && recite.phase !== "needs-install"
+                onClicked: root.toggleMemorize()
             }
         }
         }
@@ -906,7 +967,14 @@ FocusScope {
                         selectedKey: root.selectedKey
                         playingKey: root.tracking ? recite.currentKey : player.currentKey
                         activeWordKey: root.tracking ? recite.activeWordKey : player.activeWordKey
-                        mistakeKeys: root.tracking ? recite.mistakeKeys : ({})
+                        // pronunciation remarks arrive a stretch behind, the last one after the microphone stops
+                        mistakeKeys: root.tracking || recite.tajweed.length > 0 ? recite.mistakeKeys : ({})
+                        provisionalKeys: root.tracking ? recite.provisionalKeys : ({})
+                        recitedKeys: root.tracking ? recite.recitedKeys : ({})
+                        memorize: root.tracking && recite.memorize
+                        memKeys: recite.memKeys
+                        revealedUpTo: recite.revealedUpTo
+                        hintLevels: recite.hintLevels
                         savedKeys: root.savedMap
                         onAyahClicked: key => {
                             root.selectedKey = key;
@@ -986,52 +1054,171 @@ FocusScope {
                 }
             }
 
+            // What the tracker hears, while memorizing
+            StyledText {
+                visible: root.tracking && recite.debugText !== ""
+                anchors.left: parent.left
+                anchors.leftMargin: 72
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 18
+                z: 4
+                text: recite.debugText
+                color: Appearance.colors.colSubtext
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                opacity: 0.8
+            }
+
+            // After a memorization session: what needed help
+            Rectangle {
+                id: memReview
+                visible: root.memReviewOpen && !root.tracking
+                anchors.right: parent.right
+                anchors.rightMargin: 72
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 18
+                z: 4
+                radius: Appearance.rounding.large
+                color: Appearance.colors.colLayer2
+                implicitWidth: 340
+                implicitHeight: reviewCol.implicitHeight + 28
+
+                readonly property var weak: {
+                    const out = [];
+                    for (const h of recite.hintLog) {
+                        const words = recite.localWordsFor ? recite.localWordsFor(h.key) : null;
+                        out.push({ text: words && words[h.i] ? words[h.i] : "", cls: "" });
+                    }
+                    for (const m of recite.confirmedMistakes)
+                        out.push({ text: m.text, cls: m.errorClass });
+                    return out.filter(x => x.text !== "").slice(0, 12);
+                }
+
+                ColumnLayout {
+                    id: reviewCol
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Memorization review")
+                            color: Appearance.colors.colOnLayer0
+                            font.weight: Font.Medium
+                        }
+                        QuranButton {
+                            icon: "close"
+                            onClicked: root.memReviewOpen = false
+                        }
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        color: Appearance.colors.colSubtext
+                        font.pixelSize: Appearance.font.pixelSize.small
+                        text: recite.confirmedMistakes.length === 0 && recite.hintLog.length === 0
+                            ? Translation.tr("No mistakes and no hints. Well done.")
+                            : Translation.tr("%1 mistakes · %2 hints").arg(recite.confirmedMistakes.length).arg(recite.hintLog.length)
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        visible: memReview.weak.length > 0
+                        spacing: 12
+                        layoutDirection: Qt.RightToLeft
+                        Repeater {
+                            model: memReview.weak
+                            delegate: Text {
+                                required property var modelData
+                                text: modelData.text
+                                textFormat: Text.PlainText
+                                font.family: hafsFont.name !== "" ? hafsFont.name : "serif"
+                                font.pixelSize: 24
+                                color: modelData.cls === "" ? Appearance.colors.colPrimary : root.mistakeColor(Core.mistakeKind(modelData.cls))
+                            }
+                        }
+                    }
+                    QuranPill {
+                        icon: "replay"
+                        text: Translation.tr("Try again")
+                        onClicked: {
+                            root.memReviewOpen = false;
+                            recite.startMemorize(recite.memSurah, recite.memFrom, recite.memTo);
+                        }
+                    }
+                }
+            }
+
             // Recitation notes: what the tracker confirmed while you recite
             Column {
-                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.right: parent.right
+                anchors.rightMargin: 72
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
-                spacing: 6
-                visible: root.tracking && recite.mistakes.length > 0
+                anchors.bottomMargin: 18
+                spacing: 8
+                z: 4
+                visible: (root.tracking || (recite.tajweed.length > 0 && !root.memReviewOpen)) && recite.confirmedMistakes.length > 0
 
                 Repeater {
-                    model: recite.mistakes.slice(0, 4)
+                    model: recite.confirmedMistakes.slice(-3).reverse()
 
                     delegate: Rectangle {
                         id: note
                         required property var modelData
                         readonly property color cls: root.mistakeColor(Core.mistakeKind(modelData.errorClass))
-                        radius: Appearance.rounding.full
-                        color: Qt.rgba(cls.r, cls.g, cls.b, 0.14)
-                        border.width: 1
-                        border.color: Qt.rgba(cls.r, cls.g, cls.b, 0.45)
-                        implicitHeight: 30
-                        implicitWidth: noteRow.implicitWidth + 24
+                        radius: Appearance.rounding.large
+                        color: Appearance.colors.colLayer2
+                        anchors.right: parent.right
+                        implicitHeight: noteRow.implicitHeight + 20
+                        implicitWidth: Math.min(Math.max(noteRow.implicitWidth + 32, 260), 360)
+
+                        // once the microphone is off, a click puts the pronunciation remarks away
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !root.tracking
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: recite.tajweed = []
+                        }
 
                         Row {
                             id: noteRow
                             anchors.centerIn: parent
-                            spacing: 7
-                            MaterialSymbol {
-                                text: "error"
-                                iconSize: 16
+                            spacing: 10
+                            // The word itself, in the colour of its mark
+                            Text {
+                                visible: note.modelData.text !== ""
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: note.modelData.text
                                 color: note.cls
-                                anchors.verticalCenter: parent.verticalCenter
+                                font.family: hafsFont.name !== "" ? hafsFont.name : "serif"
+                                font.pixelSize: 26
+                                textFormat: Text.PlainText
                             }
-                            StyledText {
-                                text: root.mistakeLabel(note.modelData.errorClass) + " · " + root.mistakeRef(note.modelData.key)
-                                color: Appearance.colors.colOnLayer0
-                                font.pixelSize: Appearance.font.pixelSize.small
+                            Column {
                                 anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                StyledText {
+                                    text: root.mistakeLabel(note.modelData.errorClass) + " · " + root.mistakeRef(note.modelData.key)
+                                    color: Appearance.colors.colOnLayer0
+                                    font.weight: Font.Medium
+                                    font.pixelSize: Appearance.font.pixelSize.small
+                                }
+                                StyledText {
+                                    width: Math.min(implicitWidth, 270)
+                                    wrapMode: Text.Wrap
+                                    text: note.modelData.hint ?? root.mistakeHint(note.modelData.errorClass)
+                                    color: Appearance.colors.colSubtext
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                }
                             }
                         }
                     }
                 }
 
                 StyledText {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: recite.mistakes.length > 4
-                    text: Translation.tr("+ %1 more").arg(recite.mistakes.length - 4)
+                    anchors.right: parent.right
+                    visible: recite.confirmedMistakes.length > 3
+                    text: Translation.tr("+ %1 more").arg(recite.confirmedMistakes.length - 3)
                     color: Appearance.colors.colSubtext
                     font.pixelSize: Appearance.font.pixelSize.small
                 }

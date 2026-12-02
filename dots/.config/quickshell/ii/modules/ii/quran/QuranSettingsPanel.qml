@@ -225,6 +225,12 @@ Rectangle {
                     checked: root.showTranslation
                     onToggled: on => root.showTranslationToggled(on)
                 }
+                SwitchRow {
+                    label: Translation.tr("Check pronunciation")
+                    hint: Translation.tr("Experimental: tajweed and vowel remarks after each ayah. Downloads 83 MB once; it can be wrong")
+                    checked: Config.options.quran.tajweedCheck
+                    onToggled: on => Config.options.quran.tajweedCheck = on
+                }
             }
 
             Card {

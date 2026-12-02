@@ -27,6 +27,7 @@ mod reference;
 mod slots;
 mod serve;
 mod session;
+mod tajweed;
 mod snr;
 mod tracker;
 
@@ -116,6 +117,9 @@ fn track(args: &[String]) -> Result<(), String> {
     let checker_phrases = reference::load_phrases(&std::fs::read(need("--phrases")?).map_err(|e| e.to_string())?)?;
     let passage = declared_passage(&index, args)?;
     let mut s = session::Session::new(&index, phrases, &checker_phrases, manifest, backend, passage);
+    if let Some(ms) = arg(args, "--confirm-ms").and_then(|v| v.parse().ok()) {
+        s.set_confirm_ms(ms);
+    }
     let emit = |events: Vec<session::Event>| {
         for e in events {
             println!("{}", serde_json::to_string(&e).unwrap());
@@ -260,6 +264,7 @@ fn main() {
         Some("replay") => replay(&args[1..]),
         Some("selftest") => selftest(&args[1..]),
         Some("serve") => serve::run(&args[1..]),
+        Some("tajweed") => tajweed::cli(&args[1..]),
         _ => Err("usage: ii-tilawa listen --model M --manifest J --wav W".into()),
     };
     if let Err(e) = r {

@@ -47,9 +47,26 @@ pub struct OrtBackend {
 
 impl OrtBackend {
     pub fn load(path: &Path, threads: usize) -> Result<Self, String> {
+        Self::open(path, threads, false)
+    }
+
+    /// For a model fed a different length every time: without the arena and the memory pattern, which keep the largest
+    /// run's buffers for good.
+    pub fn load_lean(path: &Path, threads: usize) -> Result<Self, String> {
+        Self::open(path, threads, true)
+    }
+
+    fn open(path: &Path, threads: usize, lean: bool) -> Result<Self, String> {
         let e = |x: ort::Error| x.to_string();
-        let session = Session::builder()
-            .map_err(e)?
+        let mut builder = Session::builder().map_err(e)?;
+        if lean {
+            builder = builder
+                .with_execution_providers([ort::execution_providers::CPUExecutionProvider::default().with_arena_allocator(false).build()])
+                .map_err(e)?
+                .with_memory_pattern(false)
+                .map_err(e)?;
+        }
+        let session = builder
             .with_intra_threads(threads)
             .map_err(e)?
             .commit_from_file(path)
