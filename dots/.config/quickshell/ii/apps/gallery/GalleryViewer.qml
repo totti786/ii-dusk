@@ -105,6 +105,7 @@ FocusScope {
     property real chromeReveal: 0.0
     property bool closing: false
     property int _openedIndex: -1
+    property string _loadedItemKey: ""
     readonly property var originRect: store.viewerOrigin ?? null
     readonly property bool useOriginFlip: originRect !== null && (!closing || store.viewerIndex === _openedIndex)
     readonly property bool heroAnimating: (useOriginFlip && openProgress < 0.999) || closing
@@ -181,35 +182,45 @@ FocusScope {
     }
 
     function _loadCurrent(): void {
-        root.resetTransform();
-        root.gifPaused = false;
-        root.confirmDeleteOpen = false;
-        root.pendingPhoneAction = "";
-        player.stop();
-        player.source = "";
-
         const item = root.currentItem;
-        if (!item)
+        if (!item) {
+            root._loadedItemKey = "";
+            player.stop();
+            player.source = "";
             return;
+        }
 
-        // Compute video flag directly from `item` (never read stale `root.isVideo` binding
-        // inside onCurrentItemChanged when switching from a photo to a video in the filmstrip).
-        const itemIsVideo = root.isPhone ? (item.kind === "video") : (item.type === "video");
+        const itemKey = root.isPhone ? ("phone:" + String(item.id ?? "")) : ("local:" + String(item.path ?? ""));
+        const sameMedia = (itemKey === root._loadedItemKey);
+        root._loadedItemKey = itemKey;
 
-        if (root.isPhone) {
-            const sid = String(item.id);
-            const resolved = phoneBridge.localPathFor(item);
-            if (itemIsVideo) {
-                if (resolved)
-                    root._startVideo(resolved);
-                else
-                    phoneBridge.prepareItem(sid);
-            } else {
-                if (!resolved)
-                    phoneBridge.requestFull(sid);
+        if (!sameMedia) {
+            root.resetTransform();
+            root.gifPaused = false;
+            root.confirmDeleteOpen = false;
+            root.pendingPhoneAction = "";
+            player.stop();
+            player.source = "";
+
+            // Compute video flag directly from `item` (never read stale `root.isVideo` binding
+            // inside onCurrentItemChanged when switching from a photo to a video in the filmstrip).
+            const itemIsVideo = root.isPhone ? (item.kind === "video") : (item.type === "video");
+
+            if (root.isPhone) {
+                const sid = String(item.id);
+                const resolved = phoneBridge.localPathFor(item);
+                if (itemIsVideo) {
+                    if (resolved)
+                        root._startVideo(resolved);
+                    else
+                        phoneBridge.prepareItem(sid);
+                } else {
+                    if (!resolved)
+                        phoneBridge.requestFull(sid);
+                }
+            } else if (itemIsVideo) {
+                root._startVideo(String(item.path ?? ""));
             }
-        } else if (itemIsVideo) {
-            root._startVideo(String(item.path ?? ""));
         }
 
         if (root.filmstripReady && store.viewerIndex >= 0 && filmstrip.count > store.viewerIndex)
@@ -296,6 +307,7 @@ FocusScope {
             closeAnim.stop();
             root.closing = false;
             root._openedIndex = -1;
+            root._loadedItemKey = "";
             filmstripDelayTimer.stop();
             hideChromeTimer.stop();
             player.stop();
@@ -967,7 +979,8 @@ FocusScope {
                         visible: false
                     }
 
-                    // Top linear blur band fading smoothly below the header (~70% tighter height)
+                    // Top progressive blur: wide soft feather + tighter header blur
+                    // Layered so blur ramps up organically with no visible cutoff line.
                     Item {
                         anchors.fill: parent
                         layer.enabled: true
@@ -975,8 +988,30 @@ FocusScope {
                             verticalAxis: true
                             startClear: -0.01
                             startSolid: 0.0
-                            endSolid: 0.055
-                            endClear: 0.13
+                            endSolid: 0.02
+                            endClear: 0.22
+                        }
+
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: stageBlurSrc
+                            autoPaddingEnabled: false
+                            blurEnabled: true
+                            blurMax: 48
+                            blur: 0.45
+                            saturation: 0.28
+                        }
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        layer.enabled: true
+                        layer.effect: EdgeFadeMask {
+                            verticalAxis: true
+                            startClear: -0.01
+                            startSolid: 0.0
+                            endSolid: 0.045
+                            endClear: 0.15
                         }
 
                         MultiEffect {
@@ -986,18 +1021,40 @@ FocusScope {
                             blurEnabled: true
                             blurMax: 64
                             blur: 0.85
-                            saturation: 0.15
+                            saturation: 0.25
                         }
                     }
 
-                    // Bottom linear blur band fading smoothly above the gallery roll (~70% tighter height)
+                    // Bottom progressive blur: wide soft feather + tighter filmstrip blur
                     Item {
                         anchors.fill: parent
                         layer.enabled: true
                         layer.effect: EdgeFadeMask {
                             verticalAxis: true
-                            startClear: 0.87
-                            startSolid: 0.945
+                            startClear: 0.78
+                            startSolid: 0.98
+                            endSolid: 1.0
+                            endClear: 1.01
+                        }
+
+                        MultiEffect {
+                            anchors.fill: parent
+                            source: stageBlurSrc
+                            autoPaddingEnabled: false
+                            blurEnabled: true
+                            blurMax: 48
+                            blur: 0.45
+                            saturation: 0.28
+                        }
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        layer.enabled: true
+                        layer.effect: EdgeFadeMask {
+                            verticalAxis: true
+                            startClear: 0.85
+                            startSolid: 0.955
                             endSolid: 1.0
                             endClear: 1.01
                         }
@@ -1009,33 +1066,40 @@ FocusScope {
                             blurEnabled: true
                             blurMax: 64
                             blur: 0.85
-                            saturation: 0.15
+                            saturation: 0.25
                         }
                     }
 
-                    // Top contrast scrim for white icons/title over bright zoomed images
+                    // Soft eased top contrast scrim (keeps header readable over bright images
+                    // without looking like a harsh black bar)
                     Rectangle {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        height: 84
+                        height: 148
                         gradient: Gradient {
-                            GradientStop { position: 0.0; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.36) }
-                            GradientStop { position: 0.6; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.72) }
-                            GradientStop { position: 1.0; color: "transparent" }
+                            GradientStop { position: 0.00; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.62) }
+                            GradientStop { position: 0.25; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.72) }
+                            GradientStop { position: 0.50; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.84) }
+                            GradientStop { position: 0.72; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.93) }
+                            GradientStop { position: 0.88; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.975) }
+                            GradientStop { position: 1.00; color: "transparent" }
                         }
                     }
 
-                    // Bottom contrast scrim for gallery roll thumbnails over bright zoomed images
+                    // Soft eased bottom contrast scrim above gallery roll
                     Rectangle {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
-                        height: 88
+                        height: 152
                         gradient: Gradient {
-                            GradientStop { position: 0.0; color: "transparent" }
-                            GradientStop { position: 0.4; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.70) }
-                            GradientStop { position: 1.0; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.34) }
+                            GradientStop { position: 0.00; color: "transparent" }
+                            GradientStop { position: 0.12; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.975) }
+                            GradientStop { position: 0.28; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.93) }
+                            GradientStop { position: 0.50; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.84) }
+                            GradientStop { position: 0.75; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.72) }
+                            GradientStop { position: 1.00; color: ColorUtils.transparentize(Appearance.m3colors.m3surfaceContainerLowest, 0.60) }
                         }
                     }
                 }
@@ -1647,11 +1711,13 @@ FocusScope {
                     clip: true
                     cacheBuffer: 120
                     model: root.filmstripReady ? store.viewerList : []
-                    // The list can grow around the file on show without that file changing
-                    onModelChanged: Qt.callLater(() => {
-                        if (store.viewerIndex >= 0 && filmstrip.count > store.viewerIndex)
-                            filmstrip.positionViewAtIndex(store.viewerIndex, ListView.Center);
-                    })
+                    onCountChanged: {
+                        if (root.open && root.filmstripReady && store.viewerIndex >= 0 && count > store.viewerIndex)
+                            Qt.callLater(() => {
+                                if (root.open && store.viewerIndex >= 0 && filmstrip.count > store.viewerIndex)
+                                    filmstrip.positionViewAtIndex(store.viewerIndex, ListView.Center);
+                            });
+                    }
 
                     TouchpadScrollHandler {
                         flickable: filmstrip

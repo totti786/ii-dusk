@@ -25,6 +25,8 @@ Item {
     property bool clearingCache: false
     property bool rebuildingHelper: false
     property string rebuildMsg: ""
+    property bool sysIntBusy: false
+    property var sysInt: FileManagerService.systemIntegrationStatus ?? ({})
 
     function refreshCacheStats(): void {
         FileManagerService.getThumbCacheStats(res => {
@@ -35,7 +37,35 @@ Item {
         });
     }
 
-    Component.onCompleted: root.refreshCacheStats()
+    function refreshSystemIntegration(): void {
+        FileManagerService.loadSystemIntegrationStatus(res => {
+            if (res && res.ok)
+                root.sysInt = res.status || res;
+        });
+    }
+
+    function applySystemIntegration(action: string, arg: string): void {
+        if (root.sysIntBusy)
+            return;
+        root.sysIntBusy = true;
+        FileManagerService.runSystemIntegration(action, arg || "", res => {
+            root.sysIntBusy = false;
+            if (res && res.ok) {
+                if (res.status)
+                    root.sysInt = res.status;
+                if (res.message)
+                    root.store.showToast(String(res.message), "check_circle", "", null);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Integration update failed")), "error", "", null);
+                root.refreshSystemIntegration();
+            }
+        });
+    }
+
+    Component.onCompleted: {
+        root.refreshCacheStats();
+        root.refreshSystemIntegration();
+    }
 
     component ShortcutPill: Rectangle {
         required property var modelData
@@ -315,7 +345,7 @@ Item {
                 }
 
                 SettingsRow {
-                    position: "bottom"
+                    position: "middle"
                     icon: "view_quilt"
                     title: Translation.tr("Remember view & sort per folder")
                     subtitle: Translation.tr("Each folder keeps its own grid/list mode, sort order, and item size")
@@ -326,6 +356,47 @@ Item {
                         onClicked: {
                             root.store.rememberFolderView = checked;
                             root.store.scheduleSave();
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "explore"
+                    accentIcon: true
+                    title: Translation.tr("Welcome popup & guided tour")
+                    subtitle: Translation.tr("Turn on to show the first-run welcome card right now and on next launch")
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 10
+
+                        RippleButtonWithIcon {
+                            implicitHeight: 34
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: FileManagerStyle.colSecondaryContainer
+                            colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                            colRipple: FileManagerStyle.colSecondaryContainerActive
+                            colText: FileManagerStyle.colOnSecondaryContainer
+                            materialIcon: "play_arrow"
+                            mainText: Translation.tr("Start tour")
+                            textPixelSize: 12
+                            iconPixelSize: 16
+                            onClicked: root.store.startOnboardingTour()
+                        }
+
+                        StyledSwitch {
+                            Layout.alignment: Qt.AlignVCenter
+                            checked: !root.store.onboardingSeen || root.store.onboardingMode !== ""
+                            onClicked: {
+                                if (checked) {
+                                    root.store.onboardingSeen = false;
+                                    root.store.savePrefs();
+                                    root.store.openOnboardingWelcome();
+                                } else {
+                                    root.store.dismissOnboarding(false);
+                                }
+                            }
                         }
                     }
                 }
@@ -387,7 +458,7 @@ Item {
                 }
 
                 SettingsRow {
-                    position: "bottom"
+                    position: "middle"
                     icon: "visibility"
                     title: Translation.tr("Show hidden files")
                     subtitle: Translation.tr("Display dotfiles and hidden directories by default")
@@ -396,6 +467,22 @@ Item {
                         Layout.alignment: Qt.AlignVCenter
                         checked: root.store.showHidden
                         onClicked: root.store.toggleHidden()
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "search"
+                    title: Translation.tr("Search when typing")
+                    subtitle: Translation.tr("Start searching immediately when typing in a folder, without pressing Ctrl+F")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        checked: root.store.searchOnType
+                        onClicked: {
+                            root.store.searchOnType = checked;
+                            root.store.scheduleSave();
+                        }
                     }
                 }
             }
@@ -489,6 +576,141 @@ Item {
                 }
             }
 
+            // ── Section: System Integration (Phase 14 — all toggles opt-in & reversible) ─
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 3
+
+                SettingsSectionHeader {
+                    icon: "desktop_windows"
+                    label: Translation.tr("SYSTEM INTEGRATION")
+                }
+
+                SettingsRow {
+                    position: "top"
+                    icon: "apps"
+                    accentIcon: !!root.sysInt.desktopInstalled
+                    title: Translation.tr("Desktop launcher & .desktop entry")
+                    subtitle: root.sysInt.desktopInstalled
+                        ? Translation.tr("Installed (~/.local/share/applications/ii-filemanager.desktop & ~/.local/bin/ii-filemanager)")
+                        : Translation.tr("Optional standalone desktop entry and CLI launcher (reversible)")
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.desktopInstalled
+                        onClicked: {
+                            const want = !root.sysInt.desktopInstalled;
+                            checked = Qt.binding(() => !!root.sysInt.desktopInstalled);
+                            root.applySystemIntegration(want ? "install-desktop" : "uninstall-desktop", "");
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "folder_special"
+                    accentIcon: !!root.sysInt.isDefaultFileManager
+                    title: Translation.tr("Default file manager & Show in folder")
+                    subtitle: {
+                        if (root.sysInt.isDefaultFileManager) {
+                            const prev = String(root.sysInt.savedPreviousMime || "");
+                            return prev.length > 0
+                                ? Translation.tr("Active (inode/directory + FileManager1 D-Bus · toggle off to restore %1)").arg(prev)
+                                : Translation.tr("Active (inode/directory + FileManager1 D-Bus)");
+                        }
+                        const cur = String(root.sysInt.currentDefaultMime || "");
+                        return cur.length > 0
+                            ? Translation.tr("Currently %1 — toggle on to handle xdg-open & browser 'Show in folder'").arg(cur)
+                            : Translation.tr("Handle inode/directory and org.freedesktop.FileManager1 D-Bus requests");
+                    }
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.isDefaultFileManager
+                        onClicked: {
+                            const want = !root.sysInt.isDefaultFileManager;
+                            checked = Qt.binding(() => !!root.sysInt.isDefaultFileManager);
+                            root.applySystemIntegration(want ? "enable-default-fm" : "disable-default-fm", "");
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "keyboard"
+                    accentIcon: !!root.sysInt.hyprKeybindEnabled
+                    title: Translation.tr("Hyprland Super + E keybind")
+                    subtitle: {
+                        if (root.sysInt.hyprKeybindEnabled)
+                            return Translation.tr("Active in ~/.config/hypr/custom/variables.lua — works even when the ii shell is stopped");
+                        const cur = String(root.sysInt.hyprCurrentFileManager || "");
+                        return cur.length > 0
+                            ? Translation.tr("Currently '%1' — toggle on to launch Files standalone with Super + E (reversible)").arg(cur)
+                            : Translation.tr("Bind Super + E to Expressive File Manager standalone in custom/variables.lua");
+                    }
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.hyprKeybindEnabled
+                        onClicked: {
+                            const want = !root.sysInt.hyprKeybindEnabled;
+                            checked = Qt.binding(() => !!root.sysInt.hyprKeybindEnabled);
+                            root.applySystemIntegration(want ? "enable-hypr-keybind" : "disable-hypr-keybind", "");
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "middle"
+                    icon: "upload_file"
+                    accentIcon: !!root.sysInt.portalEnabled
+                    title: Translation.tr("XDG Desktop Portal (Open / Save dialogs)")
+                    subtitle: {
+                        if (root.sysInt.portalEnabled)
+                            return Translation.tr("Active (org.freedesktop.impl.portal.FileChooser · rootless user override)");
+                        const cur = String(root.sysInt.portalCurrentBackend || "gnome");
+                        return Translation.tr("Currently '%1' — toggle on to use Files for app Open/Save dialogs").arg(cur);
+                    }
+
+                    StyledSwitch {
+                        Layout.alignment: Qt.AlignVCenter
+                        enabled: !root.sysIntBusy
+                        checked: !!root.sysInt.portalEnabled
+                        onClicked: {
+                            const want = !root.sysInt.portalEnabled;
+                            checked = Qt.binding(() => !!root.sysInt.portalEnabled);
+                            const fb = String(root.sysInt.portalSavedFallback || "gnome");
+                            root.applySystemIntegration(want ? "enable-portal" : "disable-portal", fb);
+                        }
+                    }
+                }
+
+                SettingsRow {
+                    position: "bottom"
+                    icon: "restore"
+                    title: Translation.tr("Portal fallback backend")
+                    subtitle: Translation.tr("Portal restored when disabling Expressive File Manager's FileChooser")
+
+                    Repeater {
+                        model: (root.sysInt.portalAvailableFallbacks && root.sysInt.portalAvailableFallbacks.length > 0)
+                            ? root.sysInt.portalAvailableFallbacks
+                            : ["gnome", "gtk", "kde"]
+                        delegate: M3EChip {
+                            required property var modelData
+                            readonly property string backendName: String(modelData || "")
+                            Layout.alignment: Qt.AlignVCenter
+                            label: backendName
+                            selected: String(root.sysInt.portalSavedFallback || "") === backendName
+                            enabled: !root.sysIntBusy
+                            onClicked: root.applySystemIntegration("set-portal-fallback", backendName)
+                        }
+                    }
+                }
+            }
+
             // ── Section: Saved Network Servers ──────────────────────────
             ColumnLayout {
                 visible: (root.store.savedServers ?? []).length > 0
@@ -547,24 +769,34 @@ Item {
                                 { icon: "delete", title: "Move to trash", subtitle: "Send the selection to XDG Trash (undoable).", keys: ["Delete"] },
                                 { icon: "create_new_folder", title: "New folder", subtitle: "Create a folder in the current location.", keys: ["Ctrl+Shift+N"] },
                                 { icon: "select_all", title: "Select all", subtitle: "Select every visible item.", keys: ["Ctrl+A"] },
-                                { icon: "content_copy", title: "Copy", subtitle: "Copy the selection to the internal clipboard.", keys: ["Ctrl+C"] },
+                                { icon: "content_copy", title: "Copy", subtitle: "Copy the selection to the internal & system clipboard.", keys: ["Ctrl+C"] },
+                                { icon: "link", title: "Copy path", subtitle: "Copy selected path(s) or current folder path.", keys: ["Ctrl+Shift+C"] },
                                 { icon: "content_cut", title: "Cut", subtitle: "Cut the selection for a move on paste.", keys: ["Ctrl+X"] },
-                                { icon: "content_paste", title: "Paste", subtitle: "Paste the clipboard into the current folder.", keys: ["Ctrl+V"] },
-                                { icon: "open_in_new", title: "Open", subtitle: "Open the selected item.", keys: ["Enter"] },
+                                { icon: "content_paste", title: "Paste", subtitle: "Paste files or clipboard images into the current folder.", keys: ["Ctrl+V"] },
+                                { icon: "open_in_new", title: "Open / Open in new tab", subtitle: "Open selected item, or open folder in a new tab.", keys: ["Enter", "Ctrl+Enter"] },
+                                { icon: "open_with", title: "Move selection", subtitle: "Navigate items with arrows, Home/End; hold Shift for range.", keys: ["Arrows", "Shift+Arrows", "Home/End"] },
                                 { icon: "close", title: "Clear selection", subtitle: "Deselect all items.", keys: ["Esc"] }
                             ]
                         },
                         {
-                            header: "TABS, PANES & NAVIGATION", icon: "tab", rows: [
-                                { icon: "tab", title: "New tab", subtitle: "Open a new tab at Home.", keys: ["Ctrl+T"] },
+                            header: "TABS, PANES & VIEW", icon: "tab", rows: [
+                                { icon: "tab", title: "New / Reopen tab", subtitle: "Open a new tab or reopen the last closed tab.", keys: ["Ctrl+T", "Ctrl+Shift+T"] },
                                 { icon: "tab_close", title: "Close tab", subtitle: "Close the current tab.", keys: ["Ctrl+W", "Middle click"] },
-                                { icon: "splitscreen_right", title: "Split view", subtitle: "Toggle the dual-pane layout.", keys: ["Ctrl+S"] },
-                                { icon: "arrow_back", title: "Go back", subtitle: "Return to the previous saved page of the focused pane.", keys: ["Alt+Left", "Backspace", "Mouse back"] },
-                                { icon: "arrow_forward", title: "Go forward", subtitle: "Proceed to the next saved page of the focused pane.", keys: ["Alt+Right", "Mouse forward"] },
-                                { icon: "arrow_upward", title: "Parent folder", subtitle: "Navigate to the parent folder.", keys: ["Alt+Up"] },
+                                { icon: "swap_horiz", title: "Next / Previous tab", subtitle: "Cycle through open tabs.", keys: ["Ctrl+Tab", "Ctrl+Shift+Tab"] },
+                                { icon: "pin", title: "Jump to tab 1–9", subtitle: "Switch directly to a tab by number.", keys: ["Alt+1…9"] },
+                                { icon: "splitscreen_right", title: "Split view / Switch pane", subtitle: "Toggle dual-pane layout or move focus to the other pane.", keys: ["Ctrl+S", "F3", "Tab", "F6"] },
+                                { icon: "grid_view", title: "Grid / List view", subtitle: "Switch between Grid and List layouts.", keys: ["Ctrl+1", "Ctrl+2"] },
+                                { icon: "zoom_in", title: "Tile size", subtitle: "Increase, decrease, or reset grid tile size.", keys: ["Ctrl++", "Ctrl+-", "Ctrl+0"] },
+                                { icon: "visibility", title: "Toggle hidden files", subtitle: "Show or hide dotfiles.", keys: ["Ctrl+H"] },
+                                { icon: "dock_to_left", title: "Toggle sidebar", subtitle: "Collapse or expand the navigation rail.", keys: ["Ctrl+B"] },
+                                { icon: "info", title: "Toggle details panel", subtitle: "Show or hide the contextual properties sheet.", keys: ["Ctrl+I", "Alt+Enter"] },
+                                { icon: "arrow_back", title: "Go back / forward / up", subtitle: "Walk history or move to the parent folder.", keys: ["Alt+Left", "Alt+Right", "Alt+Up"] },
+                                { icon: "home", title: "Go to Home", subtitle: "Jump to the Home dashboard.", keys: ["Alt+Home"] },
+                                { icon: "refresh", title: "Reload folder", subtitle: "Refresh the current folder listing.", keys: ["F5"] },
+                                { icon: "terminal", title: "Open terminal here", subtitle: "Launch your terminal in the current folder.", keys: ["F4"] },
                                 { icon: "search", title: "Focus search", subtitle: "Jump to the search field.", keys: ["Ctrl+F"] },
-                                { icon: "edit_location", title: "Edit location", subtitle: "Type a path directly in the breadcrumb.", keys: ["Ctrl+L"] },
-                                { icon: "info", title: "Properties", subtitle: "Show item properties in the details panel.", keys: ["Alt+Enter"] }
+                                { icon: "edit_location", title: "Edit location", subtitle: "Type a path directly in the breadcrumb (Tab completes).", keys: ["Ctrl+L"] },
+                                { icon: "settings", title: "Open Settings", subtitle: "Jump directly to File Manager settings.", keys: ["Ctrl+,"] }
                             ]
                         },
                         {

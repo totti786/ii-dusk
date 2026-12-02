@@ -46,6 +46,36 @@ FocusScope {
     property real marqueeH: 0
     property var _marqueeBaseSel: []
 
+    // ── Phase 15: Live inotify watch, EACCES state & Type-Ahead jump ────
+    property string loadError: ""
+    readonly property bool isPermissionDenied: /permission denied|eacces/i.test(loadError)
+    property string typeAheadQuery: ""
+
+    Timer {
+        id: typeAheadClearTimer
+        interval: 1200
+        repeat: false
+        onTriggered: root.typeAheadQuery = ""
+    }
+
+    function _jumpTypeAhead(ch: string): void {
+        root.typeAheadQuery = root.typeAheadQuery + ch;
+        typeAheadClearTimer.restart();
+        const q = root.typeAheadQuery.toLowerCase();
+        const list = root.visibleItems ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const nm = String(list[i]?.name ?? "").toLowerCase();
+            if (nm.startsWith(q)) {
+                root.store.setSel([String(list[i].path)], String(list[i].path), root.paneIndex);
+                if (root.viewMode === "grid")
+                    fileGrid.positionViewAtIndex(i, GridView.Contain);
+                else
+                    fileList.positionViewAtIndex(i, ListView.Contain);
+                return;
+            }
+        }
+    }
+
     readonly property var pane: {
         const t = root.store?.activeTab;
         if (!t || !t.panes || t.panes.length === 0)
@@ -420,7 +450,9 @@ FocusScope {
                 root.store.revealFile(target, root.paneIndex);
                 return;
             }
+            root.loadError = res?.ok ? "" : String(res?.error ?? "");
             root._show(res?.ok && Array.isArray(res.items) ? res.items : [], keepScroll, savedY);
+            root.applyPendingReveal();
             if (res && !res.ok)
                 root.store.showToast(String(res.error ?? Translation.tr("Could not open directory")), "error", "", null);
         };
@@ -432,7 +464,15 @@ FocusScope {
 
         if (!keepScroll && searching)
             root.rawItems = [];
-        if (searching) {
+        if (target.startsWith("smart:")) {
+            const sf = root.store.findSmartFolder(target);
+            if (!sf) {
+                finish({ ok: true, items: [] });
+                return;
+            }
+            FileManagerService.querySmartFolder(String(sf.scope || "everywhere"), sf.conds || [],
+                root.store.fileTags, hidden, finish, sf.recursive !== false, !!sf.includeFolders);
+        } else if (searching) {
             root.dirInfo = null;
             root._listing = FileManagerService.searchDir(target, root.searchQuery, hidden, {
                 kind: root.filterKind, days: root.filterDays, minMb: root.filterMinMb, content: root.filterContent
@@ -512,6 +552,40 @@ FocusScope {
                 return copy;
             });
         }
+    }
+
+    function applyPendingReveal(): void {
+        const want = String(root.store?.pendingRevealPath ?? "").trim();
+        if (want.length === 0 || !root.active)
+            return;
+        const list = root.visibleItems ?? [];
+        let foundIdx = -1;
+        for (let i = 0; i < list.length; i++) {
+            if (String(list[i]?.path ?? "") === want) {
+                foundIdx = i;
+                break;
+            }
+        }
+        if (foundIdx < 0) {
+            if (root.loc === root.store._parentOfPath(want)) {
+                root.store.pendingRevealPath = "";
+                root.store.pendingOpenDetails = false;
+            }
+            return;
+        }
+        root.store.setPane({ sel: [want], anchor: want }, root.paneIndex);
+        if (root.store.pendingOpenDetails && root.store.detailsMode !== "pinned") {
+            root.store.detailsMode = "pinned";
+            root.store.detailsVisibilityChanged();
+        }
+        root.store.pendingRevealPath = "";
+        root.store.pendingOpenDetails = false;
+        Qt.callLater(() => {
+            if (root.viewMode === "grid")
+                fileGrid.positionViewAtIndex(foundIdx, GridView.Contain);
+            else
+                fileList.positionViewAtIndex(foundIdx, ListView.Contain);
+        });
     }
 
     Timer {
@@ -598,8 +672,10 @@ FocusScope {
         function onShowHiddenChanged() { root.reload(); }
         // Navigation within the same folder (reveal) only changes the selection
         function onRevealRequested(path, paneIndex) {
-            if (paneIndex === root.paneIndex)
-                root.ensureVisible(root.visibleItems.findIndex(e => e.path === path));
+            if (paneIndex !== root.paneIndex)
+                return;
+            root.applyPendingReveal();
+            root.ensureVisible(root.visibleItems.findIndex(e => e.path === path));
         }
     }
     Connections {
@@ -609,18 +685,14 @@ FocusScope {
                 refreshDebounce.restart();
         }
     }
-    Connections {
-        target: FileOps
-        function onChanged(watchId) {
-            if (watchId === root.paneId)
-                refreshDebounce.restart();
-        }
-    }
     Component.onCompleted: {
-        root._watch();
         root.reload();
-        if (root.active)
-            Qt.callLater(() => root.forceActiveFocus());
+        if (root.active) {
+            Qt.callLater(() => {
+                if (root.active && !root.renamingPath)
+                    root.forceActiveFocus();
+            });
+        }
     }
 
     // ── Rubber-band Marquee Multi-Selection (blocks scroll while dragging) ─
@@ -719,7 +791,9 @@ FocusScope {
         let paths = root.selMap[item.path] ? (root.selList ?? []).slice() : [item.path];
         if (!root.selMap[item.path])
             root.store.setSel([item.path], item.path, root.paneIndex);
-        root.store.startDrag(paths, String(item.name ?? ""), String(root.pane?.id ?? ""), winX, winY, copyMode);
+        const selected = new Set(paths);
+        const folders = root.visibleItems.filter(entry => entry.isDir && selected.has(entry.path)).map(entry => entry.path);
+        root.store.startDrag(paths, String(item.name ?? ""), String(root.pane?.id ?? ""), winX, winY, copyMode, folders);
     }
 
     function updateDropHover(winX: real, winY: real): var {
@@ -1009,6 +1083,12 @@ FocusScope {
         if (!root.active || root.renamingPath.length > 0 || root.ui.modal)
             return;
         root.ui.view = root;
+        if (root.store.searchOnType && event.text.length === 1 && event.text.charCodeAt(0) > 32
+            && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
+            root.store.typeToSearchRequested(event.text);
+            event.accepted = true;
+            return;
+        }
         event.accepted = root.ui.handleKey(root, event);
     }
 
@@ -1086,6 +1166,8 @@ FocusScope {
                 spacing: 4
 
                 StyledText {
+                    id: folderTitleText
+                    property real titleSlideY: 0
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: root.searchQuery.length > 0
@@ -1095,6 +1177,37 @@ FocusScope {
                     font.pixelSize: root.split ? 30 : 40
                     font.variableAxes: FileManagerStyle.axesDisplay
                     color: FileManagerStyle.colOnSurface
+                    transform: Translate { y: folderTitleText.titleSlideY }
+
+                    onTextChanged: {
+                        if (FileManagerStyle.reducedMotion) {
+                            titleSlideY = 0;
+                            opacity = 1.0;
+                            return;
+                        }
+                        titleEnterAnim.restart();
+                    }
+
+                    ParallelAnimation {
+                        id: titleEnterAnim
+                        NumberAnimation {
+                            target: folderTitleText
+                            property: "titleSlideY"
+                            from: 6
+                            to: 0
+                            duration: 240
+                            easing.type: Easing.BezierSpline
+                            easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                        }
+                        NumberAnimation {
+                            target: folderTitleText
+                            property: "opacity"
+                            from: 0.45
+                            to: 1.0
+                            duration: 200
+                            easing.type: Easing.OutCubic
+                        }
+                    }
                 }
 
                 StyledText {
@@ -1114,6 +1227,56 @@ FocusScope {
                 info: root.gitDir ?? ({})
                 compact: root.split || root.width < 700
                 onClicked: Git.show(root.store, root.gitDir.root, root.paneIndex)
+            }
+
+            // "Save as smart folder" tonal button when searching (FolderView.tsx:325-333)
+            RippleButton {
+                visible: root.searchQuery.length > 0
+                Layout.alignment: Qt.AlignBottom
+                implicitHeight: 40
+                implicitWidth: saveSmartRow.implicitWidth + 32
+                buttonRadius: 20
+                padding: 0
+                colBackground: FileManagerStyle.colSecondaryContainer
+                colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                onClicked: {
+                    const q = root.searchQuery;
+                    const isRealDir = root.canWrite && !root.loc.startsWith("smart:");
+                    const label = isRealDir
+                        ? `“${q}” in ${root.store.locationLabel(root.loc)}`
+                        : `“${q}”`;
+                    root.store.addSmartFolder({
+                        name: label,
+                        icon: "search",
+                        hue: "violet",
+                        scope: isRealDir ? root.loc : "everywhere",
+                        conds: [{ id: "cd-" + Date.now(), field: "name", op: "contains", value: q }]
+                    }, root.paneIndex);
+                }
+
+                contentItem: Item {
+                    anchors.fill: parent
+                    Row {
+                        id: saveSmartRow
+                        anchors.centerIn: parent
+                        spacing: 8
+                        MaterialSymbol {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "folder_special"
+                            iconSize: 18
+                            fill: 1
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+                        StyledText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Translation.tr("Save as smart folder")
+                            font.pixelSize: 13
+                            font.weight: Font.Bold
+                            font.variableAxes: FileManagerStyle.axesRoundBold
+                            color: FileManagerStyle.colOnSecondaryContainer
+                        }
+                    }
+                }
             }
 
             // Trash header action
@@ -1283,25 +1446,64 @@ FocusScope {
                 }
             }
 
-            // Empty state
+            // Empty / Permission-Denied state
             M3EEmptyState {
                 anchors.centerIn: parent
                 visible: !root.loading && root.visibleItems.length === 0
-                shape: root.searching
-                    ? MaterialShape.Shape.Clover4Leaf
-                    : (root.isTrash ? MaterialShape.Shape.Scallop : MaterialShape.Shape.Flower)
-                icon: root.searching ? "search_off" : (root.isTrash ? "recycling" : "folder_open")
-                title: root.searching
-                    ? Translation.tr("Nothing here")
-                    : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty directory"))
-                subtitle: root.searching
-                    ? Translation.tr("Try another term or search from a parent directory.")
-                    : (root.isTrash
-                        ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
-                        : Translation.tr("Drag files here or start by creating something new."))
-                actionLabel: (root.canWrite && !root.searching) ? Translation.tr("New directory") : ""
+                shape: root.isPermissionDenied
+                    ? MaterialShape.Shape.Cookie7Sided
+                    : (root.searchQuery.length > 0
+                        ? MaterialShape.Shape.Clover4Leaf
+                        : (root.isTrash ? MaterialShape.Shape.Scallop : MaterialShape.Shape.Flower))
+                icon: root.isPermissionDenied ? "lock" : (root.searchQuery.length > 0 ? "search_off" : (root.isTrash ? "recycling" : "folder_open"))
+                title: root.isPermissionDenied
+                    ? Translation.tr("Permission denied")
+                    : (root.searchQuery.length > 0
+                        ? Translation.tr("Nothing here")
+                        : (root.isTrash ? Translation.tr("Trash is spotless") : Translation.tr("Empty folder")))
+                subtitle: root.isPermissionDenied
+                    ? Translation.tr("You do not have permission to read %1.").arg(root.loc)
+                    : (root.searchQuery.length > 0
+                        ? Translation.tr("Try another term or search from a parent folder.")
+                        : (root.isTrash
+                            ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
+                            : Translation.tr("Drag files here or start by creating something new.")))
+                actionLabel: !root.isPermissionDenied && root.canWrite && !root.searching ? Translation.tr("New folder") : ""
                 actionIcon: "create_new_folder"
                 onActionTriggered: root.createNewFolder()
+            }
+
+            // Type-ahead floating mini pill (Phase 15 — clears after 1.2s)
+            Rectangle {
+                visible: root.typeAheadQuery.length > 0
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 20
+                anchors.bottomMargin: 20
+                z: 40
+                implicitHeight: 34
+                implicitWidth: taRow.implicitWidth + 24
+                radius: 17
+                color: FileManagerStyle.colInverseSurface
+
+                Row {
+                    id: taRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    MaterialSymbol {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "keyboard"
+                        iconSize: 15
+                        color: FileManagerStyle.colInverseOnSurface
+                    }
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.typeAheadQuery
+                        font.pixelSize: 12
+                        font.weight: Font.Bold
+                        color: FileManagerStyle.colInverseOnSurface
+                    }
+                }
             }
 
             // ── GRID VIEW (Virtualized; interactive:false disables drag-flick so marquee works everywhere) ─
@@ -1313,7 +1515,8 @@ FocusScope {
                 anchors.rightMargin: root.split ? 12 : 20
                 bottomMargin: 96
                 clip: true
-                cacheBuffer: 420
+                cacheBuffer: 180
+                reuseItems: true
                 interactive: false
 
                 readonly property int cols: Math.max(1, Math.floor(width / (root.tileSize + 14)))
@@ -1357,9 +1560,11 @@ FocusScope {
 
                 delegate: FileTileDelegate {
                     required property var modelData
+                    required property int index
                     width: fileGrid.cellWidth
                     height: fileGrid.cellHeight
                     item: modelData
+                    itemIndex: index
                     tileSize: root.tileSize
                     selected: !!root.selMap[modelData.path]
                     cut: !!root.cutMap[modelData.path]
@@ -1371,6 +1576,30 @@ FocusScope {
                     subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                     customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                     customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
+                    repoBranch: {
+                        if (!(modelData.isDir || modelData.kind === "folder")) return "";
+                        const p = String(modelData.path ?? "");
+                        const gitList = GitService.repos ?? [];
+                        for (let i = 0; i < gitList.length; i++) {
+                            if (String(gitList[i]?.path ?? "") === p) {
+                                const b = String(gitList[i]?.branch ?? "git");
+                                return b.indexOf("/") >= 0 ? b.split("/").pop() : b;
+                            }
+                        }
+                        const tracked = root.store?.trackedRepos ?? [];
+                        for (let j = 0; j < tracked.length; j++) {
+                            if (String(tracked[j]) === p)
+                                return "git";
+                        }
+                        return "";
+                    }
+                    fromPhone: {
+                        const p = String(modelData.path ?? "");
+                        return String(modelData.origin ?? "") === "phone" ||
+                               p.indexOf("/Received/") >= 0 || p.endsWith("/Received") ||
+                               p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("iilink") >= 0;
+                    }
+                    tags: root.store.tagsFor(modelData.path)
                     dragSurface: root.dragSurface
                     dragEnabled: !root.isTrash
 
@@ -1463,7 +1692,8 @@ FocusScope {
                     Layout.fillHeight: true
                     bottomMargin: 96
                     clip: true
-                    cacheBuffer: 420
+                    cacheBuffer: 180
+                    reuseItems: true
                     spacing: 4
                     interactive: false
                     model: ScriptModel {
@@ -1496,6 +1726,13 @@ FocusScope {
                         subText: root.isTrash && modelData.origDir ? ("from " + modelData.origDir.split("/").pop()) : ""
                         customIcon: String(root.store?.folderIcons?.[modelData.path]?.icon ?? "")
                         customHue: String(root.store?.folderIcons?.[modelData.path]?.hue ?? "")
+                        fromPhone: {
+                            const p = String(modelData.path ?? "");
+                            return String(modelData.origin ?? "") === "phone" ||
+                                   p.indexOf("/Received/") >= 0 || p.endsWith("/Received") ||
+                                   p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("iilink") >= 0;
+                        }
+                        tags: root.store.tagsFor(modelData.path)
                         dragSurface: root.dragSurface
                         dragEnabled: !root.isTrash
 
@@ -1626,115 +1863,31 @@ FocusScope {
         }
     }
 
-    // ── Bottom-center Floating Selection Toolbar ────────────────────────
-    Rectangle {
-        id: selBar
-        visible: root.selList.length > 0
+    // ── Bottom-center Type-Aware Contextual SelectionBar (lazy-loaded) ──
+    Loader {
+        id: selBarLoader
+        active: root.selList.length > 0
+        visible: active
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 16
-        implicitHeight: 54
-        implicitWidth: selBarRow.implicitWidth + 24
-        radius: 27
-        color: FileManagerStyle.colPrimaryContainer
         z: 25
 
-        StyledRectangularShadow {
-            target: selBar
-        }
+        sourceComponent: SelectionBar {
+            store: root.store
+            items: root.selectedItemObjects()
+            selList: root.selList
+            isTrash: root.isTrash
+            compact: root.split || root.width < 760
+            paneIndex: root.paneIndex
+            canCopyOther: root.split && root.otherIndex >= 0
+            maxWidth: Math.max(280, root.width - 24)
 
-        RowLayout {
-            id: selBarRow
-            anchors.centerIn: parent
-            spacing: 4
-
-            StyledText {
-                Layout.leftMargin: 8
-                text: String(root.selList.length)
-                font.family: FileManagerStyle.fontDigits
-                font.pixelSize: 28
-                font.weight: Font.Bold
-                font.variableAxes: FileManagerStyle.axesDigits
-                color: FileManagerStyle.colOnPrimaryContainer
-            }
-
-            ColumnLayout {
-                Layout.leftMargin: 4
-                Layout.rightMargin: 8
-                spacing: 0
-
-                StyledText {
-                    text: Translation.tr("selected")
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                    color: FileManagerStyle.colOnPrimaryContainer
-                }
-                StyledText {
-                    text: Fmt.fmtSize(root.selectedBytes)
-                    font.pixelSize: 11
-                    font.variableAxes: FileManagerStyle.axesCondensed
-                    opacity: 0.75
-                    color: FileManagerStyle.colOnPrimaryContainer
-                }
-            }
-
-            Repeater {
-                model: {
-                    if (root.isTrash) {
-                        return [
-                            { icon: "restore_from_trash", tip: Translation.tr("Restore"), run: () => root.restoreSelectedTrash(root.selectedItemObjects()) },
-                            { icon: "delete_forever", tip: Translation.tr("Delete permanently"), run: () => root.deleteSelectedTrash(root.selectedItemObjects()) }
-                        ];
-                    }
-                    const btns = [
-                        { icon: "content_copy", tip: Translation.tr("Copy"), run: () => root.store.setClip(root.selList, "copy") },
-                        { icon: "content_cut", tip: Translation.tr("Cut"), run: () => root.store.setClip(root.selList, "cut") },
-                        { icon: "star", tip: Translation.tr("Star"), run: () => root.store.toggleStar(root.selList) }
-                    ];
-                    if (root.split && root.otherIndex >= 0)
-                        btns.push({ icon: "arrow_split", tip: Translation.tr("Copy to other pane"), run: () => root.copySelectionToOtherPane() });
-                    btns.push({ icon: "delete", tip: Translation.tr("Move to trash"), run: () => root.trashSelection(root.selList) });
-                    return btns;
-                }
-
-                delegate: RippleButton {
-                    id: sbBtn
-                    required property var modelData
-                    implicitWidth: 40
-                    implicitHeight: 40
-                    buttonRadius: 20
-                    colBackground: "transparent"
-                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnPrimaryContainer, 0.12)
-                    onClicked: modelData.run()
-
-                    contentItem: MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: sbBtn.modelData.icon
-                        iconSize: 20
-                        fill: 1
-                        color: FileManagerStyle.colOnPrimaryContainer
-                    }
-                    StyledToolTip { text: sbBtn.modelData.tip }
-                }
-            }
-
-            RippleButton {
-                Layout.leftMargin: 4
-                implicitWidth: 40
-                implicitHeight: 40
-                buttonRadius: 14
-                colBackground: Qt.alpha(FileManagerStyle.colOnPrimaryContainer, 0.12)
-                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnPrimaryContainer, 0.20)
-                onClicked: root.store.setSel([], "", root.paneIndex)
-
-                contentItem: MaterialSymbol {
-                    anchors.centerIn: parent
-                    text: "close"
-                    iconSize: 20
-                    color: FileManagerStyle.colOnPrimaryContainer
-                }
-                StyledToolTip { text: Translation.tr("Clear selection") }
-            }
+            onCopyOtherRequested: root.copySelectionToOtherPane()
+            onTrashRequested: root.trashSelection(root.selList)
+            onRestoreRequested: root.restoreSelectedTrash(root.selectedItemObjects())
+            onDeleteForeverRequested: root.deleteSelectedTrash(root.selectedItemObjects())
+            onClearRequested: root.store.setSel([], "", root.paneIndex)
         }
     }
 

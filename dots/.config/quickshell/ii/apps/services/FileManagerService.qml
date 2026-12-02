@@ -31,6 +31,54 @@ Singleton {
     readonly property string homeInsightsScriptPath: `${Directories.scriptPath}/filemanager/home_insights_helper.py`
     readonly property string contribScriptPath: `${Directories.scriptPath}/filemanager/contrib_helper.py`
     readonly property string netMountScriptPath: `${Directories.scriptPath}/filemanager/net_mount_helper.py`
+    readonly property string smartScriptPath: `${Directories.scriptPath}/filemanager/smart_helper.py`
+    readonly property string spaceLensScriptPath: `${Directories.scriptPath}/filemanager/spacelens_helper.py`
+    readonly property string sysIntegrationScriptPath: `${Directories.scriptPath}/filemanager/install_system_integration.sh`
+
+    property bool iiShellRunning: true
+    property var systemIntegrationStatus: null
+    property bool _sysIntActive: false
+    property var _sysIntCbs: []
+
+    function callShellIpc(args): void {
+        if (!Array.isArray(args) || args.length === 0)
+            return;
+        Quickshell.execDetached(["bash", "-c", "qs -c ii ipc call \"$@\" >/dev/null 2>&1 || true", "--"].concat(args));
+    }
+
+    function loadSystemIntegrationStatus(cb): void {
+        if (cb)
+            root._sysIntCbs.push(cb);
+        if (root._sysIntActive || sysIntProc.running)
+            return;
+        root._sysIntActive = true;
+        sysIntProc._buf = "";
+        sysIntProc.command = [root.sysIntegrationScriptPath, "status"];
+        sysIntProc.running = true;
+    }
+
+    function runSystemIntegration(action: string, arg: string, cb): void {
+        if (cb)
+            root._sysIntCbs.push(cb);
+        if (root._sysIntActive || sysIntProc.running)
+            return;
+        root._sysIntActive = true;
+        sysIntProc._buf = "";
+        const cmd = [root.sysIntegrationScriptPath, String(action || "status")];
+        if (arg && String(arg).length > 0)
+            cmd.push(String(arg));
+        sysIntProc.command = cmd;
+        sysIntProc.running = true;
+    }
+    property var _smartCb: null
+    property int _smartSeq: 0
+    property var _pendingSmart: null
+    property var _spaceLensCb: null
+    property int _spaceLensSeq: 0
+    property var _pendingSpaceLens: null
+    property var _listCb: null
+    property int _listSeq: 0
+    property var _pendingList: null
     property var iiLinkPhones: []
     property bool _iiLinkPhonesActive: false
     property var _iiLinkMountCb: null
@@ -97,11 +145,14 @@ Singleton {
         driveStatusProc.running = true;
     }
 
-    function openGoogleDriveSettings(): void {
-        Quickshell.execDetached([
-            "qs", "-c", "ii", "ipc", "call", "settings", "openSubPage",
+    function openGoogleDriveSettings(): bool {
+        if (!root.iiShellRunning)
+            return false;
+        root.callShellIpc([
+            "settings", "openSubPage",
             "tasksAccounts", "widgets/GoogleDriveBackupConfig.qml"
         ]);
+        return true;
     }
 
     function loadUtilityInfo(tagsJson, cb): void {
@@ -223,7 +274,8 @@ Singleton {
     }
 
     function releasePhoneGallery(): void {
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "phoneGallery", "watchRecents", "false"]);
+        if (root.iiShellRunning)
+            root.callShellIpc(["phoneGallery", "watchRecents", "false"]);
     }
     function thumbFor(path: string): string {
         return String(root.thumbMap[String(path ?? "")] ?? "");
@@ -822,7 +874,8 @@ Singleton {
             "print(json.dumps({'ok': True}))"
         ].join("\n");
         root._runExtraOp(py, [], res => {
-            root._thumbCache = ({});
+            root.thumbMap = ({});
+            root.thumbRev += 1;
             root.thumbRev += 1;
             if (cb) cb(res);
         });
@@ -875,16 +928,20 @@ Singleton {
             if (cb) cb({ ok: false, error: "No phone device specified" });
             return;
         }
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "unmountPhone", String(dev)]);
+        if (!root.iiShellRunning) {
+            if (cb) cb({ ok: false, error: "ii shell is not running" });
+            return;
+        }
+        root.callShellIpc(["iiLink", "unmountPhone", String(dev)]);
         rootsRefreshDebounce.restart();
         if (cb)
             cb({ ok: true });
     }
 
     function refreshPhoneStorage(dev: string): void {
-        if (!dev)
+        if (!dev || !root.iiShellRunning)
             return;
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "refreshPhoneStorage", String(dev)]);
+        root.callShellIpc(["iiLink", "refreshPhoneStorage", String(dev)]);
         iiLinkStorageRefreshTimer.restart();
     }
 
@@ -895,6 +952,171 @@ Singleton {
 
     function extractArchive(archivePath: string, destDir: string, cb): void {
         FileOps.extract(archivePath, false, destDir, "", cb);
+    }
+
+    function chmodPath(path: string, modeOctal: string, cb): void {
+        root._enqueue(["chmod", "--path", String(path ?? ""), "--mode", String(modeOctal ?? "")], cb, true);
+    }
+
+    function computeChecksum(path: string, cb): void {
+        root._enqueue(["checksum", "--path", String(path ?? "")], cb, true);
+    }
+
+    function listArchive(path: string, cb): void {
+        root._enqueue(["archive-list", "--path", String(path ?? "")], cb, false);
+    }
+
+    function mountIso(path: string, cb): void {
+        root._enqueue(["mount-iso", "--path", String(path ?? "")], res => {
+            if (res && res.ok)
+                root.loadRoots(null);
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function unmountIso(device: string, cb): void {
+        root._enqueue(["unmount-iso", "--device", String(device ?? "")], res => {
+            if (res && res.ok)
+                root.loadRoots(null);
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function completePath(prefix: string, cb): void {
+        root._enqueue(["complete", "--prefix", String(prefix ?? "")], cb, false);
+    }
+
+    function batchRename(pairs, cb): void {
+        const flat = [];
+        const list = Array.isArray(pairs) ? pairs : [];
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            if (p && p.from && p.to) {
+                flat.push(String(p.from));
+                flat.push(String(p.to));
+            }
+        }
+        root._enqueue(["batch-rename", "--pairs-json", JSON.stringify(flat)], res => {
+            if (res && res.ok) {
+                const seen = {};
+                for (let i = 0; i < list.length; i++) {
+                    const p = String(list[i]?.from ?? "");
+                    const sl = p.lastIndexOf("/");
+                    const par = sl <= 0 ? "/" : p.slice(0, sl);
+                    if (!seen[par]) {
+                        seen[par] = true;
+                        root.directoryMutated(par);
+                    }
+                }
+            }
+            if (cb)
+                cb(res);
+        }, true);
+    }
+
+    function _pathToFileUri(p: string): string {
+        const parts = String(p ?? "").split("/");
+        for (let i = 0; i < parts.length; i++)
+            parts[i] = encodeURIComponent(parts[i]);
+        return "file://" + parts.join("/");
+    }
+
+    // Sync Ctrl+C / Ctrl+X with Wayland clipboard (text/uri-list + gnome-copied-files)
+    // so files copied here paste into Discord, Telegram, browsers, VS Code, Nautilus, etc.
+    function syncSystemClipboard(paths, mode: string): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (list.length === 0)
+            return;
+        const uris = [];
+        for (let i = 0; i < list.length; i++)
+            uris.push(root._pathToFileUri(String(list[i])));
+        const uriPayload = uris.join("\r\n") + "\r\n";
+        const gnomePayload = (mode === "cut" ? "cut\n" : "copy\n") + uris.join("\n");
+        Quickshell.execDetached([
+            "sh", "-c",
+            "printf '%s' \"$1\" | wl-copy -t text/uri-list 2>/dev/null; printf '%s' \"$2\" | wl-copy -t x-special/gnome-copied-files 2>/dev/null || true",
+            "sh", uriPayload, gnomePayload
+        ]);
+    }
+
+    property var _clipReadCb: null
+    function readSystemClipboard(destDir: string, cb): void {
+        if (clipReadProc.running) {
+            if (cb) cb({ ok: false });
+            return;
+        }
+        root._clipReadCb = cb || null;
+        const script = [
+            "import os, subprocess, sys, json, urllib.parse, datetime",
+            "dest = sys.argv[1]",
+            "def run(cmd):",
+            "    try:",
+            "        return subprocess.run(cmd, capture_output=True, timeout=3)",
+            "    except Exception:",
+            "        return None",
+            "r = run(['wl-paste', '-l'])",
+            "if not r or r.returncode != 0:",
+            "    print(json.dumps({'ok': False}))",
+            "    raise SystemExit(0)",
+            "mimes = [m.strip() for m in r.stdout.decode('utf-8', 'ignore').splitlines() if m.strip()]",
+            "if 'x-special/gnome-copied-files' in mimes:",
+            "    d = run(['wl-paste', '-t', 'x-special/gnome-copied-files'])",
+            "    if d and d.returncode == 0:",
+            "        lines = [l.strip() for l in d.stdout.decode('utf-8', 'ignore').splitlines() if l.strip()]",
+            "        mode = 'cut' if (lines and lines[0] == 'cut') else 'copy'",
+            "        paths = []",
+            "        for l in lines[1:]:",
+            "            if l.startswith('file://'):",
+            "                p = urllib.parse.unquote(urllib.parse.urlparse(l).path)",
+            "                if os.path.exists(p): paths.append(p)",
+            "        if paths:",
+            "            print(json.dumps({'ok': True, 'kind': 'files', 'op': mode, 'paths': paths}))",
+            "            raise SystemExit(0)",
+            "if 'text/uri-list' in mimes:",
+            "    d = run(['wl-paste', '-t', 'text/uri-list'])",
+            "    if d and d.returncode == 0:",
+            "        paths = []",
+            "        for l in d.stdout.decode('utf-8', 'ignore').splitlines():",
+            "            l = l.strip()",
+            "            if l.startswith('file://'):",
+            "                p = urllib.parse.unquote(urllib.parse.urlparse(l).path)",
+            "                if os.path.exists(p): paths.append(p)",
+            "        if paths:",
+            "            print(json.dumps({'ok': True, 'kind': 'files', 'op': 'copy', 'paths': paths}))",
+            "            raise SystemExit(0)",
+            "if dest and os.path.isdir(dest) and ('image/png' in mimes or 'image/jpeg' in mimes):",
+            "    mime = 'image/png' if 'image/png' in mimes else 'image/jpeg'",
+            "    ext = '.png' if mime == 'image/png' else '.jpg'",
+            "    d = run(['wl-paste', '-t', mime])",
+            "    if d and d.returncode == 0 and len(d.stdout) > 64:",
+            "        ts = datetime.datetime.now().strftime('%Y-%m-%d %H-%M-%S')",
+            "        out_p = os.path.join(dest, f'Pasted image {ts}{ext}')",
+            "        with open(out_p, 'wb') as f: f.write(d.stdout)",
+            "        print(json.dumps({'ok': True, 'kind': 'image', 'path': out_p}))",
+            "        raise SystemExit(0)",
+            "print(json.dumps({'ok': False}))"
+        ].join("\n");
+        clipReadProc.command = ["python3", "-c", script, String(destDir ?? "")];
+        clipReadProc.running = true;
+    }
+
+    Process {
+        id: clipReadProc
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const cb = root._clipReadCb;
+                root._clipReadCb = null;
+                if (!cb) return;
+                try {
+                    const parsed = JSON.parse(String(text || "").trim() || "{}");
+                    cb(parsed);
+                } catch (e) {
+                    cb({ ok: false });
+                }
+            }
+        }
     }
 
     function moveItems(paths, destDir: string, cb): void {
@@ -1059,7 +1281,10 @@ Singleton {
                 try {
                     const parsed = JSON.parse(raw);
                     if (parsed && parsed.ok && parsed.thumbs) {
-                        const next = Object.assign({}, root.thumbMap, parsed.thumbs);
+                        const prev = root.thumbMap ?? {};
+                        const prevKeys = Object.keys(prev);
+                        const base = prevKeys.length > 300 ? {} : Object.assign({}, prev);
+                        const next = Object.assign(base, parsed.thumbs);
                         root.thumbMap = next;
                         root.thumbRev += 1;
                     }
@@ -1214,13 +1439,63 @@ Singleton {
                     parsed = null;
                 }
             }
-            if (parsed && typeof parsed === "object")
+            if (exitCode === 0 && parsed && typeof parsed === "object") {
+                root.iiShellRunning = true;
                 root.googleDriveStatus = parsed;
+            } else {
+                if (exitCode !== 0)
+                    root.iiShellRunning = false;
+                const opts = Config.options?.googleDrive ?? ({});
+                const fallback = {
+                    configured: !!opts.enabled || Number(opts.totalDriveUsageMb ?? 0) > 0,
+                    syncing: false,
+                    progress: 0,
+                    standalone: true
+                };
+                root.googleDriveStatus = fallback;
+                parsed = fallback;
+            }
             const cbs = root._driveStatusCbs.slice();
             root._driveStatusCbs = [];
             for (let i = 0; i < cbs.length; i++) {
                 try {
                     cbs[i](parsed);
+                } catch (e) {}
+            }
+        }
+    }
+
+    Process {
+        id: sysIntProc
+        property string _buf: ""
+        stdout: StdioCollector {
+            onStreamFinished: sysIntProc._buf = text
+        }
+        onExited: (exitCode, exitStatus) => {
+            root._sysIntActive = false;
+            const raw = sysIntProc._buf.trim();
+            sysIntProc._buf = "";
+            let parsed = null;
+            if (raw.length > 0) {
+                try {
+                    parsed = JSON.parse(raw);
+                } catch (e) {
+                    parsed = null;
+                }
+            }
+            if (parsed && typeof parsed === "object") {
+                if (typeof parsed.iiShellRunning === "boolean")
+                    root.iiShellRunning = parsed.iiShellRunning;
+                if (parsed.status && typeof parsed.status === "object")
+                    root.systemIntegrationStatus = parsed.status;
+                else if (typeof parsed.desktopInstalled === "boolean")
+                    root.systemIntegrationStatus = parsed;
+            }
+            const cbs = root._sysIntCbs.slice();
+            root._sysIntCbs = [];
+            for (let i = 0; i < cbs.length; i++) {
+                try {
+                    cbs[i](parsed || { ok: false, error: `System integration helper exited with code ${exitCode}` });
                 } catch (e) {}
             }
         }
@@ -1419,6 +1694,11 @@ Singleton {
             }
             if (parsed && parsed.ok && Array.isArray(parsed.items) && parsed.items.length > 0 && pth.length > 0) {
                 const nextCache = Object.assign({}, root._duCache);
+                const keys = Object.keys(nextCache);
+                if (keys.length >= 16) {
+                    keys.sort((a, b) => (nextCache[a]?.at ?? 0) - (nextCache[b]?.at ?? 0));
+                    delete nextCache[keys[0]];
+                }
                 nextCache[pth] = { items: parsed.items, at: Date.now() };
                 root._duCache = nextCache;
             }
@@ -1545,10 +1825,14 @@ Singleton {
             if (cb) cb({ ok: false, error: "No phone device specified" });
             return;
         }
+        if (!root.iiShellRunning) {
+            if (cb) cb({ ok: false, error: "ii shell is not running" });
+            return;
+        }
         root._iiLinkMountDev = String(dev);
         root._iiLinkMountCb = cb || null;
         root._iiLinkMountTries = 0;
-        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "mountPhone", String(dev)]);
+        root.callShellIpc(["iiLink", "mountPhone", String(dev)]);
         iiLinkMountPoll.restart();
     }
 
@@ -1562,6 +1846,11 @@ Singleton {
             root._iiLinkPhonesActive = false;
             const raw = iiLinkPhonesProc._buf.trim();
             iiLinkPhonesProc._buf = "";
+            if (exitCode !== 0) {
+                root.iiShellRunning = false;
+            } else {
+                root.iiShellRunning = true;
+            }
             if (exitCode === 0 && raw.length > 0) {
                 try {
                     const parsed = JSON.parse(raw);
@@ -1630,6 +1919,131 @@ Singleton {
         }
     }
 
+    function querySmartFolder(scope: string, conds, fileTags, showHidden: bool, cb, recursive, includeFolders): void {
+        const req = {
+            seq: ++root._smartSeq,
+            payload: JSON.stringify({
+                scope: String(scope || "everywhere"),
+                conds: Array.isArray(conds) ? conds : [],
+                fileTags: fileTags || {},
+                showHidden: !!showHidden,
+                recursive: recursive === undefined ? true : !!recursive,
+                includeFolders: !!includeFolders,
+                limit: 500
+            }),
+            cb: cb
+        };
+        if (smartProc.running) {
+            root._pendingSmart = req;
+            smartProc.running = false;
+            return;
+        }
+        root._startSmartReq(req);
+    }
+
+    function _startSmartReq(req): void {
+        root._smartCb = req.cb;
+        smartProc._seq = req.seq;
+        smartProc._buf = "";
+        smartProc.command = ["python3", "-c", "import sys,subprocess; p=subprocess.run(['python3',sys.argv[1]],input=sys.argv[2],text=True,capture_output=True); sys.stdout.write(p.stdout)", root.smartScriptPath, req.payload];
+        smartProc.running = true;
+    }
+
+    Process {
+        id: smartProc
+        property int _seq: 0
+        property string _buf: ""
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: chunk => { smartProc._buf += chunk; }
+        }
+        onExited: (code, status) => {
+            const cb = root._smartCb;
+            const seq = smartProc._seq;
+            const raw = smartProc._buf;
+            root._smartCb = null;
+            smartProc._buf = "";
+            if (root._pendingSmart) {
+                const next = root._pendingSmart;
+                root._pendingSmart = null;
+                root._startSmartReq(next);
+                return;
+            }
+            if (seq !== root._smartSeq || !cb)
+                return;
+            let parsed = { ok: false, items: [] };
+            try { parsed = JSON.parse(raw); } catch (e) {}
+            try { cb(parsed); } catch (e) {}
+        }
+    }
+
+    property var _spaceLensCbs: []
+    property string _spaceLensMount: ""
+
+    function scanSpaceLens(mountPath: string, force: bool, cb): void {
+        const mp = String(mountPath || "/");
+        if (spaceLensProc.running && root._spaceLensMount === mp && !force) {
+            if (cb)
+                root._spaceLensCbs.push(cb);
+            return;
+        }
+        const req = {
+            seq: ++root._spaceLensSeq,
+            mountPath: mp,
+            force: !!force,
+            cb: cb
+        };
+        if (spaceLensProc.running) {
+            root._pendingSpaceLens = req;
+            spaceLensProc.running = false;
+            return;
+        }
+        root._startSpaceLensReq(req);
+    }
+
+    function _startSpaceLensReq(req): void {
+        root._spaceLensCbs = req.cb ? [req.cb] : [];
+        root._spaceLensMount = req.mountPath;
+        spaceLensProc._seq = req.seq;
+        spaceLensProc._buf = "";
+        const cmd = ["python3", root.spaceLensScriptPath, req.mountPath];
+        if (req.force)
+            cmd.push("--force");
+        spaceLensProc.command = cmd;
+        spaceLensProc.running = true;
+    }
+
+    Process {
+        id: spaceLensProc
+        property int _seq: 0
+        property string _buf: ""
+        stdout: SplitParser {
+            splitMarker: ""
+            onRead: chunk => { spaceLensProc._buf += chunk; }
+        }
+        onExited: (code, status) => {
+            const cbs = root._spaceLensCbs.slice();
+            const seq = spaceLensProc._seq;
+            const raw = spaceLensProc._buf;
+            root._spaceLensCbs = [];
+            root._spaceLensMount = "";
+            spaceLensProc._buf = "";
+            if (root._pendingSpaceLens) {
+                const next = root._pendingSpaceLens;
+                root._pendingSpaceLens = null;
+                root._startSpaceLensReq(next);
+                return;
+            }
+            if (seq !== root._spaceLensSeq || cbs.length === 0)
+                return;
+            let parsed = { ok: false };
+            try { parsed = JSON.parse(raw); } catch (e) {}
+            for (let i = 0; i < cbs.length; i++) {
+                try { cbs[i](parsed); } catch (e) {}
+            }
+        }
+    }
+
     Component.onCompleted: {
         root.checkHelper();
         root.loadIiLinkPhones();
@@ -1637,5 +2051,7 @@ Singleton {
 
     Component.onDestruction: {
         mountMonitorProc.running = false;
+        smartProc.running = false;
+        spaceLensProc.running = false;
     }
 }

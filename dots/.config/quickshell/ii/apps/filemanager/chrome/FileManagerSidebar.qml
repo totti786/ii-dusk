@@ -1,7 +1,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import Quickshell
 import Quickshell.Io
 import qs.services
@@ -23,10 +25,15 @@ Item {
 
     required property var store
     required property var ui
+    property var menuHost: null
     property Item dragSurface: null
     property bool forceCollapsed: false
     property int trashCount: 0
     property string dragOverKey: ""
+    property string dragPinGroupId: ""
+
+    readonly property bool editing: !!(root.store?.sideEdit && !root.collapsed)
+    readonly property bool dragHasFolders: !!(root.store?.dragActive && (root.store?.dragFolderPaths?.length ?? 0) > 0)
 
     function indexOfKey(rows, key: string): int {
         if (!key || !Array.isArray(rows))
@@ -42,34 +49,79 @@ Item {
     function rowAt(winX: real, winY: real): var {
         if (!root.dragSurface) {
             root.dragOverKey = "";
+            root.dragPinGroupId = "";
             return null;
         }
-        const groups = [placesGroup, bookmarksGroup, drivesGroup, devicesGroup, networkGroup, phonesGroup, trashGroup];
-        for (let g = 0; g < groups.length; g++) {
-            const grp = groups[g];
-            if (!grp || !grp.visible)
-                continue;
-            const hit = grp.hitTestRow(root.dragSurface, winX, winY);
-            if (!hit || !hit.row)
-                continue;
-            // A drop here would move files into the phone's storage root
-            if (hit.row.iiPhone)
-                continue;
-            if (hit.row.phone) {
-                root.dragOverKey = String(hit.row.key ?? "");
-                return { kind: "phone", dest: "", phone: hit.row.phone, label: String(hit.row.label ?? "") };
-            }
-            const loc = String(hit.row.loc ?? "");
-            if (loc.length > 0 && (loc === "trash" || !root.store.isVirtual(loc))) {
-                root.dragOverKey = String(hit.row.key ?? "");
+        if (trashGroup && trashGroup.visible) {
+            const trashHit = trashGroup.hitTestRow(root.dragSurface, winX, winY);
+            if (trashHit && trashHit.row && String(trashHit.row.loc ?? "") === "trash") {
+                root.dragOverKey = String(trashHit.row.key ?? "trash");
+                root.dragPinGroupId = "";
                 return {
-                    kind: loc === "trash" ? "trash" : "sidebar",
-                    dest: loc,
-                    label: String(hit.row.label ?? loc)
+                    kind: "trash",
+                    dest: "trash",
+                    label: String(trashHit.row.label ?? "Trash")
                 };
             }
         }
+        // 2. Check scrollable groups ONLY when the pointer is inside railFlick's visible viewport
+        const sp = root.dragSurface.mapToItem(railFlick, winX, winY);
+        if (sp.x >= 0 && sp.y >= 0 && sp.x <= railFlick.width && sp.y <= railFlick.height) {
+            for (let g = 0; g < sectionRepeater.count; g++) {
+                const sec = sectionRepeater.itemAt(g);
+                if (!sec || !sec.visible)
+                    continue;
+                const grp = sec.railGroupItem;
+                if (grp && grp.visible) {
+                    const hit = grp.hitTestRow(root.dragSurface, winX, winY);
+                    if (hit?.row?.phone) {
+                        root.dragOverKey = String(hit.row.key ?? "");
+                        root.dragPinGroupId = "";
+                        return { kind: "phone", phone: hit.row.phone, label: String(hit.row.label ?? "") };
+                    }
+                    if (hit?.row?.loc && !hit.row.iiPhone) {
+                        const loc = String(hit.row.loc);
+                        if (!root.store.isVirtual(loc)) {
+                            root.dragOverKey = String(hit.row.key ?? "");
+                            root.dragPinGroupId = "";
+                            return {
+                                kind: "sidebar",
+                                dest: loc,
+                                label: String(hit.row.label ?? loc)
+                            };
+                        }
+                    }
+                }
+                // 3. Check empty pin drop zone inside Places (or custom pinnable groups)
+                if (sec.canPin && !root.collapsed && !root.editing && (!root.store?.dragActive || root.dragHasFolders)) {
+                    const slot = sec.pinDropSlotItem;
+                    if (slot && slot.visible) {
+                        const spt = root.dragSurface.mapToItem(slot, winX, winY);
+                        if (spt.x >= 0 && spt.y >= -6 && spt.x <= slot.width && spt.y <= slot.height + 6) {
+                            root.dragOverKey = "";
+                            root.dragPinGroupId = sec.groupId;
+                            return {
+                                kind: "pin",
+                                dest: sec.groupId,
+                                label: String(sec.groupObj?.title ?? "Places")
+                            };
+                        }
+                    }
+                    const secPt = root.dragSurface.mapToItem(sec, winX, winY);
+                    if (secPt.x >= 0 && secPt.y >= 0 && secPt.x <= sec.width && secPt.y <= sec.height) {
+                        root.dragOverKey = "";
+                        root.dragPinGroupId = sec.groupId;
+                        return {
+                            kind: "pin",
+                            dest: sec.groupId,
+                            label: String(sec.groupObj?.title ?? "Places")
+                        };
+                    }
+                }
+            }
+        }
         root.dragOverKey = "";
+        root.dragPinGroupId = "";
         return null;
     }
 
@@ -83,37 +135,7 @@ Item {
 
     function clearDropHover(): void {
         root.dragOverKey = "";
-    }
-
-    // Files dragged in from other programs
-    DropArea {
-        id: externalDrop
-        anchors.fill: parent
-        keys: ["text/uri-list"]
-        enabled: !root.store?.dragActive
-        z: 20
-
-        function hit(x: real, y: real): var {
-            const p = mapToItem(root.dragSurface, x, y);
-            return root.rowAt(p.x, p.y);
-        }
-
-        onPositionChanged: drag => externalDrop.hit(drag.x, drag.y)
-        onExited: root.clearDropHover()
-        onDropped: drop => {
-            const to = externalDrop.hit(drop.x, drop.y);
-            root.clearDropHover();
-            const paths = FileOps.urlsToPaths(drop.urls);
-            if (!to || paths.length === 0)
-                return;
-            if (to.kind === "phone")
-                root.ui.sendToPhone(to.phone, paths);
-            else if (to.kind === "trash")
-                FileOps.trash(paths, null);
-            else
-                FileOps.transfer(drop.proposedAction === Qt.CopyAction ? "copy" : "move", paths, to.dest, null);
-            drop.accept(Qt.CopyAction);
-        }
+        root.dragPinGroupId = "";
     }
 
     function showRowMenu(row, gx: real, gy: real): void {
@@ -253,6 +275,14 @@ Item {
             });
             return;
         }
+        if (row.wsId !== undefined) {
+            root.store.openWs(String(row.wsId));
+            return;
+        }
+        if (row.key === "ws-all") {
+            root.store.openWs("");
+            return;
+        }
         if (row.repoPath) {
             root.store.repoSel = String(row.repoPath);
             root.store.navigate("repos");
@@ -352,6 +382,28 @@ Item {
             { key: "videos", label: Translation.tr("Videos"), icon: "movie", loc: videos },
             { key: "projects", label: Translation.tr("Projects"), icon: "code_blocks", loc: home + "/Projects" }
         ];
+        const pinned = root.store?.pinnedFolders ?? [];
+        const iconsMap = root.store?.folderIcons ?? {};
+        for (let i = 0; i < pinned.length; i++) {
+            const p = String(pinned[i] ?? "");
+            if (!p)
+                continue;
+            const parts = p.split("/").filter(Boolean);
+            const name = parts.length > 0 ? parts[parts.length - 1] : "/";
+            const customIcon = String(iconsMap[p]?.icon ?? "");
+            rows.push({
+                key: "pin:" + p,
+                label: name,
+                icon: customIcon.length > 0 ? customIcon : "push_pin",
+                loc: p,
+                pin: p,
+                trailingIcon: "close",
+                trailingClickable: true,
+                trailingTooltip: Translation.tr("Unpin"),
+                unpinPath: p
+            });
+        }
+        return rows;
     }
 
     // ── Real GitHub / Tracked repos rows ────────────────────────────────
@@ -569,6 +621,346 @@ Item {
         return out;
     }
 
+    readonly property var quickRows: [
+        { key: "home", label: Translation.tr("Home"), icon: "space_dashboard", loc: "home" },
+        { key: "recent", label: Translation.tr("Recent"), icon: "schedule", loc: "recent" },
+        { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
+    ]
+
+    readonly property var hubsRows: {
+        let runsToday = 0;
+        const rlist = root.store?.rules ?? [];
+        for (let i = 0; i < rlist.length; i++)
+            runsToday += Number(rlist[i]?.runsToday || 0);
+        return [
+            { key: "games", label: Translation.tr("Games"), icon: "sports_esports", loc: "games" },
+            { key: "rules", label: Translation.tr("Rules"), icon: "automation", loc: "rules", badge: runsToday > 0 ? String(runsToday) : "", badgeTone: "tertiary" },
+            { key: "spacelens", label: Translation.tr("Space Lens"), icon: "donut_large", loc: "spacelens" }
+        ];
+    }
+
+    readonly property var workspacesRows: {
+        const list = root.store?.workspaces ?? [];
+        const rows = [
+            {
+                key: "ws-all",
+                label: Translation.tr("All workspaces"),
+                icon: "workspaces",
+                loc: "workspaces",
+                active: root.currentLoc === "workspaces" && String(root.store?.wsSel ?? "").length === 0
+            }
+        ];
+        for (let i = 0; i < list.length; i++) {
+            const w = list[i];
+            if (!w || !w.id)
+                continue;
+            rows.push({
+                key: String(w.id),
+                label: String(w.name || Translation.tr("Workspace")),
+                icon: String(w.icon || "workspaces"),
+                loc: "workspaces",
+                wsId: String(w.id),
+                active: root.currentLoc === "workspaces" && String(root.store?.wsSel ?? "") === String(w.id)
+            });
+        }
+        return rows;
+    }
+
+    readonly property var smartRows: {
+        const list = root.store?.smartFolders ?? [];
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const sf = list[i];
+            if (!sf || !sf.id)
+                continue;
+            out.push({
+                key: String(sf.id),
+                label: String(sf.name || Translation.tr("Smart folder")),
+                icon: String(sf.icon || "folder_special"),
+                loc: String(sf.id)
+            });
+        }
+        return out;
+    }
+
+    function baseRowsForGroup(groupId: string): var {
+        if (groupId === "quick") return root.quickRows;
+        if (groupId === "hubs") return root.hubsRows;
+        if (groupId === "workspaces") return root.workspacesRows;
+        if (groupId === "smart") return root.smartRows;
+        if (groupId === "github") return root.githubRows;
+        if (groupId === "places") return root.placesRows;
+        if (groupId === "drives") return root.driveRows;
+        if (groupId === "devices") return root.deviceRows.concat(root.phoneRows);
+        if (groupId === "network") return root.networkRows;
+        return [];
+    }
+
+    function rowsForGroup(group): var {
+        if (!group || !group.id)
+            return [];
+        const base = root.baseRowsForGroup(String(group.id)).slice();
+        const existingKeys = {};
+        for (let i = 0; i < base.length; i++)
+            existingKeys[String(base[i].key ?? "")] = true;
+
+        const pins = Array.isArray(group.pins) ? group.pins : [];
+        const iconsMap = root.store?.folderIcons ?? {};
+        for (let i = 0; i < pins.length; i++) {
+            const p = String(pins[i] ?? "");
+            if (!p)
+                continue;
+            const key = "pin:" + p;
+            if (existingKeys[key])
+                continue;
+            existingKeys[key] = true;
+            const parts = p.split("/").filter(Boolean);
+            const name = parts.length > 0 ? parts[parts.length - 1] : "/";
+            const customIcon = String(iconsMap[p]?.icon ?? "");
+            base.push({
+                key: key,
+                label: name,
+                icon: customIcon.length > 0 ? customIcon : "push_pin",
+                loc: p,
+                pin: p,
+                trailingIcon: "push_pin",
+                trailingClickable: false
+            });
+        }
+
+        const order = Array.isArray(group.order) ? group.order : [];
+        const indexed = [];
+        for (let i = 0; i < base.length; i++) {
+            const r = base[i];
+            const k = String(r.key ?? "");
+            const pos = order.indexOf(k);
+            indexed.push({ r: r, w: pos >= 0 ? pos : (1000 + i) });
+        }
+        indexed.sort((a, b) => a.w - b.w);
+
+        const hiddenRows = Array.isArray(group.hiddenRows) ? group.hiddenRows : [];
+        const out = [];
+        for (let i = 0; i < indexed.length; i++) {
+            const r = indexed[i].r;
+            const k = String(r.key ?? "");
+            const isHidden = hiddenRows.indexOf(k) >= 0;
+            if (root.editing) {
+                out.push(Object.assign({}, r, { hiddenRow: isHidden }));
+            } else if (!isHidden) {
+                out.push(r);
+            }
+        }
+        return out;
+    }
+
+    function openPinIconPicker(row, anchorItem: Item): void {
+        if (!row)
+            return;
+        const p = String(row.pin || row.unpinPath || row.loc || "");
+        if (!p)
+            return;
+        pinIconPopup.targetPath = p;
+        pinIconPopup.targetLabel = String(row.label ?? "");
+        const app = root.store?.folderIcons?.[p] ?? null;
+        pinIconPopup.currentIcon = String(app?.icon || row.icon || "push_pin");
+        pinIconPopup.currentHue = String(app?.hue || "primary");
+        if (anchorItem) {
+            const pt = anchorItem.mapToItem(root, 0, anchorItem.height + 6);
+            pinIconPopup.x = Math.max(4, Math.min(root.width - pinIconPopup.width - 4, pt.x));
+            pinIconPopup.y = Math.max(4, Math.min(root.height - pinIconPopup.height - 4, pt.y));
+        } else {
+            pinIconPopup.x = 8;
+            pinIconPopup.y = 80;
+        }
+        pinIconPopup.open();
+    }
+
+    readonly property var pinIconChoices: [
+        "push_pin", "folder", "star", "favorite", "work", "code_blocks",
+        "terminal", "palette", "photo_library", "music_note", "movie", "sports_esports",
+        "school", "book_2", "science", "rocket_launch", "cloud", "lock",
+        "archive", "build", "lightbulb", "home", "inventory_2", "bolt"
+    ]
+
+    Popup {
+        id: pinIconPopup
+        property string targetPath: ""
+        property string targetLabel: ""
+        property string currentIcon: "push_pin"
+        property string currentHue: "primary"
+
+        parent: root
+        width: 248
+        padding: 12
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        background: Rectangle {
+            id: pinPopupBg
+            radius: 22
+            color: FileManagerStyle.colSurfaceHighest
+
+            StyledRectangularShadow {
+                target: pinPopupBg
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                StyledText {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: pinIconPopup.targetLabel.length > 0
+                        ? Translation.tr("Icon · %1").arg(pinIconPopup.targetLabel)
+                        : Translation.tr("Folder icon")
+                    font.pixelSize: 13
+                    font.weight: Font.Bold
+                    font.variableAxes: FileManagerStyle.axesRound
+                    color: FileManagerStyle.colOnSurface
+                }
+
+                RippleButton {
+                    visible: !!(root.store?.folderIcons?.[pinIconPopup.targetPath])
+                    implicitHeight: 24
+                    implicitWidth: pinResetLbl.implicitWidth + 14
+                    buttonRadius: 12
+                    padding: 0
+                    colBackground: "transparent"
+                    colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                    onClicked: {
+                        root.store.resetFolderAppearance(pinIconPopup.targetPath);
+                        pinIconPopup.close();
+                    }
+
+                    contentItem: Item {
+                        anchors.fill: parent
+                        StyledText {
+                            id: pinResetLbl
+                            anchors.centerIn: parent
+                            text: Translation.tr("Reset")
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: FileManagerStyle.colPrimary
+                        }
+                    }
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 6
+                columnSpacing: 4
+                rowSpacing: 4
+
+                Repeater {
+                    model: root.pinIconChoices
+
+                    delegate: RippleButton {
+                        id: icoBtn
+                        required property string modelData
+                        readonly property bool selected: pinIconPopup.currentIcon === modelData
+
+                        Layout.fillWidth: true
+                        implicitWidth: 34
+                        implicitHeight: 34
+                        buttonRadius: selected ? 11 : 17
+                        padding: 0
+                        colBackground: selected ? FileManagerStyle.colPrimary : "transparent"
+                        colBackgroundHover: selected ? FileManagerStyle.colPrimaryHover : Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                        onClicked: {
+                            root.store.setFolderAppearance(pinIconPopup.targetPath, icoBtn.modelData, pinIconPopup.currentHue);
+                            pinIconPopup.close();
+                        }
+
+                        contentItem: MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: icoBtn.modelData
+                            iconSize: 18
+                            fill: 1
+                            color: icoBtn.selected ? FileManagerStyle.colOnPrimary : FileManagerStyle.colOnSurfaceVariant
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function openPinFolderMenu(anchorItem: Item, groupId: string): void {
+        if (!root.menuHost || !anchorItem)
+            return;
+        const groups = [];
+        const curLoc = String(root.currentLoc ?? "");
+        const home = FileUtils.trimFileProtocol(Directories.home);
+        const alreadyPinned = {};
+        const sGroups = root.store?.sidebarGroups ?? [];
+        for (let i = 0; i < sGroups.length; i++) {
+            const ps = sGroups[i]?.pins ?? [];
+            for (let j = 0; j < ps.length; j++)
+                alreadyPinned[String(ps[j])] = true;
+        }
+        if (curLoc.length > 0 && !root.store.isVirtual(curLoc) && !alreadyPinned[curLoc]) {
+            groups.push([
+                {
+                    icon: "my_location",
+                    label: `${Translation.tr("Current folder")} · ${root.store.locationLabel(curLoc)}`,
+                    onClick: () => root.store.pinFolderToGroup(curLoc, groupId)
+                }
+            ]);
+        }
+        const candidates = [
+            { path: home + "/Downloads", label: "Downloads", icon: "download" },
+            { path: home + "/Documents", label: "Documents", icon: "description" },
+            { path: home + "/Pictures", label: "Pictures", icon: "image" },
+            { path: home + "/Projects", label: "Projects", icon: "code_blocks" },
+            { path: home + "/Videos", label: "Videos", icon: "movie" },
+            { path: home + "/Music", label: "Music", icon: "music_note" },
+            { path: home + "/Desktop", label: "Desktop", icon: "desktop_windows" },
+            { path: home + "/.config", label: ".config", icon: "settings_suggest" }
+        ];
+        const pool = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            if (!alreadyPinned[c.path]) {
+                pool.push({
+                    icon: c.icon,
+                    label: c.label,
+                    onClick: () => root.store.pinFolderToGroup(c.path, groupId)
+                });
+            }
+        }
+        if (pool.length > 0)
+            groups.push(pool);
+        if (groups.length === 0) {
+            groups.push([{ icon: "info", label: Translation.tr("Navigate to any folder to pin it"), disabled: true }]);
+        }
+        root.menuHost.openAtItem(anchorItem, groups, 260, "left");
+    }
+
+    function openRowContextMenu(group, row, sourceItem: Item, localX: real, localY: real): void {
+        if (!sourceItem || !row)
+            return;
+        const items = root.rowMenu(row);
+        if (row.pin || row.unpinPath) {
+            const pinPath = String(row.pin || row.unpinPath);
+            items.push({ icon: "keep_off", text: Translation.tr("Unpin from sidebar"),
+                run: () => root.store.unpinFolderFromGroup(pinPath, String(group?.id ?? "places")) });
+        } else if (group?.id) {
+            items.push({ icon: "visibility_off", text: Translation.tr("Hide from sidebar"),
+                run: () => root.store.toggleSideRow(String(group.id), String(row.key ?? "")) });
+        }
+        items.push({ icon: "tune", text: Translation.tr("Customize sidebar…"),
+            run: () => root.store.setSideEdit(true) });
+        const global = sourceItem.mapToGlobal(localX, localY);
+        const at = root.ui.mapFromGlobal(global.x, global.y);
+        root.ui.popup(items, at.x, at.y);
+    }
+
     readonly property int locationCount: (FileManagerService.roots?.length ?? 0) + root.placesRows.length
 
     ColumnLayout {
@@ -589,12 +981,14 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: root.collapsed ? 0 : 4
                 anchors.rightMargin: root.collapsed ? 0 : 4
-                spacing: 12
+                spacing: 8
 
                 MaterialShapeWrappedMaterialSymbol {
                     visible: !root.collapsed
-                    shape: brandHover.hovered ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided
-                    text: "folder_open"
+                    shape: root.editing
+                        ? MaterialShape.Shape.Flower
+                        : (brandHover.hovered ? MaterialShape.Shape.Sunny : MaterialShape.Shape.Cookie9Sided)
+                    text: root.editing ? "edit" : "folder_open"
                     iconSize: 22
                     padding: 11
                     color: FileManagerStyle.colPrimary
@@ -607,7 +1001,9 @@ Item {
                     spacing: 2
 
                     StyledText {
-                        text: Translation.tr("Files")
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: root.editing ? Translation.tr("Edit sidebar") : Translation.tr("Files")
                         font.family: FileManagerStyle.fontTitle
                         font.pixelSize: 23
                         font.variableAxes: FileManagerStyle.axesDisplay
@@ -616,7 +1012,9 @@ Item {
 
                     StyledText {
                         Layout.fillWidth: true
-                        text: `${root.userName}@${root.hostName} · ${root.locationCount} ${Translation.tr("locations")}`
+                        text: root.editing
+                            ? Translation.tr("drag · hide · pin folders")
+                            : `${root.userName}@${root.hostName} · ${root.locationCount} ${Translation.tr("locations")}`
                         elide: Text.ElideRight
                         font.pixelSize: 11
                         font.variableAxes: FileManagerStyle.axesCondensed
@@ -624,7 +1022,33 @@ Item {
                     }
                 }
 
+                // Customize / Done button (Sidebar.tsx:395-399)
                 RippleButton {
+                    visible: !root.collapsed
+                    Layout.alignment: Qt.AlignVCenter
+                    implicitWidth: 38
+                    implicitHeight: 38
+                    buttonRadius: 19
+                    padding: 0
+                    colBackground: root.editing ? FileManagerStyle.colPrimary : "transparent"
+                    colBackgroundHover: root.editing ? FileManagerStyle.colPrimaryHover : Qt.alpha(FileManagerStyle.colOnSurface, 0.08)
+                    onClicked: root.store.setSideEdit(!root.store.sideEdit)
+
+                    contentItem: MaterialSymbol {
+                        anchors.centerIn: parent
+                        text: root.editing ? "check" : "tune"
+                        iconSize: 20
+                        color: root.editing ? FileManagerStyle.colOnPrimary : FileManagerStyle.colOnSurfaceVariant
+                    }
+
+                    StyledToolTip {
+                        text: root.editing ? Translation.tr("Done") : Translation.tr("Customize sidebar")
+                    }
+                }
+
+                // Collapse / Expand button (hidden while editing)
+                RippleButton {
+                    visible: !root.editing
                     Layout.alignment: root.collapsed ? Qt.AlignHCenter : Qt.AlignVCenter
                     Layout.fillWidth: root.collapsed
                     implicitWidth: 38
@@ -651,17 +1075,25 @@ Item {
             }
         }
 
-        // ── Scrollable Rail Sections ────────────────────────────────────
+        // ── Scrollable Rail Sections (dynamic sidebarGroups, Sidebar.tsx) ─
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
 
+            // Mask all 4 rounded corners over scrolled rail groups (0 FBO overhead)
+            CornerCutouts {
+                anchors.fill: parent
+                radius: FileManagerStyle.radiusLarge
+                color: FileManagerStyle.colSurface
+                z: 50
+            }
+
             Flickable {
                 id: railFlick
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: railCol.implicitHeight + 12
+                contentHeight: railCol.implicitHeight + 16
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
@@ -672,155 +1104,602 @@ Item {
                     width: railFlick.width
                     spacing: 0
 
-                    // Top virtual destinations (Home / Recent / Starred)
-                    M3ERailGroup {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        collapsed: root.collapsed
-                        currentLoc: root.currentLoc
-                        rows: [
-                            { key: "home", label: Translation.tr("Home"), icon: "space_dashboard", loc: "home" },
-                            { key: "recent", label: Translation.tr("Recent"), icon: "schedule", loc: "recent" },
-                            { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
-                        ]
-                        onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
-                    }
+                    // ── Normal Mode: lightweight collapsible sections + Places drag-to-pin drop zone ─
+                    Repeater {
+                        id: sectionRepeater
+                        model: root.editing ? [] : (root.store?.sidebarGroups ?? [])
 
-                    M3ECollapsibleSection {
-                        Layout.fillWidth: true
-                        title: Translation.tr("Git")
-                        collapsed: root.collapsed
+                        delegate: ColumnLayout {
+                            id: secDelegate
+                            required property var modelData
+                            required property int index
 
-                        M3ERailGroup {
+                            readonly property var groupObj: modelData
+                            readonly property string groupId: String(groupObj?.id ?? "")
+                            readonly property bool groupHidden: !!groupObj?.hidden
+                            readonly property bool groupCustom: !!groupObj?.custom
+                            readonly property var computedRows: root.rowsForGroup(groupObj)
+                            readonly property bool canPin: groupId === "places" || groupCustom
+                            readonly property alias railGroupItem: secRailGroup
+                            readonly property alias pinDropSlotItem: pinDropSlot
+
+                            visible: !groupHidden && (computedRows.length > 0 || (canPin && root.dragHasFolders))
                             Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.githubRows
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
+                            Layout.topMargin: groupId === "quick" ? 4 : 0
+                            spacing: 0
+
+                            M3ECollapsibleSection {
+                                id: secWrapper
+                                Layout.fillWidth: true
+                                title: secDelegate.groupId === "quick"
+                                    ? ""
+                                    : Translation.tr(String(secDelegate.groupObj?.title ?? ""))
+                                collapsed: root.collapsed
+                                expanded: root.store?.sidebarSections?.[secDelegate.groupId] !== false
+                                onExpandedChanged: {
+                                    if (!root.collapsed && secDelegate.groupId !== "quick")
+                                        root.store.setSidebarSectionOpen(secDelegate.groupId, expanded);
+                                }
+
+                                M3ERailGroup {
+                                    id: secRailGroup
+                                    visible: secDelegate.computedRows.length > 0
+                                    Layout.fillWidth: true
+                                    collapsed: root.collapsed
+                                    editing: false
+                                    currentLoc: root.currentLoc
+                                    rows: secDelegate.computedRows
+                                    dragOverIdx: root.indexOfKey(secDelegate.computedRows, root.dragOverKey)
+                                    onRowTriggered: row => root.handleRowClick(row)
+                                    onTrailingTriggered: row => root.handleTrailingClick(row)
+                                    onRowMiddleClicked: row => { if (row.loc) root.store.openInBackground(String(row.loc)); }
+                                    onRowContextMenu: (row, src, lx, ly) => root.openRowContextMenu(secDelegate.groupObj, row, src, lx, ly)
+                                }
+
+                                // Drag-to-pin drop slot inside Places (and custom pinnable groups)
+                                Item {
+                                    id: pinDropSlot
+                                    readonly property bool isHot: root.dragPinGroupId === secDelegate.groupId
+                                    visible: !root.collapsed && secDelegate.canPin && (root.dragHasFolders || isHot)
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: secDelegate.computedRows.length > 0 ? 3 : 0
+                                    implicitHeight: 44
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: 22
+                                        color: pinDropSlot.isHot
+                                            ? FileManagerStyle.colTertiaryContainer
+                                            : Qt.alpha(FileManagerStyle.colTertiaryContainer, 0.22)
+
+                                        Behavior on color {
+                                            enabled: !FileManagerStyle.reducedMotion
+                                            animation: FileManagerStyle.motionFast.colorAnimation.createObject(this)
+                                        }
+                                    }
+
+                                    DashedBorder {
+                                        anchors.fill: parent
+                                        radius: 22
+                                        color: pinDropSlot.isHot
+                                            ? FileManagerStyle.colTertiary
+                                            : Qt.alpha(FileManagerStyle.colTertiary, 0.55)
+                                        borderWidth: pinDropSlot.isHot ? 1.5 : 1
+                                        dashLength: 5
+                                        gapLength: 4
+                                    }
+
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 8
+
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 24
+                                            height: 24
+                                            radius: 12
+                                            color: pinDropSlot.isHot
+                                                ? FileManagerStyle.colTertiary
+                                                : Qt.alpha(FileManagerStyle.colTertiary, 0.22)
+
+                                            MaterialSymbol {
+                                                anchors.centerIn: parent
+                                                text: "push_pin"
+                                                iconSize: 15
+                                                fill: 1
+                                                color: pinDropSlot.isHot
+                                                    ? FileManagerStyle.colOnTertiary
+                                                    : FileManagerStyle.colTertiary
+                                            }
+                                        }
+
+                                        StyledText {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: pinDropSlot.isHot
+                                                ? Translation.tr("Release to pin to %1").arg(Translation.tr(String(secDelegate.groupObj?.title ?? "Places")))
+                                                : Translation.tr("Drop folder here to pin")
+                                            font.pixelSize: 13
+                                            font.weight: pinDropSlot.isHot ? Font.Bold : Font.DemiBold
+                                            color: pinDropSlot.isHot
+                                                ? FileManagerStyle.colOnTertiaryContainer
+                                                : FileManagerStyle.colOnSurfaceVariant
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
-                    // Places section
-                    M3ECollapsibleSection {
+                    // ── Edit Mode: DelegateModel + StyledListView animated group drag-to-reorder ─
+                    Item {
+                        id: editGroupsHost
+                        visible: root.editing
                         Layout.fillWidth: true
-                        title: Translation.tr("Places")
-                        collapsed: root.collapsed
+                        implicitHeight: editGroupsListView.contentHeight
 
-                        M3ERailGroup {
-                            id: placesGroup
-                            Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.placesRows
-                            dragOverIdx: root.indexOfKey(root.placesRows, root.dragOverKey)
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
+                        DelegateModel {
+                            id: editGroupsModel
+                            model: root.editing ? (root.store?.sidebarGroups ?? []) : []
+
+                            delegate: Item {
+                                id: groupWrapper
+                                required property var modelData
+                                property int visualIndex: DelegateModel.itemsIndex
+                                readonly property bool isGroupDragWrapper: true
+
+                                readonly property var groupObj: modelData
+                                readonly property string groupId: String(groupObj?.id ?? "")
+                                readonly property bool groupHidden: !!groupObj?.hidden
+                                readonly property bool groupCustom: !!groupObj?.custom
+                                readonly property var computedRows: root.rowsForGroup(groupObj)
+                                readonly property bool canPin: groupId === "places" || groupCustom
+                                property bool groupHeld: groupDragArea.held
+
+                                width: editGroupsListView.width
+                                height: groupContent.implicitHeight
+                                implicitHeight: groupContent.implicitHeight
+
+                                function orderedGroupIds(): var {
+                                    const ids = [];
+                                    for (let i = 0; i < editGroupsModel.items.count; i++) {
+                                        const entry = editGroupsModel.items.get(i).model;
+                                        const g = entry.modelData ?? entry;
+                                        ids.push(String(g?.id ?? ""));
+                                    }
+                                    return ids;
+                                }
+
+                                ColumnLayout {
+                                    id: groupContent
+                                    width: groupWrapper.width
+                                    spacing: 0
+                                    z: groupWrapper.groupHeld ? 50 : 1
+                                    scale: FileManagerStyle.reducedMotion ? 1.0 : (groupWrapper.groupHeld ? 1.015 : 1.0)
+                                    opacity: groupWrapper.groupHeld ? 0.90 : (groupWrapper.groupHidden ? 0.5 : 1.0)
+
+                                    Behavior on scale {
+                                        enabled: !FileManagerStyle.reducedMotion
+                                        animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
+                                    }
+                                    Behavior on opacity {
+                                        enabled: !FileManagerStyle.reducedMotion
+                                        NumberAnimation { duration: 160 }
+                                    }
+
+                                    Drag.active: groupWrapper.groupHeld
+                                    Drag.keys: ["fm-sidebar-group"]
+                                    Drag.source: groupWrapper
+                                    Drag.hotSpot.x: width / 2
+                                    Drag.hotSpot.y: 30
+
+                                    states: State {
+                                        when: groupWrapper.groupHeld
+                                        ParentChange {
+                                            target: groupContent
+                                            parent: editGroupsHost
+                                        }
+                                    }
+
+                                    // Edit-mode dashed group header (Sidebar.tsx:212-231)
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 12
+                                        Layout.bottomMargin: 4
+                                        implicitHeight: 36
+
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: 18
+                                            color: groupWrapper.groupHeld
+                                                ? FileManagerStyle.colTertiaryContainer
+                                                : "transparent"
+
+                                            Behavior on color {
+                                                enabled: !FileManagerStyle.reducedMotion
+                                                animation: FileManagerStyle.motionFast.colorAnimation.createObject(this)
+                                            }
+                                        }
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 18
+                                            color: groupWrapper.groupHeld
+                                                ? FileManagerStyle.colTertiary
+                                                : Qt.alpha(FileManagerStyle.colOutline, 0.55)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 4
+                                            spacing: 2
+                                            z: 2
+
+                                            Item {
+                                                implicitWidth: 24
+                                                implicitHeight: 28
+
+                                                MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "drag_indicator"
+                                                    iconSize: 18
+                                                    color: groupWrapper.groupHeld
+                                                        ? FileManagerStyle.colOnTertiaryContainer
+                                                        : FileManagerStyle.colSubtext
+                                                }
+
+                                                MouseArea {
+                                                    id: groupDragArea
+                                                    property bool held: false
+                                                    anchors.fill: parent
+                                                    preventStealing: true
+                                                    cursorShape: held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+                                                    drag.target: held ? groupContent : undefined
+                                                    drag.axis: Drag.YAxis
+                                                    drag.minimumY: 0
+                                                    drag.maximumY: Math.max(0, editGroupsListView.contentHeight - 36)
+
+                                                    onPressed: {
+                                                        held = true;
+                                                    }
+                                                    onReleased: {
+                                                        if (held) {
+                                                            const ids = groupWrapper.orderedGroupIds();
+                                                            held = false;
+                                                            root.store.setSideGroupOrder(ids);
+                                                        }
+                                                    }
+                                                    onCanceled: {
+                                                        held = false;
+                                                    }
+                                                }
+                                            }
+
+                                            TextInput {
+                                                Layout.fillWidth: true
+                                                Layout.alignment: Qt.AlignVCenter
+                                                text: String(groupWrapper.groupObj?.title ?? "")
+                                                font.family: FileManagerStyle.fontMain
+                                                font.pixelSize: 13
+                                                font.weight: Font.Bold
+                                                color: groupWrapper.groupHeld
+                                                    ? FileManagerStyle.colOnTertiaryContainer
+                                                    : FileManagerStyle.colOnSurfaceVariant
+                                                selectionColor: FileManagerStyle.colPrimaryContainer
+                                                selectedTextColor: FileManagerStyle.colOnPrimaryContainer
+                                                clip: true
+                                                onEditingFinished: root.store.patchSideGroup(groupWrapper.groupId, { title: text.trim() || groupWrapper.groupObj.title })
+                                            }
+
+                                            RippleButton {
+                                                visible: groupWrapper.visualIndex > 0
+                                                implicitWidth: 26
+                                                implicitHeight: 26
+                                                buttonRadius: 13
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                onClicked: {
+                                                    const fi = groupWrapper.visualIndex;
+                                                    if (fi > 0) {
+                                                        editGroupsModel.items.move(fi, fi - 1);
+                                                        root.store.setSideGroupOrder(groupWrapper.orderedGroupIds());
+                                                    }
+                                                }
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "keyboard_arrow_up"
+                                                    iconSize: 16
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: Translation.tr("Move group up") }
+                                            }
+
+                                            RippleButton {
+                                                visible: groupWrapper.visualIndex < (editGroupsModel.items.count - 1)
+                                                implicitWidth: 26
+                                                implicitHeight: 26
+                                                buttonRadius: 13
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                onClicked: {
+                                                    const fi = groupWrapper.visualIndex;
+                                                    if (fi >= 0 && fi < editGroupsModel.items.count - 1) {
+                                                        editGroupsModel.items.move(fi, fi + 1);
+                                                        root.store.setSideGroupOrder(groupWrapper.orderedGroupIds());
+                                                    }
+                                                }
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "keyboard_arrow_down"
+                                                    iconSize: 16
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: Translation.tr("Move group down") }
+                                            }
+
+                                            RippleButton {
+                                                implicitWidth: 28
+                                                implicitHeight: 28
+                                                buttonRadius: 14
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.10)
+                                                onClicked: root.store.patchSideGroup(groupWrapper.groupId, { hidden: !groupWrapper.groupHidden })
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: groupWrapper.groupHidden ? "visibility_off" : "visibility"
+                                                    iconSize: 17
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: groupWrapper.groupHidden ? Translation.tr("Show group") : Translation.tr("Hide group") }
+                                            }
+
+                                            RippleButton {
+                                                visible: groupWrapper.groupCustom
+                                                implicitWidth: 28
+                                                implicitHeight: 28
+                                                buttonRadius: 14
+                                                padding: 0
+                                                colBackground: "transparent"
+                                                colBackgroundHover: FileManagerStyle.colErrorContainer
+                                                onClicked: root.store.removeSideGroup(groupWrapper.groupId)
+                                                contentItem: MaterialSymbol {
+                                                    anchors.centerIn: parent
+                                                    text: "delete"
+                                                    iconSize: 17
+                                                    color: FileManagerStyle.colOnSurfaceVariant
+                                                }
+                                                StyledToolTip { text: Translation.tr("Delete group") }
+                                            }
+                                        }
+                                    }
+
+                                    M3ERailGroup {
+                                        visible: groupWrapper.computedRows.length > 0
+                                        Layout.fillWidth: true
+                                        collapsed: false
+                                        editing: true
+                                        currentLoc: root.currentLoc
+                                        rows: groupWrapper.computedRows
+                                        onRowEditToggleHide: row => root.store.toggleSideRow(groupWrapper.groupId, String(row.key ?? ""))
+                                        onRowEditUnpin: row => root.store.unpinFolderFromGroup(String(row.pin || row.unpinPath || row.loc || ""), groupWrapper.groupId)
+                                        onRowEditIcon: (row, src) => root.openPinIconPicker(row, src)
+                                        onRowEditMove: (row, delta) => {
+                                            const keys = groupWrapper.computedRows.map(r => String(r.key ?? ""));
+                                            root.store.nudgeSideRow(groupWrapper.groupId, String(row.key ?? ""), keys, delta);
+                                        }
+                                        onRowOrderCommitted: orderedKeys => {
+                                            root.store.patchSideGroup(groupWrapper.groupId, { order: orderedKeys });
+                                        }
+                                    }
+
+                                    // Dashed "+ New smart folder" CTA in edit mode
+                                    Item {
+                                        visible: groupWrapper.groupId === "smart"
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 3
+                                        implicitHeight: 42
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RippleButton {
+                                            anchors.fill: parent
+                                            buttonRadius: 21
+                                            padding: 0
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                            onClicked: root.store.addSmartFolder({
+                                                name: Translation.tr("New smart folder"),
+                                                icon: "folder_special",
+                                                hue: "violet",
+                                                scope: "everywhere",
+                                                conds: [{ id: "cd-" + Date.now(), field: "type", op: "is", value: "Image" }]
+                                            })
+                                            contentItem: Item {
+                                                anchors.fill: parent
+                                                Row {
+                                                    anchors.centerIn: parent
+                                                    spacing: 8
+                                                    MaterialSymbol { text: "folder_special"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                    StyledText { text: Translation.tr("New smart folder"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Dashed "+ New workspace" CTA in edit mode
+                                    Item {
+                                        visible: groupWrapper.groupId === "workspaces"
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 3
+                                        implicitHeight: 42
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RippleButton {
+                                            anchors.fill: parent
+                                            buttonRadius: 21
+                                            padding: 0
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                            onClicked: root.store.addWs()
+                                            contentItem: Item {
+                                                anchors.fill: parent
+                                                Row {
+                                                    anchors.centerIn: parent
+                                                    spacing: 8
+                                                    MaterialSymbol { text: "add"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                    StyledText { text: Translation.tr("New workspace"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Dashed "+ Add folder" CTA in edit mode (Places & custom groups)
+                                    Item {
+                                        id: addFolderBtnSlot
+                                        visible: groupWrapper.canPin
+                                        Layout.fillWidth: true
+                                        Layout.topMargin: 3
+                                        implicitHeight: 42
+
+                                        DashedBorder {
+                                            anchors.fill: parent
+                                            radius: 21
+                                            color: Qt.alpha(FileManagerStyle.colOutline, 0.5)
+                                            borderWidth: 1
+                                            dashLength: 5
+                                            gapLength: 4
+                                        }
+
+                                        RippleButton {
+                                            anchors.fill: parent
+                                            buttonRadius: 21
+                                            padding: 0
+                                            colBackground: "transparent"
+                                            colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                            onClicked: root.openPinFolderMenu(addFolderBtnSlot, groupWrapper.groupId)
+                                            contentItem: Item {
+                                                anchors.fill: parent
+                                                Row {
+                                                    anchors.centerIn: parent
+                                                    spacing: 8
+                                                    MaterialSymbol { text: "create_new_folder"; iconSize: 18; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                    StyledText { text: Translation.tr("Add folder"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurfaceVariant; anchors.verticalCenter: parent.verticalCenter }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                DropArea {
+                                    anchors.fill: parent
+                                    keys: ["fm-sidebar-group"]
+                                    onEntered: drag => {
+                                        if (!drag.source || !drag.source.isGroupDragWrapper || drag.source.visualIndex === undefined)
+                                            return;
+                                        const fromIdx = drag.source.visualIndex;
+                                        const toIdx = groupWrapper.visualIndex;
+                                        if (fromIdx !== toIdx && fromIdx >= 0 && toIdx >= 0)
+                                            editGroupsModel.items.move(fromIdx, toIdx);
+                                    }
+                                }
+                            }
+                        }
+
+                        StyledListView {
+                            id: editGroupsListView
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: contentHeight
+                            interactive: false
+                            spacing: 0
+                            cacheBuffer: 0
+                            model: editGroupsModel
+                            animatePopulate: false
+                            animateAppearance: !Appearance.reducedMotion
+                            animateMovement: !Appearance.reducedMotion
                         }
                     }
 
-                    // Bookmarks section
-                    M3ECollapsibleSection {
-                        visible: root.bookmarkRows.length > 0
+                    // Edit-mode bottom bar: "+ New group" + "Reset" (Sidebar.tsx:443-454)
+                    RowLayout {
+                        visible: root.editing
                         Layout.fillWidth: true
-                        title: Translation.tr("Bookmarks")
-                        collapsed: root.collapsed
+                        Layout.topMargin: 16
+                        spacing: 8
 
-                        M3ERailGroup {
-                            id: bookmarksGroup
+                        RippleButton {
                             Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.bookmarkRows
-                            dragOverIdx: root.indexOfKey(root.bookmarkRows, root.dragOverKey)
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => root.store.newTab(String(row.loc))
+                            implicitHeight: 40
+                            buttonRadius: 20
+                            padding: 0
+                            colBackground: FileManagerStyle.colSecondaryContainer
+                            colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                            onClicked: root.store.addSideGroup()
+
+                            contentItem: Item {
+                                anchors.fill: parent
+                                Row {
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    MaterialSymbol { text: "playlist_add"; iconSize: 18; color: FileManagerStyle.colOnSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
+                                    StyledText { text: Translation.tr("New group"); font.pixelSize: 13; font.weight: Font.Bold; color: FileManagerStyle.colOnSecondaryContainer; anchors.verticalCenter: parent.verticalCenter }
+                                }
+                            }
                         }
-                    }
 
-                    // Drives section
-                    M3ECollapsibleSection {
-                        visible: root.driveRows.length > 0
-                        Layout.fillWidth: true
-                        title: Translation.tr("Drives")
-                        collapsed: root.collapsed
+                        Item {
+                            implicitWidth: 96
+                            implicitHeight: 40
 
-                        M3ERailGroup {
-                            id: drivesGroup
-                            Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.driveRows
-                            dragOverIdx: root.indexOfKey(root.driveRows, root.dragOverKey)
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
-                        }
-                    }
+                            DashedBorder {
+                                anchors.fill: parent
+                                radius: 20
+                                color: Qt.alpha(FileManagerStyle.colOutline, 0.55)
+                                borderWidth: 1
+                                dashLength: 5
+                                gapLength: 4
+                            }
 
-                    // Devices section (external USB / phones)
-                    M3ECollapsibleSection {
-                        visible: root.deviceRows.length > 0
-                        Layout.fillWidth: true
-                        title: Translation.tr("Devices")
-                        collapsed: root.collapsed
+                            RippleButton {
+                                anchors.fill: parent
+                                buttonRadius: 20
+                                padding: 0
+                                colBackground: "transparent"
+                                colBackgroundHover: Qt.alpha(FileManagerStyle.colOnSurface, 0.06)
+                                onClicked: root.store.resetSidebar()
 
-                        M3ERailGroup {
-                            id: devicesGroup
-                            Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.deviceRows
-                            dragOverIdx: root.indexOfKey(root.deviceRows, root.dragOverKey)
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
-                            onTrailingTriggered: row => root.handleTrailingClick(row)
-                        }
-                    }
-
-                    // Network & cloud section
-                    M3ECollapsibleSection {
-                        Layout.fillWidth: true
-                        title: Translation.tr("Network & cloud")
-                        collapsed: root.collapsed
-
-                        M3ERailGroup {
-                            id: networkGroup
-                            Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.networkRows
-                            dragOverIdx: root.indexOfKey(root.networkRows, root.dragOverKey)
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
-                        }
-                    }
-
-                    // Phones linked with ii tools or paired with KDE Connect
-                    M3ECollapsibleSection {
-                        visible: root.phoneRows.length > 0
-                        Layout.fillWidth: true
-                        title: Translation.tr("Phone")
-                        collapsed: root.collapsed
-
-                        M3ERailGroup {
-                            id: phonesGroup
-                            Layout.fillWidth: true
-                            collapsed: root.collapsed
-                            currentLoc: root.currentLoc
-                            rows: root.phoneRows
-                            dragOverIdx: root.indexOfKey(root.phoneRows, root.dragOverKey)
-                            onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
-                            onTrailingTriggered: row => root.handleTrailingClick(row)
+                                contentItem: Item {
+                                    anchors.fill: parent
+                                    Row {
+                                        anchors.centerIn: parent
+                                        spacing: 6
+                                        MaterialSymbol { text: "restart_alt"; iconSize: 18; color: FileManagerStyle.colOnSurface; anchors.verticalCenter: parent.verticalCenter }
+                                        StyledText { text: Translation.tr("Reset"); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface; anchors.verticalCenter: parent.verticalCenter }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -846,8 +1725,168 @@ Item {
                 }
             ]
             onRowTriggered: row => root.handleRowClick(row)
-                            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
-                            onRowMiddleClicked: row => { if (row.loc) root.store.newTab(String(row.loc)); }
+            onRowContextRequested: (row, gx, gy) => root.showRowMenu(row, gx, gy)
+        }
+    }
+
+    // ── Native Linux / Wayland DropArea (internal & external drops onto Places/Drives/Trash) ─
+    DropArea {
+        id: sidebarDropArea
+        anchors.fill: parent
+        keys: ["text/uri-list"]
+        z: 30
+
+        function hasUriOffer(ev): bool {
+            if (!ev)
+                return false;
+            if (ev.hasUrls)
+                return true;
+            const fmts = ev.formats ?? [];
+            return fmts.indexOf("text/uri-list") !== -1;
+        }
+
+        function _uriToLocalPath(raw: string): string {
+            const s = String(raw ?? "").trim();
+            if (s.length === 0 || s.startsWith("#"))
+                return "";
+            let rest = "";
+            if (s.startsWith("file://localhost/"))
+                rest = s.slice(16);
+            else if (s.startsWith("file:///"))
+                rest = s.slice(7);
+            else if (s.startsWith("file://"))
+                rest = s.slice(7);
+            else
+                return "";
+            try {
+                rest = decodeURIComponent(rest);
+            } catch (e) {}
+            return rest.startsWith("/") ? rest : "";
+        }
+
+        function extractPaths(drop): var {
+            const out = [];
+            const seen = {};
+            const add = raw => {
+                const p = _uriToLocalPath(raw);
+                if (p.length > 0 && !seen[p]) {
+                    seen[p] = true;
+                    out.push(p);
+                }
+            };
+            const urls = drop.urls ?? [];
+            for (let i = 0; i < urls.length; i++)
+                add(urls[i]);
+            if (out.length === 0 && typeof drop.getDataAsString === "function") {
+                const text = String(drop.getDataAsString("text/uri-list") ?? "");
+                const lines = text.split(/\r?\n/);
+                for (let i = 0; i < lines.length; i++)
+                    add(lines[i]);
+            }
+            if (out.length === 0 && root.store?.dragActive) {
+                const localPaths = root.store.dragPaths ?? [];
+                for (let i = 0; i < localPaths.length; i++) {
+                    const p = String(localPaths[i] ?? "");
+                    if (p.length > 0 && !seen[p]) {
+                        seen[p] = true;
+                        out.push(p);
+                    }
+                }
+            }
+            return out;
+        }
+
+        function _handleMove(drag): void {
+            if (!root.dragSurface || !sidebarDropArea.hasUriOffer(drag)) {
+                root.clearDropHover();
+                drag.accepted = false;
+                return;
+            }
+            const pt = sidebarDropArea.mapToItem(root.dragSurface, drag.x, drag.y);
+            const hit = root.hitTestDrop(pt.x, pt.y);
+            if (!hit || !hit.dest) {
+                // Keep drag.accepted = true so onPositionChanged keeps firing across sidebar rows
+                drag.accepted = true;
+                return;
+            }
+            if (hit.kind === "pin") {
+                drag.accept(Qt.LinkAction);
+                return;
+            }
+            drag.accept(hit.kind === "trash" ? Qt.MoveAction : (drag.proposedAction === Qt.MoveAction ? Qt.MoveAction : Qt.CopyAction));
+        }
+
+        onEntered: drag => sidebarDropArea._handleMove(drag)
+        onPositionChanged: drag => sidebarDropArea._handleMove(drag)
+        onExited: root.clearDropHover()
+        onDropped: drop => {
+            if (!root.dragSurface) {
+                drop.accepted = false;
+                return;
+            }
+            const pt = sidebarDropArea.mapToItem(root.dragSurface, drop.x, drop.y);
+            const hit = root.hitTestDrop(pt.x, pt.y);
+            root.clearDropHover();
+            if (!hit || !hit.dest) {
+                drop.accepted = false;
+                return;
+            }
+            const paths = sidebarDropArea.extractPaths(drop);
+            if (paths.length === 0) {
+                drop.accepted = false;
+                return;
+            }
+            const internal = !!(root.store?.dragActive);
+
+            if (hit.kind === "pin") {
+                const targetGroup = String(hit.dest || "places");
+                const toPin = internal ? (root.store?.dragFolderPaths ?? []) : paths;
+                if (toPin.length === 0) {
+                    drop.accepted = false;
+                    return;
+                }
+                for (let i = 0; i < toPin.length; i++)
+                    root.store.pinFolderToGroup(String(toPin[i]), targetGroup);
+                drop.accept(Qt.LinkAction);
+                return;
+            }
+
+            if (hit.kind === "trash") {
+                FileOps.trash(paths, null);
+                drop.accept(Qt.MoveAction);
+                return;
+            }
+            if (hit.kind === "phone") {
+                root.ui.sendToPhone(hit.phone, paths);
+                drop.accept(Qt.CopyAction);
+                return;
+            }
+
+            const dest = String(hit.dest);
+            const sameRoot = FileManagerService.rootMountOf(paths[0]) === FileManagerService.rootMountOf(dest);
+            const doCopy = internal
+                ? (root.store.dragCopyMode || drop.proposedAction === Qt.CopyAction || !sameRoot)
+                : (drop.proposedAction !== Qt.MoveAction);
+            const op = doCopy ? "copy" : "move";
+            const filtered = [];
+            for (let i = 0; i < paths.length; i++) {
+                const p = paths[i];
+                if (p === dest || dest.startsWith(p + "/"))
+                    continue;
+                const sl = p.lastIndexOf("/");
+                const par = sl <= 0 ? "/" : p.slice(0, sl);
+                if (op === "move" && par === dest)
+                    continue;
+                filtered.push(p);
+            }
+            if (filtered.length === 0) {
+                drop.accepted = false;
+                return;
+            }
+            if (internal && op === "move")
+                root.store.setSel([], "");
+            FileOps.transfer(op, filtered, dest, null);
+            drop.accept(op === "move" ? Qt.MoveAction : Qt.CopyAction);
         }
     }
 }

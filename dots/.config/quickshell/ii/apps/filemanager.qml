@@ -38,6 +38,11 @@ ApplicationWindow {
     color: FileManagerStyle.colSurface
 
     // The helper ends with the process, so closing in the middle of a copy would leave it half done
+    readonly property bool textFieldFocused: {
+        const item = root.activeFocusItem;
+        return !!item && item.cursorPosition !== undefined && item.text !== undefined;
+    }
+
     property bool quitting: false
 
     function finish(): void {
@@ -47,6 +52,7 @@ ApplicationWindow {
     }
 
     onActiveChanged: {
+        TransferService.windowFocused = root.active;
         if (root.active)
             FileManagerService.loadIiLinkPhones();
     }
@@ -82,9 +88,19 @@ ApplicationWindow {
 
     FileManagerStore {
         id: store
-        onNavigationChanged: gcTimer.restart()
+        onNavigationChanged: {
+            gcTimer.restart();
+            Qt.callLater(() => {
+                if (!root.textFieldFocused && !store.activeRenameInput) {
+                    const fv = panesHost.activeFolderView();
+                    if (fv)
+                        fv.forceActiveFocus();
+                }
+            });
+        }
         onTabSwitched: gcTimer.restart()
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
+        onTypeToSearchRequested: ch => toolbar.focusSearchWithText(ch)
 
         onDragMoved: (winX, winY, copyMode) => {
             // Past the window's edge the drag is handed to the system, so other programs can take the files
@@ -126,6 +142,11 @@ ApplicationWindow {
 
             if (hit.kind === "phone") {
                 fileUi.sendToPhone(hit.phone, paths);
+                return;
+            }
+            if (hit.kind === "pin") {
+                for (const path of store.dragFolderPaths)
+                    store.pinFolderToGroup(path, hit.dest);
                 return;
             }
             if (!hit.dest)
@@ -195,12 +216,49 @@ ApplicationWindow {
         }
     }
 
-    Component.onCompleted: FileManagerService.loadRoots(null)
+    onWidthChanged: windowGeometrySave.restart()
+    onHeightChanged: windowGeometrySave.restart()
+    Timer {
+        id: windowGeometrySave
+        interval: 350
+        onTriggered: {
+            if (store.prefsLoaded && root.visibility === Window.Windowed)
+                store.saveWindowGeometry(root.width, root.height);
+        }
+    }
+    Connections {
+        target: store
+        function onPrefsLoadedChanged() {
+            if (!store.prefsLoaded || root.visibility !== Window.Windowed)
+                return;
+            if (store.windowWidth >= root.minimumWidth)
+                root.width = Math.min(Screen.width || 1920, store.windowWidth);
+            if (store.windowHeight >= root.minimumHeight)
+                root.height = Math.min(Screen.height || 1080, store.windowHeight);
+        }
+    }
+
+    Component.onCompleted: {
+        TransferService.windowFocused = root.active;
+        FileManagerService.loadRoots(null);
+        FileManagerService.loadRcloneRemotes(null);
+    }
 
     // Reclaim destroyed Loader subtrees and textures promptly after page/tab switches.
+    // Two-pass GC collects deleteLater QObjects first, then JS wrappers so jemalloc memtrim returns RAM to OS.
     Timer {
         id: gcTimer
         interval: 280
+        repeat: false
+        onTriggered: {
+            gc();
+            gcFollowupTimer.restart();
+        }
+    }
+
+    Timer {
+        id: gcFollowupTimer
+        interval: 1200
         repeat: false
         onTriggered: gc()
     }
@@ -217,6 +275,10 @@ ApplicationWindow {
             root.requestActivate();
         }
 
+        function openPath(path: string): void {
+            open(path);
+        }
+
         function openTab(path: string): void {
             const target = String(path ?? "").trim();
             store.newTab(target.length > 0 ? target : "home");
@@ -224,8 +286,48 @@ ApplicationWindow {
             root.requestActivate();
         }
 
+        function revealItem(path: string): void {
+            const target = String(path ?? "").trim();
+            if (target.length > 0)
+                store.revealItem(target, false);
+            root.raise();
+            root.requestActivate();
+        }
+
+        function showProperties(path: string): void {
+            const target = String(path ?? "").trim();
+            if (target.length > 0)
+                store.revealItem(target, true);
+            root.raise();
+            root.requestActivate();
+        }
+
         function quit(): void {
             root.requestClose();
+        }
+
+        function setWindowSize(w: int, h: int): void {
+            if (w >= 880) root.width = w;
+            if (h >= 560) root.height = h;
+        }
+
+        function screenshot(path: string): void {
+            const out = String(path || "/tmp/fm-shot.png").trim();
+            windowSurface.grabToImage(result => {
+                result.saveToFile(out);
+            });
+        }
+
+        function showOnboarding(): void {
+            store.openOnboardingWelcome();
+            root.raise();
+            root.requestActivate();
+        }
+
+        function startTour(): void {
+            store.startOnboardingTour();
+            root.raise();
+            root.requestActivate();
         }
     }
 
@@ -238,6 +340,11 @@ ApplicationWindow {
     Shortcut { enabled: !fileUi.modal; sequence: "Alt+Right"; onActivated: store.forward() }
     Shortcut { enabled: !fileUi.modal; sequence: "Alt+Up"; onActivated: store.up() }
 
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+Shift+T"; onActivated: store.reopenClosedTab() }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+Tab"; onActivated: store.cycleTab(1) }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+Shift+Tab"; onActivated: store.cycleTab(-1) }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+,"; onActivated: store.navigate(store.currentLocation === "settings" ? "home" : "settings") }
+
     ScreenFitScale {
         anchors.fill: parent
         screen: root.screen
@@ -245,6 +352,30 @@ ApplicationWindow {
         Item {
             id: windowSurface
             anchors.fill: parent
+            focus: true
+
+            // Window-level type-to-search / type-ahead fallback: ensures typing works immediately
+            // even after clicking a sidebar destination, tab, or toolbar button.
+            Keys.onPressed: event => {
+                if (fileUi.modal || root.textFieldFocused)
+                    return;
+                const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+                const alt = (event.modifiers & Qt.AltModifier) !== 0;
+                const meta = (event.modifiers & Qt.MetaModifier) !== 0;
+                if (ctrl || alt || meta)
+                    return;
+                if (!event.text || event.text.length !== 1 || event.text.charCodeAt(0) <= 32)
+                    return;
+                const fv = panesHost.activeFolderView();
+                if (!fv)
+                    return;
+                if (store.searchOnType) {
+                    toolbar.focusSearchWithText(event.text);
+                } else {
+                    fv._jumpTypeAhead(event.text);
+                }
+                event.accepted = true;
+            }
 
             // Main M3E window frame matching App.tsx (Sidebar + TabBar/Toolbar/Panes/Details).
             RowLayout {
@@ -257,9 +388,10 @@ ApplicationWindow {
                     id: sidebar
                     Layout.fillHeight: true
                     store: store
+                    menuHost: contextMenu
                     dragSurface: windowSurface
                     ui: fileUi
-                    forceCollapsed: root.width < 1100
+                    forceCollapsed: root.width < 1100 && !store.sideEdit
                 }
 
                 // ── Main content column ─────────────────────────────────
@@ -369,6 +501,8 @@ ApplicationWindow {
                             store: root.fmStore
                             onAddressEntered: uri => fileUi.mountNet(uri)
                         }
+
+
                     }
                 }
             }
@@ -439,6 +573,19 @@ ApplicationWindow {
             }
 
             // Window-level overlays (0 RAM when closed via internal Loaders)
+            Loader {
+                id: onboardingLoader
+                anchors.fill: parent
+                z: 8500
+                active: store.onboardingMode !== ""
+                onActiveChanged: if (!active) gcTimer.restart()
+                sourceComponent: FileManagerOnboarding {
+                    store: root.fmStore
+                    sidebarTarget: sidebar
+                    contentTarget: panesHost
+                }
+            }
+
             M3EGroupedMenu {
                 id: contextMenu
                 mirrored: Translation.isRtl

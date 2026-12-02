@@ -8,6 +8,7 @@ import qs.modules.common.widgets
 import ".."
 import "../git"
 import "../home"
+import "../hubs"
 
 /**
  * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.
@@ -89,14 +90,23 @@ Item {
                     return h.length > 0 ? String(h[i] || "home") : "home";
                 }
                 readonly property bool isActive: root.activePaneIndex === index
-                readonly property bool isFolderPage: loc !== "home" && loc !== "repos"
-                readonly property var folderViewItem: folderLoader.item
+                readonly property bool isSmartPage: loc.startsWith("smart:")
+                readonly property bool isSpaceLensPage: loc === "spacelens"
+                readonly property bool isFolderPage: loc !== "home" && loc !== "repos" && loc !== "settings" && !isSmartPage && !isSpaceLensPage && loc !== "games" && loc !== "rules" && loc !== "workspaces"
+                readonly property var folderViewItem: isSmartPage ? (smartLoader.item ? smartLoader.item.folderViewItem : null) : folderLoader.item
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 radius: FileManagerStyle.radiusPane
                 color: FileManagerStyle.colSurfaceLow
                 clip: true
+
+                CornerCutouts {
+                    anchors.fill: parent
+                    radius: FileManagerStyle.radiusPane
+                    color: FileManagerStyle.colSurface
+                    z: 50
+                }
 
                 function updateDropHover(winX: real, winY: real): var {
                     if (!folderLoader.item)
@@ -306,6 +316,67 @@ Item {
                                 font.pixelSize: 13
                                 font.variableAxes: FileManagerStyle.axesCondensed
                                 color: FileManagerStyle.colSubtext
+                            }
+                        }
+
+                        Loader {
+                            id: smartLoader
+                            anchors.fill: parent
+                            active: paneBox.isSmartPage
+                            sourceComponent: SmartView {
+                                store: root.store
+                                ui: root.ui
+                                menuHost: root.menuHost
+                                dragSurface: root.dragSurface
+                                paneIndex: paneBox.index
+                                active: paneBox.isActive
+                                split: root.split
+                                otherIndex: root.split ? (1 - paneBox.index) : -1
+                                onTrashMutated: root.trashMutated()
+                            }
+                        }
+
+                        Loader {
+                            id: spaceLensLoader
+                            anchors.fill: parent
+                            active: paneBox.isSpaceLensPage
+                            sourceComponent: SpaceLensView {
+                                store: root.store
+                                paneIndex: paneBox.index
+                                onTrashMutated: root.trashMutated()
+                            }
+                        }
+
+                        Loader {
+                            id: workspacesLoader
+                            anchors.fill: parent
+                            active: paneBox.loc === "workspaces"
+                            sourceComponent: WorkspacesView {
+                                store: root.store
+                                menuHost: root.menuHost
+                                paneIndex: paneBox.index
+                            }
+                        }
+
+                        Loader {
+                            id: rulesLoader
+                            anchors.fill: parent
+                            active: paneBox.loc === "rules"
+                            sourceComponent: RulesView {
+                                store: root.store
+                                menuHost: root.menuHost
+                                paneIndex: paneBox.index
+                            }
+                        }
+
+                        Loader {
+                            id: gamesLoader
+                            anchors.fill: parent
+                            active: paneBox.loc === "games"
+                            sourceComponent: GamesView {
+                                store: root.store
+                                menuHost: root.menuHost
+                                paneIndex: paneBox.index
                             }
                         }
                     }

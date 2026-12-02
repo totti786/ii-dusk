@@ -5,6 +5,7 @@ import Quickshell
 import qs
 import qs.modules.common
 import qs.services
+import qs.modules.common.functions
 
 // Compatibility-first facade. Touch gestures keep their public API while the
 // Search consumes this shell-wide registry as its single action source.
@@ -64,7 +65,7 @@ Singleton {
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
             gamecenter: ["game center", "games", "gaming", "steam", "proton", "wine", "dxvk", "emulators", "launcher", "jogos", "juegos"],
             gallery: ["gallery", "image viewer", "pictures", "viewer", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
-            filemanager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
+            fileManager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
         };
         return base.concat(extras[action.id] ?? []);
     }
@@ -89,7 +90,6 @@ Singleton {
         { id: "anki", name: "Anki Review", icon: "style", category: "shell", searchable: true, enabled: () => true },
         { id: "mediator", name: "Mediator", icon: "movie", category: "shell", searchable: true, enabled: () => true },
         { id: "books", name: "Books", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
-        { id: "fileManager", name: "Files", icon: "folder", category: "shell", searchable: true, enabled: () => true },
         { id: "audioPlayer", name: "Audio Player", icon: "headphones", category: "shell", searchable: true, enabled: () => true },
         { id: "camera", name: "Camera", icon: "photo_camera", category: "shell", searchable: true, enabled: () => true },
         { id: "audioRecorder", name: "Audio Recorder", icon: "mic", category: "shell", searchable: true, enabled: () => true },
@@ -106,14 +106,37 @@ Singleton {
         { id: "quran", name: "Quran", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
         { id: "health", name: "System Health", icon: "monitor_heart", category: "shell", searchable: true, enabled: () => true },
         { id: "gamecenter", name: "Games", icon: "sports_esports", category: "shell", searchable: true, enabled: () => Config.options.gameCenterApp?.enable ?? true },
-        { id: "gallery", name: "Gallery", icon: "photo_library", category: "shell", searchable: true, enabled: () => Config.options.galleryApp?.enable ?? true },
-        // "fileManager" above opens the same app, so this twin is not listed
-        { id: "filemanager", name: "File Manager", icon: "folder_open", category: "shell", searchable: true, enabled: () => false },
+        {
+            id: "gallery",
+            name: "Gallery",
+            icon: "photo_library",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-gallery-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.galleryApp?.enable ?? true
+        },
+        {
+            id: "fileManager",
+            name: "File Manager",
+            icon: "folder_open",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.fileManagerApp?.enable ?? true
+        },
         { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "filemanager", "vitals"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),

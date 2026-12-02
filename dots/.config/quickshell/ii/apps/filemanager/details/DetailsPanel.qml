@@ -51,14 +51,20 @@ M3ESideSheetSlot {
         if (root.selectedObjects.length > 0)
             return null;
         const list = FileManagerService.roots ?? [];
+        const target = root.loc === "spacelens"
+            ? (String(root.store?.lensRoot ?? "") || "/")
+            : root.loc;
         for (let i = 0; i < list.length; i++) {
-            if (list[i].mount === root.loc)
+            if (list[i].mount === target)
                 return list[i];
         }
-        return null;
+        return (root.loc === "spacelens" && list.length > 0) ? list[0] : null;
     }
 
     readonly property string contextMode: {
+        if (root.loc === "workspaces") return "workspaces";
+        if (root.loc === "rules") return "rules";
+        if (root.loc === "games") return "games";
         if (root.singleItem) return "item";
         if (root.selectedObjects.length > 1) return "multi";
         if (root.currentDiskRoot) return "disk";
@@ -80,6 +86,12 @@ M3ESideSheetSlot {
         return Translation.tr("This directory");
     }
 
+    readonly property string contextKey: {
+        if (root.singleItem) return "item:" + String(root.singleItem.path ?? "");
+        if (root.selectedObjects.length > 1) return "multi:" + root.selectedObjects.length;
+        return root.contextMode + ":" + root.loc + ":" + String(root.store?.repoSel ?? "");
+    }
+
     onCanEnlargeChanged: if (!canEnlarge && wide) wide = false
 
     open: root.store?.detailsVisible ?? false
@@ -98,6 +110,14 @@ M3ESideSheetSlot {
             radius: FileManagerStyle.radiusPane
             color: FileManagerStyle.colSurfaceHigh
             clip: true
+
+            // Mask all 4 rounded corners over scrolled body content (0 FBO overhead)
+            CornerCutouts {
+                anchors.fill: parent
+                radius: FileManagerStyle.radiusPane
+                color: FileManagerStyle.colSurface
+                z: 50
+            }
 
             ColumnLayout {
                 anchors.fill: parent
@@ -209,32 +229,81 @@ M3ESideSheetSlot {
                     }
                 }
 
-                // ── Scrollable Contextual Body ──────────────────────────
-                Flickable {
-                    id: detailsFlick
+                // ── Scrollable Contextual Body (with rounded top/bottom viewport mask) ─
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    contentWidth: width
-                    contentHeight: bodyHost.implicitHeight + 24
-                    boundsBehavior: Flickable.StopAtBounds
                     clip: true
 
-                    TouchpadScrollHandler {
-                        flickable: detailsFlick
+                    CornerCutouts {
+                        anchors.fill: parent
+                        radius: FileManagerStyle.radiusPane
+                        color: FileManagerStyle.colSurfaceHigh
+                        z: 50
                     }
 
-                    ScrollBar.vertical: StyledScrollBar {}
+                    Flickable {
+                        id: detailsFlick
+                        anchors.fill: parent
+                        contentWidth: width
+                        contentHeight: bodyHost.implicitHeight + 24
+                        boundsBehavior: Flickable.StopAtBounds
+                        clip: true
 
-                    Item {
-                        id: bodyHost
-                        x: 16
-                        width: Math.max(0, detailsFlick.width - 32)
-                        implicitHeight: activeViewLoader.item ? activeViewLoader.item.implicitHeight : 0
+                        TouchpadScrollHandler {
+                            flickable: detailsFlick
+                        }
+
+                        ScrollBar.vertical: StyledScrollBar {}
+
+                        Item {
+                            id: bodyHost
+                            x: 16
+                            width: Math.max(0, detailsFlick.width - 32)
+                            implicitHeight: activeViewLoader.item ? activeViewLoader.item.implicitHeight : 0
+
+                        property real shiftY: 0
+                        transform: Translate { y: bodyHost.shiftY }
+
+                        ParallelAnimation {
+                            id: detailsSwapAnim
+                            NumberAnimation {
+                                target: bodyHost
+                                property: "opacity"
+                                from: 0.35
+                                to: 1.0
+                                duration: 200
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                target: bodyHost
+                                property: "shiftY"
+                                from: 10
+                                to: 0
+                                duration: 260
+                                easing.type: Easing.BezierSpline
+                                easing.bezierCurve: Appearance.animationCurves.emphasizedDecel
+                            }
+                        }
+
+                        Connections {
+                            target: root
+                            function onContextKeyChanged() {
+                                detailsFlick.contentY = 0;
+                                if (FileManagerStyle.reducedMotion) {
+                                    bodyHost.opacity = 1.0;
+                                    bodyHost.shiftY = 0;
+                                    return;
+                                }
+                                detailsSwapAnim.restart();
+                            }
+                        }
 
                         Loader {
                             id: activeViewLoader
                             width: parent.width
                             sourceComponent: {
+                                if (root.contextMode === "workspaces" || root.contextMode === "rules" || root.contextMode === "games") return compHub;
                                 if (root.contextMode === "item") return compItem;
                                 if (root.contextMode === "multi") return compMulti;
                                 if (root.contextMode === "disk") return compDisk;
@@ -247,6 +316,7 @@ M3ESideSheetSlot {
                 }
             }
         }
+    }
     }
 
     Component {
@@ -298,6 +368,14 @@ M3ESideSheetSlot {
         id: compRepo
         RepoDetails {
             store: root.store
+        }
+    }
+
+    Component {
+        id: compHub
+        HubDetails {
+            store: root.store
+            hubKind: root.contextMode
         }
     }
 }

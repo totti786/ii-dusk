@@ -768,6 +768,19 @@ report_matugen_failure() {
 # colors.json is written, so the icons rebuild alongside the rest of the apply rather than after it.
 # It goes before refine_wal_palette: the recolor reads only colors.json and runs detached, so there is no
 # reason for it to wait for the palette refinement.
+render_filemanager_branding_in_background() {
+    local fm_script="$SCRIPT_DIR/../filemanager/render_branding.py"
+    local gal_script="$SCRIPT_DIR/../gallery/render_icon.py"
+    for script in "$fm_script" "$gal_script"; do
+        [[ -f "$script" ]] || continue
+        if command -v setsid >/dev/null 2>&1; then
+            setsid -f python3 "$script" >/dev/null 2>&1 </dev/null
+        else
+            nohup python3 "$script" >/dev/null 2>&1 </dev/null &
+        fi
+    done
+}
+
 recolor_icons_if_themed() {
     [[ "$(jq -r '.appearance.icons.enableThemed' "${SHELL_CONFIG_FILE:-$HOME/.config/illogical-impulse/config.json}" 2>/dev/null)" == "true" ]] || return 0
     recolor_icons_in_background
@@ -936,6 +949,7 @@ switch() {
         apply_color_overrides_flat "$mode_flag"
         echo "[switchwall] Applied theme: $type_flag"
         if [[ -z "$colors_only_flag" && "$(jq -r '.appearance.icons.enableThemed' "$SHELL_CONFIG_FILE" 2>/dev/null)" == "true" ]]; then recolor_icons_in_background; fi
+        if [[ -z "$colors_only_flag" ]]; then render_filemanager_branding_in_background; fi
         "$SCRIPT_DIR"/applycolor.sh
     else
         matugen_exit_code=0
@@ -1000,6 +1014,7 @@ switch() {
             rm -f "$material_scss.tmp"
             echo "[switchwall] Color generation skipped; preserving the previous terminal palette." >&2
         fi
+        if [[ -z "$colors_only_flag" ]]; then render_filemanager_branding_in_background; fi
         "$SCRIPT_DIR"/applycolor.sh
     fi
 }

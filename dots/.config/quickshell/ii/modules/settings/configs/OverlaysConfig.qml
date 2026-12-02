@@ -32,7 +32,52 @@ Item {
     property bool modesKeybindFound: true
     property bool galleryIsDefaultViewer: false
     property bool galleryDefaultBusy: false
+    property int fmBrandingRev: 0
+    property int galleryBrandingRev: 0
+    readonly property string fmBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/render_branding.py`
+    readonly property string fmGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
+    readonly property string galleryBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/render_icon.py`
+    readonly property string galleryGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
+
+    function refreshFileManagerBranding() {
+        if (!fmBrandingProc.running)
+            fmBrandingProc.running = true;
+        if (!galleryBrandingProc.running)
+            galleryBrandingProc.running = true;
+    }
+
+    Timer {
+        id: fmBrandingDebounce
+        interval: 350
+        repeat: false
+        onTriggered: overlaysConfigRoot.refreshFileManagerBranding()
+    }
+
+    Connections {
+        target: Appearance.colors
+        function onColPrimaryChanged() { fmBrandingDebounce.restart(); }
+    }
+
+    Process {
+        id: fmBrandingProc
+        running: true
+        command: ["python3", overlaysConfigRoot.fmBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                overlaysConfigRoot.fmBrandingRev += 1;
+        }
+    }
+
+    Process {
+        id: galleryBrandingProc
+        running: true
+        command: ["python3", overlaysConfigRoot.galleryBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                overlaysConfigRoot.galleryBrandingRev += 1;
+        }
+    }
 
     function toggleGalleryDefaultViewer() {
         if (galleryDefaultProc.running)
@@ -79,9 +124,9 @@ Item {
             Layout.leftMargin: 4
             spacing: 0
 
-            readonly property int loaded: [shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw, shelf.usage, shelf.modes, shelf.email]
+            readonly property int loaded: [shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw, shelf.usage, shelf.modes, shelf.email, shelf.calendar, shelf.gallery, shelf.fileManager]
                 .filter(card => card.visible && card.checked).length
-            readonly property int total: overlaysConfigRoot.modesAvailable ? 7 : 6
+            readonly property int total: overlaysConfigRoot.modesAvailable ? 10 : 9
 
             StyledText {
                 text: Translation.tr("Apps")
@@ -117,6 +162,9 @@ Item {
             property alias usage: usageCard
             property alias modes: modesCard
             property alias email: emailCard
+            property alias calendar: calendarCard
+            property alias gallery: galleryCard
+            property alias fileManager: fileManagerCard
 
             AppCard {
                 id: notesCard
@@ -443,6 +491,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "tertiary"
                 symbol: "photo_library"
+                customLogoSource: `file://${overlaysConfigRoot.galleryGeneratedLogoPath}?r=${overlaysConfigRoot.galleryBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
                 shape: MaterialShape.Shape.Cookie9Sided
                 title: Translation.tr("Gallery")
                 summary: Translation.tr("Standalone photo & video gallery with Albums and ii tools Phone Gallery. Runs in its own process and frees all RAM on close.")
@@ -592,6 +642,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "primary"
                 symbol: "folder_open"
+                customLogoSource: `file://${overlaysConfigRoot.fmGeneratedLogoPath}?r=${overlaysConfigRoot.fmBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`
                 shape: MaterialShape.Shape.Sunny
                 title: Translation.tr("File Manager")
                 summary: Translation.tr("Opened by every file manager shortcut and frees its memory on close. Switch off to use the shell's own Files window.")

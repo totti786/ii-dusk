@@ -985,6 +985,7 @@ QtObject {
 
     property bool _rescanPending: false
     property bool _prefsLoaded: false
+    property string _pendingExternalTarget: ""
 
     function loadPrefs(content): void {
         try {
@@ -1115,6 +1116,41 @@ QtObject {
             store._prefsLoaded = true;
             if (!store.loadedOnce)
                 store.rescan();
+        }
+    }
+
+    property Process _externalDirProc: Process {
+        id: externalDirProc
+        property string targetPath: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const data = JSON.parse(this.text || "{}");
+                    if (!data.ok || !Array.isArray(data.items) || data.items.length === 0)
+                        return;
+                    if (!store.viewerOpen || store.viewerSource !== "local")
+                        return;
+                    const reqTarget = externalDirProc.targetPath;
+                    if (reqTarget !== store._pendingExternalTarget)
+                        return;
+                    const curItem = (store.viewerIndex >= 0 && store.viewerIndex < store.viewerList.length)
+                        ? store.viewerList[store.viewerIndex]
+                        : null;
+                    const curPath = curItem ? String(curItem.path || "") : "";
+                    if (curPath !== reqTarget && curPath !== String(data.target || ""))
+                        return;
+                    const ordered = store.sortOrder === "asc"
+                        ? data.items.slice().reverse()
+                        : data.items;
+                    const idx = ordered.findIndex(it => it.path === data.target || it.path === reqTarget);
+                    if (idx < 0)
+                        return;
+                    store.viewerList = ordered;
+                    store.viewerIndex = idx;
+                } catch (e) {
+                    console.warn("[Gallery] Failed to parse external dir scan:", e);
+                }
+            }
         }
     }
 

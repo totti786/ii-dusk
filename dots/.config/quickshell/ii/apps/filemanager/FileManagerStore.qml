@@ -34,21 +34,57 @@ QtObject {
     property var folderViews: ({})            // { path: { view, tile, sort, dir } }
     property bool showFolderSizes: false
     property var savedServers: []             // [{ uri, label, protocol, username, domain }]
+    property int windowWidth: 0
+    property int windowHeight: 0
+    property bool detailsWide: false
+    property var sidebarSections: ({ places: true, drives: true, network: true })
+    property string defaultSort: "name"       // "name" | "size" | "mtime" | "kind"
+    property int defaultSortDir: 1            // 1 (asc) | -1 (desc)
+    property bool smoothScroll: true
+    property bool searchOnType: false
+    signal typeToSearchRequested(string ch)
+    property string startupBehavior: "home"   // "home" | "restore"
+    property bool continueLastLocation: false
+    property string lastLocation: ""
+    property var savedTabs: []                // array of paths for startup restore
+    property bool rememberFolderView: true   // per-folder view/sort/dir/tile memory
+    property var pinnedFolders: []            // array of absolute folder paths
+    property var placesOrder: []              // custom order of Places IDs/paths
+    property var recentSearches: []           // up to 10 recent search strings
+    property var savedTabHistory: []          // [{ history: [...], idx: n }] per saved tab (session restore)
+    property var sidebarGroups: defaultSidebarGroups() // [{ id, title, hidden, custom, order:[], hiddenRows:[], pins:[] }]
+    property var smartFolders: defaultSmartFolders()   // [{ id: "smart:...", name, icon, hue, scope, recursive, includeFolders, conds: [{ id, field, op, value }] }]
+    property var workspaces: defaultWorkspaces()       // [{ id, name, desc, icon, hue, items:[], columns:[], notes }]
+    property var rules: defaultRules()                 // [{ id, name, enabled, event, schedule, folder, recursive, conds:[], actions:[], runsToday, total, last, history:[], hue }]
+    property var games: []                             // [{ id, title, source, platform, runner, file, folder, size, playtime, last, hue, genre, appid, launch, fav }]
+    property bool onboardingSeen: false                // First-run welcome card & guided tour (opens once)
 
     // ── Live session UI state ───────────────────────────────────────────
+    property string onboardingMode: ""                 // "" | "welcome" | "tour"
     property var tabs: []
     property string activeTabId: ""
     property var activeItems: []              // current active FolderView's visible items
     property var clip: null                   // { paths: [...], op: "copy" | "cut" } | null
     property bool editHome: false
+    property bool sideEdit: false
     property string repoSel: ""               // selected repo path/id when loc === "repos"
+    property string wsSel: ""                 // selected workspace id when loc === "workspaces"
+    property string ruleSel: ""               // selected rule id when loc === "rules"
+    property string gameSel: ""               // selected game id when loc === "games"
+    property var playingGame: null            // { id, title, since, pid } | null
+    property string lensRoot: ""              // selected drive mount when loc === "spacelens"
     property var toast: null                  // { id, text, icon, undoLabel, undoFn } | null
     property bool prefsLoaded: false
     property bool connectServerOpen: false
+    property bool settingsOpen: false
+    property var activeRenameInput: null   // live TextInput of the open inline rename
+    property string pendingRevealPath: ""  // Phase 14A: select & scroll to item after folder loads
+    property bool pendingOpenDetails: false
 
     // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
     property bool dragActive: false
     property var dragPaths: []
+    property var dragFolderPaths: []
     property string dragLabel: ""
     property string dragSourcePaneId: ""
     property real dragWindowX: 0
@@ -60,11 +96,12 @@ QtObject {
     signal dragDropped(real winX, real winY, bool copyMode)
     signal dragEnded()
 
-    function startDrag(paths, label: string, sourcePaneId: string, winX: real, winY: real, copyMode: bool): void {
+    function startDrag(paths, label: string, sourcePaneId: string, winX: real, winY: real, copyMode: bool, folders): void {
         const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
         if (list.length === 0)
             return;
         store.dragPaths = list;
+        store.dragFolderPaths = folders;
         store.dragLabel = String(label ?? "");
         store.dragSourcePaneId = String(sourcePaneId ?? "");
         store.dragWindowX = winX;
@@ -99,6 +136,7 @@ QtObject {
             return;
         store.dragActive = false;
         store.dragPaths = [];
+        store.dragFolderPaths = [];
         store.dragLabel = "";
         store.dragSourcePaneId = "";
         store.dragCopyMode = false;
@@ -121,8 +159,231 @@ QtObject {
         recent: { name: "Recent", icon: "schedule" },
         starred: { name: "Starred", icon: "star" },
         trash: { name: "Trash", icon: "delete" },
-        repos: { name: "Repositories", icon: "commit" }
+        repos: { name: "Repositories", icon: "commit" },
+        games: { name: "Games", icon: "sports_esports" },
+        rules: { name: "Rules", icon: "automation" },
+        spacelens: { name: "Space Lens", icon: "donut_large" },
+        workspaces: { name: "Workspaces", icon: "workspaces" },
+        settings: { name: "Settings", icon: "tune" }
     })
+
+    function defaultSmartFolders(): var {
+        const home = FileUtils.trimFileProtocol(Directories.home) || "/home";
+        const dl = FileUtils.trimFileProtocol(Directories.downloads) || (home + "/Downloads");
+        return [
+            {
+                id: "smart:recent-downloads",
+                name: Translation.tr("Recent downloads · 7d"),
+                icon: "download",
+                hue: "blue",
+                scope: dl,
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-dl-age", field: "age", op: "newer than", value: "7" }
+                ]
+            },
+            {
+                id: "smart:large-files",
+                name: Translation.tr("Large files · >100 MB"),
+                icon: "weight",
+                hue: "amber",
+                scope: "everywhere",
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-lg-sz", field: "size", op: "larger than", value: "100" }
+                ]
+            },
+            {
+                id: "smart:recent-docs",
+                name: Translation.tr("Documents & PDFs · 30d"),
+                icon: "description",
+                hue: "rose",
+                scope: "everywhere",
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-doc-type", field: "type", op: "is", value: "Document" },
+                    { id: "cd-doc-age", field: "age", op: "newer than", value: "30" }
+                ]
+            },
+            {
+                id: "smart:images",
+                name: Translation.tr("Images & screenshots"),
+                icon: "image",
+                hue: "tertiary",
+                scope: "everywhere",
+                recursive: true,
+                includeFolders: false,
+                conds: [
+                    { id: "cd-img-type", field: "type", op: "is", value: "Image" }
+                ]
+            }
+        ];
+    }
+
+    function defaultWorkspaces(): var {
+        const home = FileUtils.trimFileProtocol(Directories.home) || "/home";
+        const dl = FileUtils.trimFileProtocol(Directories.downloads) || (home + "/Downloads");
+        const docs = FileUtils.trimFileProtocol(Directories.documents) || (home + "/Documents");
+        return [
+            {
+                id: "ws-projects",
+                name: Translation.tr("Active Projects"),
+                desc: Translation.tr("Repositories, specs & assets linked from Projects"),
+                icon: "code_blocks",
+                hue: "blue",
+                items: [home + "/Projects"],
+                columns: [
+                    { id: "c-p-todo", title: Translation.tr("To do"), cards: [{ id: "k-p-1", title: Translation.tr("Link key project files here"), files: [], due: "", done: false }] },
+                    { id: "c-p-doing", title: Translation.tr("In progress"), cards: [] },
+                    { id: "c-p-done", title: Translation.tr("Done"), cards: [] }
+                ],
+                notes: Translation.tr("Files linked here stay in their original folders. Click “Add files” to link any file or folder.")
+            },
+            {
+                id: "ws-downloads",
+                name: Translation.tr("Downloads Triage"),
+                desc: Translation.tr("Sort incoming files, receipts & archives"),
+                icon: "inbox",
+                hue: "amber",
+                items: [dl],
+                columns: [
+                    { id: "c-d-todo", title: Translation.tr("To sort"), cards: [{ id: "k-d-1", title: Translation.tr("Review recent downloads"), files: [], due: "", done: false }] },
+                    { id: "c-d-doing", title: Translation.tr("In progress"), cards: [] },
+                    { id: "c-d-done", title: Translation.tr("Filed"), cards: [] }
+                ],
+                notes: ""
+            },
+            {
+                id: "ws-docs",
+                name: Translation.tr("Documents & Study"),
+                desc: Translation.tr("PDFs, notes & references in one context"),
+                icon: "school",
+                hue: "violet",
+                items: [docs],
+                columns: [
+                    { id: "c-s-todo", title: Translation.tr("Reading"), cards: [] },
+                    { id: "c-s-doing", title: Translation.tr("Writing"), cards: [] },
+                    { id: "c-s-done", title: Translation.tr("Completed"), cards: [] }
+                ],
+                notes: ""
+            }
+        ];
+    }
+
+    function defaultRules(): var {
+        const home = FileUtils.trimFileProtocol(Directories.home) || "/home";
+        const dl = FileUtils.trimFileProtocol(Directories.downloads) || (home + "/Downloads");
+        const pics = FileUtils.trimFileProtocol(Directories.pictures) || (home + "/Pictures");
+        const docs = FileUtils.trimFileProtocol(Directories.documents) || (home + "/Documents");
+        return [
+            {
+                id: "rule-sort-images",
+                name: Translation.tr("Sort downloaded images → Pictures"),
+                enabled: false,
+                event: "added",
+                schedule: { freq: "daily", day: "Mon", time: "21:00" },
+                folder: dl,
+                recursive: false,
+                conds: [{ id: "rc-img-1", field: "type", op: "is", value: "Image" }],
+                actions: [{ id: "ac-img-1", kind: "move", arg: pics }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "tertiary"
+            },
+            {
+                id: "rule-sort-docs",
+                name: Translation.tr("Organize PDFs & Docs → Documents"),
+                enabled: false,
+                event: "added",
+                schedule: { freq: "daily", day: "Mon", time: "21:00" },
+                folder: dl,
+                recursive: false,
+                conds: [{ id: "rc-doc-1", field: "type", op: "is", value: "Document" }],
+                actions: [{ id: "ac-doc-1", kind: "move", arg: docs }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "blue"
+            },
+            {
+                id: "rule-clean-screenshots",
+                name: Translation.tr("Auto-delete old screenshots (>15d)"),
+                enabled: false,
+                event: "schedule",
+                schedule: { freq: "daily", day: "Mon", time: "22:00" },
+                folder: pics + "/Screenshots",
+                recursive: false,
+                conds: [
+                    { id: "rc-shot-1", field: "type", op: "is", value: "Image" },
+                    { id: "rc-shot-2", field: "age", op: "older than", value: "15" }
+                ],
+                actions: [{ id: "ac-shot-1", kind: "trash", arg: "" }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "rose"
+            },
+            {
+                id: "rule-clean-installers",
+                name: Translation.tr("Clean old installers (>14d)"),
+                enabled: false,
+                event: "schedule",
+                schedule: { freq: "weekly", day: "Sun", time: "22:00" },
+                folder: dl,
+                recursive: false,
+                conds: [
+                    { id: "rc-inst-1", field: "ext", op: "is", value: "appimage, deb, rpm, iso, exe" },
+                    { id: "rc-inst-2", field: "age", op: "older than", value: "14" }
+                ],
+                actions: [{ id: "ac-inst-1", kind: "trash", arg: "" }],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "rose"
+            },
+            {
+                id: "rule-tag-large",
+                name: Translation.tr("Tag large downloads (>100 MB)"),
+                enabled: false,
+                event: "manual",
+                schedule: { freq: "daily", day: "Mon", time: "21:00" },
+                folder: dl,
+                recursive: true,
+                conds: [{ id: "rc-lg-1", field: "size", op: "larger than", value: "100" }],
+                actions: [
+                    { id: "ac-lg-1", kind: "tag", arg: "Large" },
+                    { id: "ac-lg-2", kind: "notify", arg: "Large files tagged in Downloads" }
+                ],
+                runsToday: 0,
+                total: 0,
+                last: 0,
+                history: [],
+                hue: "amber"
+            }
+        ];
+    }
+
+    function defaultSidebarGroups(): var {
+        return [
+            { id: "quick", title: "Quick", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "hubs", title: "Hubs", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "workspaces", title: "Workspaces", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "smart", title: "Smart folders", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "github", title: "GitHub", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "places", title: "Places", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "drives", title: "Drives", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "devices", title: "Devices", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] },
+            { id: "network", title: "Network & cloud", hidden: false, custom: false, order: [], hiddenRows: [], pins: [] }
+        ];
+    }
 
     function defaultHomeBlocks(): var {
         return [
@@ -153,12 +414,12 @@ QtObject {
 
     /// The view a folder was last left in, else the last one chosen anywhere
     function _viewFor(loc: string): var {
-        const own = store.folderViews?.[loc] ?? {};
+        const own = store.rememberFolderView ? store.folderViews?.[loc] ?? {} : {};
         return {
             view: own.view ?? store.defaultView,
             tile: own.tile ?? store.defaultTileSize,
-            sort: own.sort ?? "name",
-            dir: own.dir ?? 1
+            sort: own.sort ?? store.defaultSort,
+            dir: own.dir ?? store.defaultSortDir
         };
     }
 
@@ -234,13 +495,27 @@ QtObject {
 
     function isVirtual(loc: string): bool {
         const key = String(loc ?? "");
-        return key.startsWith("tag:") || !!store.virtualLocations[key];
+        return key.startsWith("tag:") || key.startsWith("smart:") || !!store.virtualLocations[key];
+    }
+
+    function findSmartFolder(id: string): var {
+        const key = String(id ?? "");
+        const list = store.smartFolders ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === key)
+                return list[i];
+        }
+        return null;
     }
 
     function locationLabel(loc: string): string {
         const key = String(loc ?? "");
         if (key.startsWith("tag:"))
             return `${key.slice(4)} · tagged`;
+        if (key.startsWith("smart:")) {
+            const sf = store.findSmartFolder(key);
+            return sf ? String(sf.name || "Smart folder") : "Smart folder";
+        }
         if (store.virtualLocations[key])
             return store.virtualLocations[key].name;
         if (key === "/" || key.length === 0)
@@ -254,6 +529,10 @@ QtObject {
 
     function locationIcon(loc: string): string {
         const key = String(loc ?? "");
+        if (key.startsWith("smart:")) {
+            const sf = store.findSmartFolder(key);
+            return sf ? String(sf.icon || "folder_special") : "folder_special";
+        }
         if (store.virtualLocations[key])
             return store.virtualLocations[key].icon;
         if (key === store.homePath)
@@ -309,12 +588,13 @@ QtObject {
 
     function navigate(loc: string, paneIndex): void {
         const target = store.normalizePath(loc);
+        const view = store._viewFor(target);
         store._updatePane(p => {
             const cur = p.history[p.idx];
             if (cur === target)
                 return Object.assign({}, p, { sel: [], query: "", renaming: "" });
             const nextHistory = p.history.slice(0, p.idx + 1).concat([target]);
-            return Object.assign({}, p, {
+            return Object.assign({}, p, view, {
                 history: nextHistory,
                 idx: nextHistory.length - 1,
                 sel: [],
@@ -325,7 +605,46 @@ QtObject {
                 scrollY: 0
             });
         }, paneIndex);
+        store.captureOpenTabs();
         store.navigationChanged();
+    }
+
+    function _parentOfPath(p: string): string {
+        const clean = store.normalizePath(p);
+        if (clean.length === 0 || store.isVirtual(clean))
+            return clean || "home";
+        if (clean === "/")
+            return "/";
+        const trimmed = clean.endsWith("/") ? clean.slice(0, -1) : clean;
+        const sl = trimmed.lastIndexOf("/");
+        return sl <= 0 ? "/" : trimmed.slice(0, sl);
+    }
+
+    function revealItem(targetPath: string, openDetails: bool): void {
+        const clean = store.normalizePath(targetPath);
+        if (clean.length === 0)
+            return;
+        if (store.isVirtual(clean)) {
+            store.navigate(clean);
+            if (openDetails) {
+                store.detailsMode = "pinned";
+                store.detailsVisibilityChanged();
+            }
+            return;
+        }
+        const parentDir = store._parentOfPath(clean);
+        store.pendingRevealPath = clean;
+        store.pendingOpenDetails = !!openDetails;
+        if (openDetails && store.detailsMode !== "pinned") {
+            store.detailsMode = "pinned";
+            store.detailsVisibilityChanged();
+        }
+        const curLoc = store.currentLocation;
+        if (curLoc === parentDir) {
+            store.revealRequested(clean, store.activeTab?.active ?? 0);
+        } else {
+            store.navigate(parentDir);
+        }
     }
 
     function back(paneIndex): void {
@@ -334,6 +653,7 @@ QtObject {
                 return p;
             return Object.assign({}, p, { idx: p.idx - 1, sel: [], query: "", renaming: "" });
         }, paneIndex);
+        store.captureOpenTabs();
         store.navigationChanged();
     }
 
@@ -343,6 +663,7 @@ QtObject {
                 return p;
             return Object.assign({}, p, { idx: p.idx + 1, sel: [], query: "", renaming: "" });
         }, paneIndex);
+        store.captureOpenTabs();
         store.navigationChanged();
     }
 
@@ -366,6 +687,7 @@ QtObject {
                 renaming: ""
             });
         }, paneIndex);
+        store.captureOpenTabs();
         store.navigationChanged();
     }
 
@@ -386,7 +708,7 @@ QtObject {
             const tab = store.activeTab;
             const pane = tab?.panes?.[paneIndex ?? tab.active ?? 0];
             const loc = pane ? pane.history[pane.idx] : "";
-            if (loc.length > 0 && !store.isVirtual(loc)) {
+            if (store.rememberFolderView && loc.length > 0 && !store.isVirtual(loc)) {
                 const next = Object.assign({}, store.folderViews);
                 next[loc] = { view: pane.view, tile: pane.tile, sort: pane.sort, dir: pane.dir };
                 store.folderViews = next;
@@ -412,6 +734,7 @@ QtObject {
             history[p.idx] = parent;
             return Object.assign({}, p, { history: history, sel: [path], anchor: path, query: "", renaming: "" });
         }, paneIndex);
+        store.captureOpenTabs();
         store.navigationChanged();
         store.revealRequested(path, paneIndex ?? store.activeTab?.active ?? 0);
     }
@@ -435,6 +758,8 @@ QtObject {
         store.tabSwitched();
     }
 
+    property var _closedTabs: []
+
     function closeTab(tabId: string): void {
         const list = store.tabs ?? [];
         if (list.length <= 1) {
@@ -447,10 +772,15 @@ QtObject {
         let idx = 0;
         const next = [];
         for (let i = 0; i < list.length; i++) {
-            if (list[i].id === tabId)
+            if (list[i].id === tabId) {
                 idx = i;
-            else
+                const p = list[i].panes?.[list[i].active ?? 0];
+                const loc = p ? p.history?.[p.idx ?? 0] : "";
+                if (loc)
+                    store._closedTabs = (store._closedTabs ?? []).concat([loc]).slice(-12);
+            } else {
                 next.push(list[i]);
+            }
         }
         store.tabs = next;
         if (store.activeTabId === tabId)
@@ -458,11 +788,73 @@ QtObject {
         store.tabSwitched();
     }
 
+    function reopenClosedTab(): void {
+        const stack = (store._closedTabs ?? []).slice();
+        if (stack.length === 0)
+            return;
+        const loc = stack.pop();
+        store._closedTabs = stack;
+        store.newTab(String(loc || "home"));
+    }
+
     function switchTab(tabId: string): void {
         if (store.activeTabId === tabId)
             return;
         store.activeTabId = tabId;
         store.tabSwitched();
+    }
+
+    function cycleTab(delta: int): void {
+        const list = store.tabs ?? [];
+        if (list.length <= 1)
+            return;
+        let cur = 0;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === store.activeTabId) { cur = i; break; }
+        }
+        const nextIdx = (cur + delta + list.length) % list.length;
+        store.switchTab(list[nextIdx].id);
+    }
+
+    function switchTabIndex(oneBasedIdx: int): void {
+        const list = store.tabs ?? [];
+        if (list.length === 0)
+            return;
+        const idx = oneBasedIdx === 9 ? (list.length - 1) : Math.min(list.length - 1, Math.max(0, oneBasedIdx - 1));
+        if (idx >= 0 && idx < list.length)
+            store.switchTab(list[idx].id);
+    }
+
+    function toggleFocusOtherPane(): void {
+        const tab = store.activeTab;
+        if (!tab || !tab.panes || tab.panes.length < 2)
+            return;
+        store.focusPane(tab.active === 0 ? 1 : 0);
+        store.captureOpenTabs();
+        store.navigationChanged();
+    }
+
+    function toggleSidebar(): void {
+        store.railCollapsed = !store.railCollapsed;
+        store.scheduleSave();
+    }
+
+    function toggleDetailsPanel(): void {
+        if (store.detailsMode === "off")
+            store.detailsMode = "pinned";
+        else if (store.detailsMode === "pinned")
+            store.detailsMode = "off";
+        else
+            store.detailsMode = store.detailsVisible ? "off" : "pinned";
+        store.scheduleSave();
+    }
+
+    function adjustTileSize(delta: int): void {
+        const p = store.activePane;
+        if (!p) return;
+        const cur = Number(p.tile ?? store.defaultTileSize ?? 144);
+        const next = delta === 0 ? (store.defaultTileSize || 144) : Math.max(88, Math.min(240, cur + delta));
+        store.setPane({ tile: next });
     }
 
     function toggleSplit(): void {
@@ -485,6 +877,7 @@ QtObject {
             }
         }
         store.tabs = nextTabs;
+        store.captureOpenTabs();
         store.navigationChanged();
     }
 
@@ -518,6 +911,7 @@ QtObject {
             nextTabs.push({ id: t.id, panes: remaining, active: 0 });
         }
         store.tabs = nextTabs;
+        store.captureOpenTabs();
         store.navigationChanged();
     }
 
@@ -722,13 +1116,30 @@ QtObject {
         store.scheduleSave();
     }
 
+    // Phase 15 lazy modal / sheet states (0 RAM when closed)
+    property bool batchRenameOpen: false
+    property var batchRenameItems: []
+
+    function openBatchRename(items): void {
+        const list = Array.isArray(items) ? items.slice() : [];
+        if (list.length < 2)
+            return;
+        store.batchRenameItems = list;
+        store.batchRenameOpen = true;
+    }
+
+    function closeBatchRename(): void {
+        store.batchRenameOpen = false;
+        store.batchRenameItems = [];
+    }
+
     function setClip(paths, op: string): void {
         const list = Array.isArray(paths) ? paths.filter(Boolean) : [];
         if (list.length === 0)
             return;
         const mode = op === "cut" ? "cut" : "copy";
         store.clip = { paths: list, op: mode };
-        FileOps.setClipboard(list, mode === "cut");
+        FileManagerService.syncSystemClipboard(list, mode);
         store.showToast(
             mode === "cut"
                 ? (list.length === 1 ? Translation.tr("1 item cut") : Translation.tr("%1 items cut").arg(list.length))
@@ -805,7 +1216,93 @@ QtObject {
             store.showFolderSizes = parsed.showFolderSizes;
         if (Array.isArray(parsed.savedServers))
             store.savedServers = parsed.savedServers;
+        if (typeof parsed.windowWidth === "number" && parsed.windowWidth >= 880)
+            store.windowWidth = Math.round(parsed.windowWidth);
+        if (typeof parsed.windowHeight === "number" && parsed.windowHeight >= 560)
+            store.windowHeight = Math.round(parsed.windowHeight);
+        if (typeof parsed.detailsWide === "boolean")
+            store.detailsWide = parsed.detailsWide;
+        if (parsed.sidebarSections && typeof parsed.sidebarSections === "object")
+            store.sidebarSections = Object.assign({ places: true, drives: true, network: true }, parsed.sidebarSections);
+        if (typeof parsed.defaultSort === "string" && parsed.defaultSort.length > 0)
+            store.defaultSort = parsed.defaultSort;
+        if (parsed.defaultSortDir === 1 || parsed.defaultSortDir === -1)
+            store.defaultSortDir = parsed.defaultSortDir;
+        if (typeof parsed.smoothScroll === "boolean")
+            store.smoothScroll = parsed.smoothScroll;
+        if (typeof parsed.searchOnType === "boolean")
+            store.searchOnType = parsed.searchOnType;
+        if (parsed.startupBehavior === "home" || parsed.startupBehavior === "restore")
+            store.startupBehavior = parsed.startupBehavior;
+        if (Array.isArray(parsed.savedTabs))
+            store.savedTabs = parsed.savedTabs;
+        if (typeof parsed.continueLastLocation === "boolean")
+            store.continueLastLocation = parsed.continueLastLocation;
+        if (typeof parsed.lastLocation === "string")
+            store.lastLocation = parsed.lastLocation;
+        if (typeof parsed.rememberFolderView === "boolean")
+            store.rememberFolderView = parsed.rememberFolderView;
+        if (!parsed.folderViews && parsed.folderPrefs && typeof parsed.folderPrefs === "object")
+            store.folderViews = parsed.folderPrefs;
+        if (Array.isArray(parsed.pinnedFolders))
+            store.pinnedFolders = parsed.pinnedFolders;
+        if (Array.isArray(parsed.placesOrder))
+            store.placesOrder = parsed.placesOrder;
+        if (Array.isArray(parsed.recentSearches))
+            store.recentSearches = parsed.recentSearches;
+        if (Array.isArray(parsed.savedTabHistory))
+            store.savedTabHistory = parsed.savedTabHistory;
+        if (Array.isArray(parsed.sidebarGroups) && parsed.sidebarGroups.length > 0)
+            store.sidebarGroups = store._mergeSidebarGroups(parsed.sidebarGroups);
+        if (Array.isArray(parsed.smartFolders) && parsed.smartFolders.length > 0) {
+            const dl = FileUtils.trimFileProtocol(Directories.downloads) || ((FileUtils.trimFileProtocol(Directories.home) || "/home") + "/Downloads");
+            store.smartFolders = parsed.smartFolders.map(sf => {
+                if (sf && sf.id === "smart:recent-downloads" && (!sf.scope || sf.scope === "everywhere"))
+                    return Object.assign({}, sf, { scope: dl });
+                return sf;
+            });
+        } else {
+            store.smartFolders = store.defaultSmartFolders();
+        }
+        if (Array.isArray(parsed.workspaces) && parsed.workspaces.length > 0)
+            store.workspaces = parsed.workspaces;
+        else
+            store.workspaces = store.defaultWorkspaces();
+        if (Array.isArray(parsed.rules) && parsed.rules.length > 0)
+            store.rules = parsed.rules;
+        else
+            store.rules = store.defaultRules();
+        if (Array.isArray(parsed.games))
+            store.games = parsed.games;
+        if (typeof parsed.onboardingSeen === "boolean")
+            store.onboardingSeen = parsed.onboardingSeen;
         store.prefsLoaded = true;
+        if (!store.onboardingSeen && store.onboardingMode === "")
+            store.onboardingMode = "welcome";
+
+        // If Component.onCompleted already mounted the default "home" tab before FileView loaded,
+        // apply continueLastLocation now so the app reopens in the last visited folder/page,
+        // including its previously saved pages (Back/Forward history).
+        const initialEnv = String(Quickshell.env("II_FM_INITIAL_PATH") ?? Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const selectEnv = String(Quickshell.env("II_FM_SELECT_PATH") ?? "").trim();
+        if (initialEnv.length === 0 && selectEnv.length === 0 && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
+            const list = store.tabs ?? [];
+            if (list.length === 1 && list[0].panes && list[0].panes.length === 1) {
+                const p0 = list[0].panes[0];
+                if (p0.history && p0.history.length === 1 && p0.history[0] === "home") {
+                    const entries = (store.savedTabHistory ?? []).length > 0
+                        ? store.savedTabHistory
+                        : [{ history: [store.normalizePath(store.lastLocation)], idx: 0 }];
+                    const restored = store._restoreTabsFromHistory(entries);
+                    if (restored.length > 0) {
+                        store.tabs = restored;
+                        store.activeTabId = restored[0].id;
+                        store.captureOpenTabs();
+        store.navigationChanged();
+                    }
+                }
+            }
+        }
     }
 
     function scheduleSave(): void {
@@ -827,7 +1324,30 @@ QtObject {
             folderViews: store.folderViews,
             showFolderSizes: store.showFolderSizes,
             starsShared: store._starsShared,
-            savedServers: store.savedServers
+            savedServers: store.savedServers,
+            windowWidth: store.windowWidth,
+            windowHeight: store.windowHeight,
+            detailsWide: store.detailsWide,
+            sidebarSections: store.sidebarSections,
+            defaultSort: store.defaultSort,
+            defaultSortDir: store.defaultSortDir,
+            smoothScroll: store.smoothScroll,
+            searchOnType: store.searchOnType,
+            startupBehavior: store.startupBehavior,
+            savedTabs: store.savedTabs,
+            continueLastLocation: store.continueLastLocation,
+            lastLocation: store.lastLocation,
+            rememberFolderView: store.rememberFolderView,
+            pinnedFolders: store.pinnedFolders,
+            placesOrder: store.placesOrder,
+            recentSearches: store.recentSearches,
+            savedTabHistory: store.savedTabHistory,
+            sidebarGroups: store.sidebarGroups,
+            smartFolders: store.smartFolders,
+            workspaces: store.workspaces,
+            rules: store.rules,
+            games: store.games,
+            onboardingSeen: store.onboardingSeen
         }, null, 2);
         Quickshell.execDetached([
             "sh", "-c",
@@ -868,6 +1388,859 @@ QtObject {
         store.scheduleSave();
     }
 
+    function setSidebarSectionOpen(key: string, open: bool): void {
+        const next = Object.assign({ places: true, drives: true, network: true }, store.sidebarSections ?? {});
+        next[key] = !!open;
+        store.sidebarSections = next;
+        store.scheduleSave();
+    }
+
+    function saveWindowGeometry(w: int, h: int): void {
+        if (w < 880 || h < 560)
+            return;
+        if (store.windowWidth === w && store.windowHeight === h)
+            return;
+        store.windowWidth = w;
+        store.windowHeight = h;
+        store.scheduleSave();
+    }
+
+    function captureOpenTabs(): void {
+        const list = store.tabs ?? [];
+        const locs = [];
+        const history = [];
+        for (let i = 0; i < list.length; i++) {
+            const t = list[i];
+            const activeIdx = Math.max(0, Math.min(t?.active ?? 0, (t?.panes?.length ?? 1) - 1));
+            const p = t && t.panes ? t.panes[activeIdx] : null;
+            const h = (p && Array.isArray(p.history)) ? p.history.slice(-50) : [];
+            const loc = h.length > 0 ? String(h[Math.max(0, Math.min(p.idx ?? 0, h.length - 1))] ?? "home") : "home";
+            if (loc)
+                locs.push(loc);
+            history.push({
+                history: h.length > 0 ? h : ["home"],
+                idx: h.length > 0 ? Math.max(0, Math.min(p.idx ?? 0, h.length - 1)) : 0
+            });
+        }
+        store.savedTabs = locs.slice(0, 12);
+        store.savedTabHistory = history.slice(0, 12);
+        store.scheduleSave();
+    }
+
+    function isPinnedFolder(path: string): bool {
+        const clean = store.normalizePath(path);
+        return (store.pinnedFolders ?? []).indexOf(clean) >= 0;
+    }
+
+    function pinFolder(path: string): void {
+        const clean = store.normalizePath(path);
+        if (!clean || store.isVirtual(clean))
+            return;
+        const cur = (store.pinnedFolders ?? []).slice();
+        if (cur.indexOf(clean) >= 0)
+            return;
+        cur.push(clean);
+        store.pinnedFolders = cur;
+        store.scheduleSave();
+    }
+
+    function unpinFolder(path: string): void {
+        const clean = store.normalizePath(path);
+        const cur = (store.pinnedFolders ?? []).filter(p => p !== clean);
+        store.pinnedFolders = cur;
+        store.scheduleSave();
+    }
+
+    function reorderPlaces(fromId: string, toId: string, currentIds): void {
+        if (!fromId || !toId || fromId === toId)
+            return;
+        const arr = Array.isArray(currentIds) ? currentIds.slice() : [];
+        const fi = arr.indexOf(fromId);
+        const ti = arr.indexOf(toId);
+        if (fi < 0 || ti < 0)
+            return;
+        const moved = arr.splice(fi, 1)[0];
+        arr.splice(ti, 0, moved);
+        store.placesOrder = arr;
+        store.scheduleSave();
+    }
+
+    function addRecentSearch(q: string): void {
+        const clean = String(q ?? "").trim();
+        if (clean.length < 2)
+            return;
+        const next = [clean].concat((store.recentSearches ?? []).filter(s => s !== clean)).slice(0, 10);
+        store.recentSearches = next;
+        store.scheduleSave();
+    }
+
+    function clearRecentSearches(): void {
+        store.recentSearches = [];
+        store.scheduleSave();
+    }
+
+    // ── Sidebar Customization (Phase 13A) ───────────────────────────────
+    function _mergeSidebarGroups(saved): var {
+        const defs = store.defaultSidebarGroups();
+        const defMap = {};
+        for (let i = 0; i < defs.length; i++)
+            defMap[defs[i].id] = defs[i];
+        const out = [];
+        const seen = {};
+        for (let i = 0; i < saved.length; i++) {
+            const g = saved[i];
+            if (!g || !g.id)
+                continue;
+            const id = String(g.id);
+            seen[id] = true;
+            out.push({
+                id: id,
+                title: String(g.title || (defMap[id] ? defMap[id].title : "Group")),
+                hidden: !!g.hidden,
+                custom: !!g.custom,
+                order: Array.isArray(g.order) ? g.order.slice() : [],
+                hiddenRows: Array.isArray(g.hiddenRows) ? g.hiddenRows.slice() : [],
+                pins: Array.isArray(g.pins) ? g.pins.slice() : []
+            });
+        }
+        // Ensure any newly introduced built-in groups exist
+        for (let i = 0; i < defs.length; i++) {
+            if (!seen[defs[i].id])
+                out.splice(Math.min(i, out.length), 0, defs[i]);
+        }
+        return out;
+    }
+
+    function setSideEdit(on: bool): void {
+        store.sideEdit = !!on;
+        if (store.sideEdit && store.railCollapsed)
+            store.setRail(false);
+    }
+
+    function openOnboardingWelcome(): void {
+        store.onboardingMode = "welcome";
+    }
+
+    function startOnboardingTour(): void {
+        if (!store.onboardingSeen) {
+            store.onboardingSeen = true;
+            store.savePrefs();
+        }
+        store.onboardingMode = "tour";
+    }
+
+    function dismissOnboarding(returnHome: bool): void {
+        const wasTour = store.onboardingMode === "tour";
+        store.onboardingSeen = true;
+        store.onboardingMode = "";
+        if (store.sideEdit)
+            store.setSideEdit(false);
+        if (wasTour && returnHome)
+            store.navigate("home");
+        store.savePrefs();
+    }
+
+    function patchSideGroup(id: string, patch): void {
+        const list = store.sidebarGroups ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id === id)
+                next.push(Object.assign({}, g, patch));
+            else
+                next.push(g);
+        }
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function moveSideGroup(fromId: string, toId: string): void {
+        if (!fromId || !toId || fromId === toId)
+            return;
+        const next = (store.sidebarGroups ?? []).slice();
+        let fi = -1;
+        let ti = -1;
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].id === fromId) fi = i;
+            if (next[i].id === toId) ti = i;
+        }
+        if (fi < 0 || ti < 0)
+            return;
+        const moved = next.splice(fi, 1)[0];
+        next.splice(ti, 0, moved);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function nudgeSideGroup(id: string, delta: int): void {
+        const next = (store.sidebarGroups ?? []).slice();
+        let fi = -1;
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].id === id) {
+                fi = i;
+                break;
+            }
+        }
+        const ti = fi + delta;
+        if (fi < 0 || ti < 0 || ti >= next.length)
+            return;
+        const moved = next.splice(fi, 1)[0];
+        next.splice(ti, 0, moved);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function setSideGroupOrder(orderedIds): void {
+        if (!Array.isArray(orderedIds) || orderedIds.length === 0)
+            return;
+        const cur = (store.sidebarGroups ?? []).slice();
+        const byId = {};
+        for (let i = 0; i < cur.length; i++)
+            byId[String(cur[i].id ?? "")] = cur[i];
+        const next = [];
+        const seen = {};
+        for (let i = 0; i < orderedIds.length; i++) {
+            const id = String(orderedIds[i] ?? "");
+            if (id && byId[id] && !seen[id]) {
+                seen[id] = true;
+                next.push(byId[id]);
+            }
+        }
+        for (let i = 0; i < cur.length; i++) {
+            const id = String(cur[i].id ?? "");
+            if (!seen[id])
+                next.push(cur[i]);
+        }
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function addSideGroup(): void {
+        const next = (store.sidebarGroups ?? []).slice();
+        next.push({
+            id: store._newId("sg"),
+            title: Translation.tr("New group"),
+            hidden: false,
+            custom: true,
+            order: [],
+            hiddenRows: [],
+            pins: []
+        });
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function removeSideGroup(id: string): void {
+        const next = (store.sidebarGroups ?? []).filter(g => g.id !== id || !g.custom);
+        store.sidebarGroups = next;
+        store.scheduleSave();
+    }
+
+    function toggleSideRow(groupId: string, rowKey: string): void {
+        const list = store.sidebarGroups ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id !== groupId)
+                continue;
+            const hr = (g.hiddenRows ?? []).slice();
+            const idx = hr.indexOf(rowKey);
+            if (idx >= 0)
+                hr.splice(idx, 1);
+            else
+                hr.push(rowKey);
+            store.patchSideGroup(groupId, { hiddenRows: hr });
+            return;
+        }
+    }
+
+    function nudgeSideRow(groupId: string, rowKey: string, currentKeys, delta: int): void {
+        const keys = Array.isArray(currentKeys) ? currentKeys.slice() : [];
+        const fi = keys.indexOf(rowKey);
+        const ti = fi + delta;
+        if (fi < 0 || ti < 0 || ti >= keys.length)
+            return;
+        const moved = keys.splice(fi, 1)[0];
+        keys.splice(ti, 0, moved);
+        store.patchSideGroup(groupId, { order: keys });
+    }
+
+    function pinFolderToGroup(path: string, groupId: string): void {
+        const clean = store.normalizePath(path);
+        if (!clean || store.isVirtual(clean))
+            return;
+        const targetId = String(groupId || "places");
+        const list = store.sidebarGroups ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id !== targetId)
+                continue;
+            const pins = (g.pins ?? []).slice();
+            if (pins.indexOf(clean) < 0) {
+                pins.push(clean);
+                store.patchSideGroup(targetId, { pins: pins });
+            }
+            if (targetId === "places")
+                store.pinFolder(clean);
+            store.showToast(Translation.tr("Pinned %1 to sidebar").arg(store.locationLabel(clean)), "push_pin", "", null);
+            return;
+        }
+    }
+
+    function unpinFolderFromGroup(path: string, groupId: string): void {
+        const clean = store.normalizePath(path);
+        const targetId = String(groupId || "places");
+        const list = store.sidebarGroups ?? [];
+        for (let i = 0; i < list.length; i++) {
+            const g = list[i];
+            if (g.id !== targetId)
+                continue;
+            const pins = (g.pins ?? []).filter(p => store.normalizePath(p) !== clean);
+            store.patchSideGroup(targetId, { pins: pins });
+            break;
+        }
+        if (targetId === "places")
+            store.unpinFolder(clean);
+        store.showToast(Translation.tr("Unpinned %1").arg(store.locationLabel(clean)), "keep_off", "", null);
+    }
+
+    function resetSidebar(): void {
+        store.sidebarGroups = store.defaultSidebarGroups();
+        store.pinnedFolders = [];
+        store.placesOrder = [];
+        store.scheduleSave();
+        store.showToast(Translation.tr("Sidebar reset to defaults"), "restart_alt", "", null);
+    }
+
+    // ── Smart Folders (Phase 13B) ───────────────────────────────────────
+    function addSmartFolder(spec, paneIndex): string {
+        const id = "smart:" + store._newId("sf").replace(/^sf-/, "");
+        const item = {
+            id: id,
+            name: String(spec?.name || Translation.tr("New smart folder")),
+            icon: String(spec?.icon || "folder_special"),
+            hue: String(spec?.hue || "violet"),
+            scope: String(spec?.scope || "everywhere"),
+            conds: Array.isArray(spec?.conds) ? spec.conds.slice() : [
+                { id: store._newId("cd"), field: "type", op: "is", value: "Image" }
+            ]
+        };
+        const next = (store.smartFolders ?? []).slice();
+        next.push(item);
+        store.smartFolders = next;
+        store.scheduleSave();
+        store.navigate(id, paneIndex);
+        return id;
+    }
+
+    function patchSmartFolder(id: string, patch): void {
+        const list = store.smartFolders ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            const sf = list[i];
+            if (sf && sf.id === id)
+                next.push(Object.assign({}, sf, patch));
+            else
+                next.push(sf);
+        }
+        store.smartFolders = next;
+        store.scheduleSave();
+    }
+
+    function deleteSmartFolder(id: string): void {
+        store.smartFolders = (store.smartFolders ?? []).filter(sf => sf && sf.id !== id);
+        store.scheduleSave();
+        if (store.currentLocation === id)
+            store.navigate("home");
+        store.showToast(Translation.tr("Smart folder deleted"), "delete", "", null);
+    }
+
+    // ── Space Lens (Phase 13C) ──────────────────────────────────────────
+    function setLensRoot(mountPath: string): void {
+        store.lensRoot = String(mountPath ?? "");
+    }
+
+    // ── Workspaces (Phase 13D) ──────────────────────────────────────────
+    function openWs(id: string, paneIndex): void {
+        store.wsSel = String(id ?? "");
+        store.navigate("workspaces", paneIndex);
+    }
+
+    function addWs(paneIndex): string {
+        const hues = ["blue", "amber", "violet", "tertiary", "rose", "primary"];
+        const idx = (store.workspaces ?? []).length;
+        const id = store._newId("ws");
+        const ws = {
+            id: id,
+            name: Translation.tr("New workspace"),
+            desc: Translation.tr("Files, board & notes"),
+            icon: "workspaces",
+            hue: hues[idx % hues.length],
+            items: [],
+            columns: [
+                { id: store._newId("col"), title: Translation.tr("To do"), cards: [] },
+                { id: store._newId("col"), title: Translation.tr("Doing"), cards: [] },
+                { id: store._newId("col"), title: Translation.tr("Done"), cards: [] }
+            ],
+            notes: ""
+        };
+        store.workspaces = (store.workspaces ?? []).concat([ws]);
+        store.scheduleSave();
+        store.openWs(id, paneIndex);
+        return id;
+    }
+
+    function addWsPreset(presetId: string, paneIndex): string {
+        const presets = store.defaultWorkspaces();
+        let found = null;
+        for (let i = 0; i < presets.length; i++) {
+            if (presets[i].id === presetId) {
+                found = presets[i];
+                break;
+            }
+        }
+        if (!found)
+            return store.addWs(paneIndex);
+        const id = store._newId("ws");
+        const ws = Object.assign({}, found, { id: id });
+        store.workspaces = (store.workspaces ?? []).concat([ws]);
+        store.scheduleSave();
+        store.openWs(id, paneIndex);
+        return id;
+    }
+
+    function patchWs(id: string, patch): void {
+        const list = store.workspaces ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id)
+                next.push(Object.assign({}, list[i], patch));
+            else
+                next.push(list[i]);
+        }
+        store.workspaces = next;
+        store.scheduleSave();
+    }
+
+    function deleteWs(id: string): void {
+        store.workspaces = (store.workspaces ?? []).filter(w => w && w.id !== id);
+        if (store.wsSel === id)
+            store.wsSel = "";
+        store.scheduleSave();
+        store.showToast(Translation.tr("Workspace deleted"), "delete", "", null);
+    }
+
+    function addToWs(wsId: string, paths): void {
+        const arr = Array.isArray(paths) ? paths.filter(Boolean) : [];
+        if (arr.length === 0)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cur = (list[i].items ?? []).slice();
+            let added = 0;
+            for (let j = 0; j < arr.length; j++) {
+                const p = store.normalizePath(arr[j]);
+                if (p && cur.indexOf(p) < 0) {
+                    cur.push(p);
+                    added++;
+                }
+            }
+            if (added > 0) {
+                store.patchWs(wsId, { items: cur });
+                store.showToast(Translation.tr("Linked %1 %2 to workspace").arg(added).arg(added === 1 ? Translation.tr("item") : Translation.tr("items")), "link", "", null);
+            }
+            return;
+        }
+    }
+
+    function removeFromWs(wsId: string, path: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            store.patchWs(wsId, { items: (list[i].items ?? []).filter(p => p !== path) });
+            return;
+        }
+    }
+
+    function addWsCard(wsId: string, colId: string, title: string): void {
+        const t = String(title ?? "").trim();
+        if (!t)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                if (c.id !== colId)
+                    return c;
+                const cards = (c.cards ?? []).concat([{ id: store._newId("card"), title: t, files: [], due: "", done: false }]);
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function patchWsCard(wsId: string, cardId: string, patch): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                const cards = (c.cards ?? []).map(k => k.id === cardId ? Object.assign({}, k, patch) : k);
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function moveWsCard(wsId: string, cardId: string, targetColId: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            let moved = null;
+            const stripped = (list[i].columns ?? []).map(c => {
+                const rem = [];
+                const cs = c.cards ?? [];
+                for (let j = 0; j < cs.length; j++) {
+                    if (cs[j].id === cardId)
+                        moved = cs[j];
+                    else
+                        rem.push(cs[j]);
+                }
+                return Object.assign({}, c, { cards: rem });
+            });
+            if (!moved)
+                return;
+            const lastCol = stripped.length > 0 ? stripped[stripped.length - 1] : null;
+            const lastColId = lastCol ? lastCol.id : "";
+            const lastTitle = String(lastCol?.title ?? "").toLowerCase();
+            const isDoneCol = /(done|filed|completed|conclu|finaliz|pronto)/.test(lastTitle);
+            const updatedCard = Object.assign({}, moved, { done: (targetColId === lastColId && isDoneCol) ? true : moved.done });
+            const cols = stripped.map(c => c.id === targetColId ? Object.assign({}, c, { cards: c.cards.concat([updatedCard]) }) : c);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function addWsColumn(wsId: string, title: string): void {
+        const clean = String(title ?? "").trim();
+        if (!clean)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const nextCol = { id: store._newId("col"), title: clean, cards: [] };
+            const cols = (list[i].columns ?? []).concat([nextCol]);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function deleteWsColumn(wsId: string, colId: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cur = list[i].columns ?? [];
+            if (cur.length <= 1)
+                return;
+            const cols = cur.filter(c => c && c.id !== colId);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function renameWsColumn(wsId: string, colId: string, title: string): void {
+        const clean = String(title ?? "").trim();
+        if (!clean)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => c && c.id === colId ? Object.assign({}, c, { title: clean }) : c);
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function attachFilesToWsCard(wsId: string, cardId: string, paths): void {
+        const add = Array.isArray(paths) ? paths.map(p => String(p ?? "")).filter(Boolean) : [];
+        if (add.length === 0)
+            return;
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                const cards = (c.cards ?? []).map(k => {
+                    if (!k || k.id !== cardId) return k;
+                    const cur = Array.isArray(k.files) ? k.files.slice() : [];
+                    for (let j = 0; j < add.length; j++) {
+                        if (cur.indexOf(add[j]) < 0)
+                            cur.push(add[j]);
+                    }
+                    return Object.assign({}, k, { files: cur });
+                });
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            store.addToWs(wsId, add);
+            return;
+        }
+    }
+
+    function detachFileFromWsCard(wsId: string, cardId: string, path: string): void {
+        const target = String(path ?? "");
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                const cards = (c.cards ?? []).map(k => {
+                    if (!k || k.id !== cardId) return k;
+                    const cur = (Array.isArray(k.files) ? k.files : []).filter(p => String(p) !== target);
+                    return Object.assign({}, k, { files: cur });
+                });
+                return Object.assign({}, c, { cards: cards });
+            });
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    function addWsCardWithFiles(wsId: string, colId: string, title: string, files): void {
+        const clean = String(title ?? "").trim();
+        if (!clean)
+            return;
+        const list = store.workspaces ?? [];
+        const fileList = Array.isArray(files) ? files.map(p => String(p ?? "")).filter(Boolean) : [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => {
+                if (!c || c.id !== colId) return c;
+                const card = { id: store._newId("card"), title: clean, files: fileList, due: "", done: false };
+                return Object.assign({}, c, { cards: (c.cards ?? []).concat([card]) });
+            });
+            store.patchWs(wsId, { columns: cols });
+            if (fileList.length > 0)
+                store.addToWs(wsId, fileList);
+            return;
+        }
+    }
+
+    function openWorkspaceFoldersInTabs(wsId: string): void {
+        const list = store.workspaces ?? [];
+        let ws = null;
+        for (let i = 0; i < list.length; i++) {
+            if (list[i] && list[i].id === wsId) { ws = list[i]; break; }
+        }
+        if (!ws) return;
+        const dirs = [];
+        const seen = {};
+        const items = ws.items ?? [];
+        for (let i = 0; i < items.length; i++) {
+            const p = String(items[i] ?? "");
+            if (!p) continue;
+            const base = p.split("/").pop() || "";
+            const isLikelyFile = base.indexOf(".") > 0;
+            const dir = isLikelyFile ? store._parentOfPath(p) : p;
+            if (dir && !seen[dir]) {
+                seen[dir] = true;
+                dirs.push(dir);
+            }
+            if (dirs.length >= 5) break;
+        }
+        if (dirs.length === 0) {
+            store.showToast(Translation.tr("No linked folders to open"), "info", "", null);
+            return;
+        }
+        for (let i = 0; i < dirs.length; i++)
+            store.newTab(dirs[i]);
+        store.showToast(Translation.tr("Opened %1 workspace tabs").arg(dirs.length), "tab", "", null);
+    }
+
+    function deleteWsCard(wsId: string, cardId: string): void {
+        const list = store.workspaces ?? [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id !== wsId)
+                continue;
+            const cols = (list[i].columns ?? []).map(c => Object.assign({}, c, { cards: (c.cards ?? []).filter(k => k.id !== cardId) }));
+            store.patchWs(wsId, { columns: cols });
+            return;
+        }
+    }
+
+    // ── Automation Rules (Phase 13E, synced with Modes & Routines) ──────
+    function selectRule(id: string): void {
+        store.ruleSel = String(id ?? "");
+    }
+
+    function addRule(spec): string {
+        const id = store._newId("rl");
+        const r = Object.assign({
+            id: id,
+            name: Translation.tr("New rule"),
+            enabled: true,
+            event: "added",
+            folder: FileUtils.trimFileProtocol(Directories.downloads),
+            conds: [],
+            actions: [{ id: store._newId("ac"), kind: "notify", arg: "This PC" }],
+            runsToday: 0,
+            total: 0,
+            last: 0,
+            history: [],
+            hue: "violet"
+        }, spec || {}, { id: id });
+        store.rules = [r].concat(store.rules ?? []);
+        store.ruleSel = id;
+        store.scheduleSave();
+        store.syncRuleToModes(r);
+        return id;
+    }
+
+    function patchRule(id: string, patch): void {
+        const list = store.rules ?? [];
+        let updated = null;
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id) {
+                updated = Object.assign({}, list[i], patch);
+                next.push(updated);
+            } else {
+                next.push(list[i]);
+            }
+        }
+        store.rules = next;
+        store.scheduleSave();
+        if (updated)
+            store.syncRuleToModes(updated);
+    }
+
+    function deleteRule(id: string): void {
+        store.rules = (store.rules ?? []).filter(r => r && r.id !== id);
+        if (store.ruleSel === id)
+            store.ruleSel = store.rules.length > 0 ? store.rules[0].id : "";
+        store.scheduleSave();
+        store.removeRuleFromModes(id);
+        store.showToast(Translation.tr("Rule deleted"), "delete", "", null);
+    }
+
+    function syncRuleToModes(rule): void {
+        if (!rule || !rule.id)
+            return;
+        const script = `${Directories.scriptPath}/filemanager/rules_engine.py`;
+        const routineId = "fm-rule-" + String(rule.id).replace(/[^a-zA-Z0-9_-]/g, "");
+        const triggers = [];
+        if (rule.event === "schedule") {
+            triggers.push({ type: "schedule", from: "09:00", to: "09:05", days: [0, 1, 2, 3, 4, 5, 6] });
+        }
+        const payload = JSON.stringify({
+            id: routineId,
+            name: `[Files] ${rule.name}`,
+            icon: "automation",
+            enabled: !!rule.enabled,
+            kind: "once",
+            match: "all",
+            cooldownSec: 60,
+            triggers: triggers,
+            actions: [
+                {
+                    type: "shell",
+                    command: `python3 "${script}" run "${rule.id}"`,
+                    track: true
+                }
+            ]
+        });
+        if (FileManagerService.iiShellRunning)
+            FileManagerService.callShellIpc(["modes", "upsertRoutine", payload]);
+    }
+
+    function removeRuleFromModes(ruleId: string): void {
+        const routineId = "fm-rule-" + String(ruleId).replace(/[^a-zA-Z0-9_-]/g, "");
+        if (FileManagerService.iiShellRunning)
+            FileManagerService.callShellIpc(["modes", "removeRoutine", routineId]);
+    }
+
+    // ── Games Hub (Phase 13F) ───────────────────────────────────────────
+    function selectGame(id: string): void {
+        store.gameSel = String(id ?? "");
+    }
+
+    function addGame(gameObj): void {
+        if (!gameObj || !gameObj.id)
+            return;
+        const cur = (store.games ?? []).slice();
+        for (let i = 0; i < cur.length; i++) {
+            if (cur[i].id === gameObj.id)
+                return;
+        }
+        cur.unshift(gameObj);
+        store.games = cur;
+        store.scheduleSave();
+    }
+
+    function mergeImportedGames(importedList): int {
+        const incoming = Array.isArray(importedList) ? importedList : [];
+        const cur = (store.games ?? []).slice();
+        const existing = {};
+        for (let i = 0; i < cur.length; i++)
+            existing[String(cur[i].id)] = i;
+        let added = 0;
+        for (let i = 0; i < incoming.length; i++) {
+            const g = incoming[i];
+            if (!g || !g.id)
+                continue;
+            const key = String(g.id);
+            if (existing[key] !== undefined) {
+                // Update playtime/size/last from Steam while keeping user fav/hue
+                const prev = cur[existing[key]];
+                cur[existing[key]] = Object.assign({}, prev, {
+                    size: g.size || prev.size,
+                    playtime: Math.max(Number(prev.playtime || 0), Number(g.playtime || 0)),
+                    last: g.last || prev.last,
+                    folder: g.folder || prev.folder,
+                    cover: g.cover || prev.cover || "",
+                    launch: g.launch || prev.launch || ""
+                });
+            } else {
+                cur.push(g);
+                added++;
+            }
+        }
+        store.games = cur;
+        store.scheduleSave();
+        return added;
+    }
+
+    function patchGame(id: string, patch): void {
+        const list = store.games ?? [];
+        const next = [];
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].id === id)
+                next.push(Object.assign({}, list[i], patch));
+            else
+                next.push(list[i]);
+        }
+        store.games = next;
+        store.scheduleSave();
+    }
+
+    function removeGame(id: string): void {
+        store.games = (store.games ?? []).filter(g => g && g.id !== id);
+        if (store.gameSel === id)
+            store.gameSel = "";
+        store.scheduleSave();
+        store.showToast(Translation.tr("Removed from library"), "bookmark_remove", "", null);
+    }
+
     // ── Internal children ───────────────────────────────────────────────
     property FileView _prefsFile: FileView {
         id: prefsFile
@@ -875,7 +2248,11 @@ QtObject {
         blockLoading: true
         printErrors: false
         onLoaded: store._applyLoadedJson(text())
-        onLoadFailed: store.prefsLoaded = true
+        onLoadFailed: {
+            store.prefsLoaded = true;
+            if (!store.onboardingSeen && store.onboardingMode === "")
+                store.onboardingMode = "welcome";
+        }
     }
 
     property Timer _saveDebounce: Timer {
@@ -893,13 +2270,49 @@ QtObject {
     }
 
     Component.onCompleted: {
-        const encoded = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH_URI") ?? "").trim();
-        const initialEnv = encoded.length > 0 ? decodeURIComponent(encoded) : String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
-        const initialLoc = initialEnv.length > 0 ? store.normalizePath(initialEnv) : "home";
-        const firstTab = store._makeTab(initialLoc);
-        store.tabs = [firstTab];
-        store.activeTabId = firstTab.id;
-        store._loadStars();
+        const initialEnv = String(Quickshell.env("II_FM_INITIAL_PATH") ?? Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
+        const selectEnv = String(Quickshell.env("II_FM_SELECT_PATH") ?? "").trim();
+        const openDetailsEnv = String(Quickshell.env("II_FM_OPEN_DETAILS") ?? "").trim() === "1";
+        const hasHistory = Array.isArray(store.savedTabHistory) && store.savedTabHistory.length > 0;
+        if (selectEnv.length > 0) {
+            const cleanSel = store.normalizePath(selectEnv);
+            const parentDir = store._parentOfPath(cleanSel);
+            store.pendingRevealPath = cleanSel;
+            store.pendingOpenDetails = openDetailsEnv;
+            if (openDetailsEnv)
+                store.detailsMode = "pinned";
+            const firstTab = store._makeTab(parentDir);
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (initialEnv.length > 0) {
+            if (openDetailsEnv)
+                store.detailsMode = "pinned";
+            const firstTab = store._makeTab(store.normalizePath(initialEnv));
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (hasHistory && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
+            const restored = store._restoreTabsFromHistory(store.savedTabHistory);
+            store.tabs = restored;
+            store.activeTabId = restored[0].id;
+        } else if (hasHistory && store.startupBehavior === "restore") {
+            const restored = store._restoreTabsFromHistory(store.savedTabHistory);
+            store.tabs = restored;
+            store.activeTabId = restored[0].id;
+        } else if (store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
+            const firstTab = store._makeTab(store.normalizePath(store.lastLocation));
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        } else if (store.startupBehavior === "restore" && Array.isArray(store.savedTabs) && store.savedTabs.length > 0) {
+            const restored = [];
+            for (let i = 0; i < store.savedTabs.length; i++)
+                restored.push(store._makeTab(store.normalizePath(store.savedTabs[i])));
+            store.tabs = restored;
+            store.activeTabId = restored[0].id;
+        } else {
+            const firstTab = store._makeTab("home");
+            store.tabs = [firstTab];
+            store.activeTabId = firstTab.id;
+        }
     }
 
     // Stars are shared with the shell's Files app. Ones saved only here are handed over first.
