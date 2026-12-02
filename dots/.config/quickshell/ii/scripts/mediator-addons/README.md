@@ -6,6 +6,7 @@ script; Mediator does not need to be rebuilt.
 | File      | Finds          | Needs |
 | --------- | -------------- | ----- |
 | `miruro`  | anime          | nothing; talks to miruro.tv directly |
+| `kisskh`  | series, movies | nothing; Korean/Asian dramas by IMDb id, subtitles included |
 | `vidy`    | movies, series | nothing; used when `streaming.hls` is on |
 
 To change one without editing the shell, copy it to `~/.config/mediator/addons/`
@@ -26,12 +27,13 @@ Every request carries `api`, `deadline` (seconds before the process is killed) a
 | ---------- | ------- | ------ |
 | `info`     | | `{"api": 1, "label": "…", "provides": ["anime"], "needs": ["program"]}` |
 | `search`   | `query` | `{"results": [{"id", "title", "poster"?, "description"?}]}` |
-| `episodes` | `id` | `{"episodes": [{"id", "number", "title"}]}` |
+| `episodes` | `id` | `{"episodes": [{"id", "number", "title", "thumbnail"?}]}` |
 | `resolve`  | anime: `id`, `episode`, `dub`, `quality`, `server`?, `anilist_id`? | `{"streams": [stream], "anilist_id"?}` |
 | `resolve`  | movie or series: `kind`, `imdb`, `season`, `episode`, `quality`, `skip`, `remote_only`, `original` | `{"streams": [stream]}` |
 
 `search` and `episodes` are asked of anime add-ons only; movies and series come
-from the Cinemeta catalog. A stream is `{"url", "quality", "referer", "origin",
+from the Cinemeta catalog. An episode's optional `thumbnail` is an HTTP(S) URL for
+its still image. A stream is `{"url", "quality", "referer", "origin",
 "audio", "subtitles", "hls", "server"}`, only `url` required, best first.
 
 For movies and series `quality` is `best`, `1080`, `720` or `480`: answer with

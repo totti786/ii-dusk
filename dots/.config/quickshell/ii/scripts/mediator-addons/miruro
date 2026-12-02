@@ -171,16 +171,13 @@ def search_items(page):
 # ── watch pages: one per season, with hoisted episode variables ─────────────────────
 def episode_object(text, name=""):
     """One episode: inline `{id:"3",number:3,…}` or the assignments of a hoisted var."""
-    if name:
-        patterns = {"id": rf'\b{re.escape(name)}\.id="(\d+)"',
-                    "number": rf'\b{re.escape(name)}\.number=(\d+)',
-                    "title": rf'\b{re.escape(name)}\.title="((?:[^"\\]|\\.)*)"'}
-    else:
-        patterns = {"id": r'\bid:"(\d+)"', "number": r'\bnumber:(\d+)',
-                    "title": r'\btitle:"((?:[^"\\]|\\.)*)"'}
+    prefix = rf'\b{re.escape(name)}\.' if name else r'\b'
+    sep = "=" if name else ":"
+    patterns = {"id": r'"(\d+)"', "number": r'(\d+)',
+                "title": r'"((?:[^"\\]|\\.)*)"', "image": r'"((?:[^"\\]|\\.)*)"'}
     found = {}
     for key, pattern in patterns.items():
-        hit = re.search(pattern, text)
+        hit = re.search(prefix + key + sep + pattern, text)
         if hit:
             found[key] = hit.group(1)
     if "id" not in found or "number" not in found:
@@ -188,6 +185,12 @@ def episode_object(text, name=""):
     out = {"id": found["id"], "number": found["number"]}
     if "title" in found:
         out["title"] = unquote(found["title"])
+    image = unquote(found.get("image", ""))
+    if image.startswith(("https://", "http://")):
+        original = "https://image.tmdb.org/t/p/original/"
+        if image.startswith(original):
+            image = "https://image.tmdb.org/t/p/w300/" + image[len(original):]
+        out["thumbnail"] = image
     return out
 
 

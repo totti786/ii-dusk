@@ -1,0 +1,391 @@
+#!/usr/bin/env -S python3 -I
+"""Mediator add-on: Korean and Asian dramas and movies from KissKH (kisskh.id).
+
+KissKH fronts its catalog with a small JSON API: search, per-show episode lists and,
+for one episode, a direct HLS master plus subtitle files (English, Arabic, Indonesian…).
+The only protection is a per-episode `kkey` request key — a fingerprint message run
+through the site's own AES-CBC, ported below and checked against the site's JS.
+
+Dramas sit in the normal catalog: Cinemeta names the title for the IMDb id, this add-on
+searches KissKH for it and plays the episode. Multi-season shows usually live as one
+KissKH entry per season ("Name Season 2"), so season 2 searches for that title first.
+MEDIATOR_KISSKH_URL overrides the host when the domain rotates (kisskh.co → kisskh.id
+→ next). To keep your own copy, put it at ~/.config/mediator/addons/kisskh.
+
+    kisskh info
+    kisskh resolve  < {"kind": "series", "imdb": "tt26874156", "season": 1, "episode": 2, …}
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+SITE = "https://kisskh.id"
+CINEMETA = "https://v3-cinemeta.strem.io"
+UA = "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0"
+TIMEOUT = 15
+SPARE = 4.0  # seconds kept aside so our own explanation arrives before the kill
+
+APP_VER = "2.8.10"
+PLATFORM_VER = 4830201
+APP = "kisskh"
+VI_GUID = "62f176f3bb1b5b8e70e39932ad34a0c7"   # video requests
+SUB_GUID = "VgV52sWhwvBSf8BsM3BRY9weWiiCbtGp"  # subtitle requests
+MAGIC = "mg3c3b04ba"
+
+
+class Failed(Exception):
+    pass
+
+
+class Budget:
+    def __init__(self, seconds):
+        self.end = time.monotonic() + max(float(seconds or 45) - SPARE, 5)
+
+    def left(self):
+        return self.end - time.monotonic()
+
+
+def base_url():
+    return (os.environ.get("MEDIATOR_KISSKH_URL") or SITE).rstrip("/")
+
+
+def get(url, headers, budget, attempts=2):
+    """GET once, twice when the site stumbles; a 4xx is raised as-is."""
+    last = None
+    for attempt in range(attempts):
+        if budget.left() < 1:
+            raise Failed("ran out of time")
+        request = urllib.request.Request(url, headers={"User-Agent": UA, **headers})
+        try:
+            with urllib.request.urlopen(request, timeout=min(TIMEOUT, max(budget.left(), 1))) as r:
+                return r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            host = urllib.parse.urlparse(url).netloc or "kisskh"
+            raise Failed(f"{host}: HTTP {e.code}: "
+                         + {403: "refused the request (blocked, or the site changed)",
+                            404: "has nothing at that address",
+                            429: "is rate limiting us"}.get(e.code, f"answered {e.code}")) from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = e
+            if attempt + 1 < attempts:
+                time.sleep(0.5)
+    raise Failed(f"could not reach {urllib.parse.urlparse(url).netloc or 'kisskh'}: {last}")
+
+
+def read_json(url, headers, budget, what):
+    body = get(url, headers, budget)
+    try:
+        return json.loads(body)
+    except ValueError as e:
+        raise Failed(f"{what} answered with something that is not JSON ({e})") from e
+
+
+def read_text(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def write_text(path, text):
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.tmp{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+# ── the kkey: the site's request key (see the docstring) ────────────────────────────
+U32 = 0xFFFFFFFF
+
+
+def _build_tables():
+    """The standard AES S-box and encryption T-tables — what the site's init produces."""
+    def xtime(b):
+        b <<= 1
+        return (b ^ 0x11B) & 0xFF if b & 0x100 else b
+    exp, log = [0] * 255, [0] * 256
+    x = 1
+    for i in range(255):
+        exp[i] = x
+        log[x] = i
+        x ^= xtime(x)
+    sbox = [0] * 256
+    for i in range(1, 256):
+        s = exp[(255 - log[i]) % 255]
+        r = s
+        for shift in (1, 2, 3, 4):  # s ^ rot1 ^ rot2 ^ rot3 ^ rot4, then 0x63
+            r ^= ((s << shift) | (s >> (8 - shift))) & 0xFF
+        sbox[i] = r ^ 0x63
+    sbox[0] = 0x63
+    g2 = [xtime(b) for b in range(256)]
+    g3 = [g2[b] ^ b for b in range(256)]
+    t0 = [(g2[sbox[b]] << 24) | (sbox[b] << 16) | (sbox[b] << 8) | g3[sbox[b]] for b in range(256)]
+    t1 = [((t >> 8) | (t << 24)) & U32 for t in t0]
+    t2 = [((t >> 16) | (t << 16)) & U32 for t in t0]
+    t3 = [((t >> 24) | (t << 8)) & U32 for t in t0]
+    return t0, t1, t2, t3, sbox
+
+
+T0, T1, T2, T3, SBOX = _build_tables()
+
+# the fixed key schedule and chain IV, as shipped in the site's JS
+KEY_SCHEDULE = [
+    1332468387, 2653916336, 2136896045, 2665411348, 1399201960, 3444157464,
+    2987908661, 751381793, 2361318873, 1106735553, 4091588596, 3744039637,
+    766369351, 1817882502, 2679767154, 1083409063, 4190011982, 2514759112,
+    173944250, 1254993693, 1422337688, 3240299344, 3413976810, 2175830519,
+    2472562324, 1380140484, 2571002670, 412019417, 3404167993, 2560900861,
+    26893779, 420787978, 2957909229, 686432784, 695238595, 811911369,
+    3903242729, 3226264569, 3913063482, 3646444787, 3028733148, 1959407397,
+    2650190623, 1152313324]
+IV = [22039283, 1457920463, 776125350, 2352967929]
+
+MAGIC = "mg3c3b04ba"
+
+
+def _i32(x: int) -> int:
+    """JS ToInt32."""
+    x &= U32
+    return x - 0x100000000 if x >= 0x80000000 else x
+
+
+def _hash(text: str) -> str:
+    """The site's string hash, with JS's float64 arithmetic reproduced."""
+    h = 0.0
+    for ch in text:
+        shifted = _i32(int(_i32(int(h)) << 5) & U32)
+        h = float(shifted) - h + ord(ch)
+    if abs(h) < 1e21 and float(h).is_integer():
+        return str(int(h))
+    return repr(float(h))
+
+
+def _encrypt_block(words: list, off: int) -> None:
+    prev = IV if off == 0 else words[off - 4:off]
+    for i in range(4):
+        words[off + i] = (words[off + i] ^ prev[i]) & U32
+    r0 = words[off] ^ KEY_SCHEDULE[0]
+    r1 = words[off + 1] ^ KEY_SCHEDULE[1]
+    r2 = words[off + 2] ^ KEY_SCHEDULE[2]
+    r3 = words[off + 3] ^ KEY_SCHEDULE[3]
+    at = 4
+    for _ in range(1, 10):
+        n0 = T0[r0 >> 24] ^ T1[(r1 >> 16) & 0xFF] ^ T2[(r2 >> 8) & 0xFF] ^ T3[r3 & 0xFF] ^ KEY_SCHEDULE[at]
+        n1 = T0[r1 >> 24] ^ T1[(r2 >> 16) & 0xFF] ^ T2[(r3 >> 8) & 0xFF] ^ T3[r0 & 0xFF] ^ KEY_SCHEDULE[at + 1]
+        n2 = T0[r2 >> 24] ^ T1[(r3 >> 16) & 0xFF] ^ T2[(r0 >> 8) & 0xFF] ^ T3[r1 & 0xFF] ^ KEY_SCHEDULE[at + 2]
+        n3 = T0[r3 >> 24] ^ T1[(r0 >> 16) & 0xFF] ^ T2[(r1 >> 8) & 0xFF] ^ T3[r2 & 0xFF] ^ KEY_SCHEDULE[at + 3]
+        r0, r1, r2, r3 = n0, n1, n2, n3
+        at += 4
+    words[off] = ((SBOX[r0 >> 24] << 24 | SBOX[r1 >> 16 & 0xFF] << 16
+                   | SBOX[r2 >> 8 & 0xFF] << 8 | SBOX[r3 & 0xFF]) ^ KEY_SCHEDULE[at]) & U32
+    words[off + 1] = ((SBOX[r1 >> 24] << 24 | SBOX[r2 >> 16 & 0xFF] << 16
+                       | SBOX[r3 >> 8 & 0xFF] << 8 | SBOX[r0 & 0xFF]) ^ KEY_SCHEDULE[at + 1]) & U32
+    words[off + 2] = ((SBOX[r2 >> 24] << 24 | SBOX[r3 >> 16 & 0xFF] << 16
+                       | SBOX[r0 >> 8 & 0xFF] << 8 | SBOX[r1 & 0xFF]) ^ KEY_SCHEDULE[at + 2]) & U32
+    words[off + 3] = ((SBOX[r3 >> 24] << 24 | SBOX[r0 >> 16 & 0xFF] << 16
+                       | SBOX[r1 >> 8 & 0xFF] << 8 | SBOX[r2 & 0xFF]) ^ KEY_SCHEDULE[at + 3]) & U32
+
+
+def kkey(item_id: str, guid: str) -> str:
+    """The request key for one episode (or subtitle) id."""
+    parts = ["", str(item_id), "", MAGIC, APP_VER, guid, str(PLATFORM_VER),
+             APP, APP.lower(), APP, APP, APP, APP, "00", ""]
+    parts.insert(1, _hash("|".join(parts)))
+    msg = "|".join(parts)
+    pad = 16 - len(msg) % 16
+    msg += chr(pad) * pad
+    words = [0] * (len(msg) // 4)
+    length = len(msg)
+    for i, ch in enumerate(msg):
+        words[i >> 2] |= (0xFF & ord(ch)) << (24 - i % 4 * 8)
+    for off in range(0, len(words), 4):
+        _encrypt_block(words, off)
+    return "".join("%02x" % ((words[i >> 2] >> (24 - i % 4 * 8)) & 0xFF)
+                   for i in range(length)).upper()
+
+
+# ── the KissKH flow ─────────────────────────────────────────────────────────────────
+def title_key(title: str) -> str:
+    return "".join(c for c in str(title).lower() if c.isalnum())
+
+
+def cinemeta_base():
+    return (os.environ.get("MEDIATOR_CINEMETA") or CINEMETA).rstrip("/")
+
+
+def cinemeta_title(kind: str, imdb: str, cache_dir: str, budget: Budget) -> dict:
+    """The show's name and year from Cinemeta, cached forever."""
+    store = os.path.join(cache_dir, "kisskh") if cache_dir else ""
+    path = os.path.join(store, f"meta-{imdb}.json") if store else ""
+    if path:
+        cached = read_text(path)
+        if cached:
+            try:
+                hit = json.loads(cached)
+                if hit.get("title"):
+                    return hit
+            except ValueError:
+                pass
+    typ = "series" if kind == "series" else "movie"
+    info = read_json(f"{cinemeta_base()}/meta/{typ}/{imdb}.json", {"Accept": "application/json"},
+                     budget, "Cinemeta").get("meta") or {}
+    out = {"title": info.get("name") or "", "year": (info.get("releaseInfo") or "")[:4]}
+    if not out["title"]:
+        raise Failed(f"Cinemeta has no title for {imdb}")
+    if path:
+        write_text(path, json.dumps(out))
+    return out
+
+
+def search(query: str, budget: Budget) -> list:
+    headers = {"Accept": "application/json", "Referer": base_url() + "/"}
+    return read_json(f"{base_url()}/api/DramaList/Search?q={urllib.parse.quote(query)}",
+                     headers, budget, "the search")
+
+
+def pick_show(title: str, season: int, budget: Budget) -> dict:
+    """The KissKH show for a title: an exact name wins, a season suffix is tried first
+    for season 2+, and the closest match otherwise."""
+    tried = []
+    if season > 1:
+        tried = [(f"{title} season {season}", search(f"{title} season {season}", budget)),
+                 (title, search(title, budget))]
+    else:
+        tried = [(title, search(title, budget))]
+    wanted = title_key(title)
+    best = None
+    for query, results in tried:
+        for show in results:
+            name = str(show.get("title") or "")
+            key = title_key(name)
+            if not key:
+                continue
+            if key == wanted:
+                return show
+            if season > 1 and re.search(rf"(season|s|part)\s*0*{season}\b", name.lower()) and wanted in key:
+                return show
+            if best is None:
+                best = show
+    if best is None:
+        raise Failed(f"nothing called '{title}' on KissKH")
+    return best
+
+
+def show_episodes(show_id: str, cache_dir: str, budget: Budget) -> list:
+    """The show's episode list [{id, number, sub}], cached for the session's convenience."""
+    store = os.path.join(cache_dir, "kisskh") if cache_dir else ""
+    path = os.path.join(store, f"eps-{show_id}.json") if store else ""
+    if path:
+        cached = read_text(path)
+        if cached:
+            try:
+                hit = json.loads(cached)
+                if isinstance(hit, list) and hit:
+                    return hit
+            except ValueError:
+                pass
+    headers = {"Accept": "application/json", "Referer": base_url() + "/"}
+    info = read_json(f"{base_url()}/api/DramaList/Drama/{show_id}?ep=1", headers, budget,
+                     "the episode list")
+    episodes = info.get("episodes") or []
+    out = []
+    for ep in episodes:
+        if isinstance(ep, dict) and ep.get("id") is not None and ep.get("number") is not None:
+            out.append({"id": str(ep["id"]), "number": ep["number"]})
+    if not out:
+        raise Failed("the show lists no episodes")
+    if path:
+        write_text(path, json.dumps(out))
+    return out
+
+
+def episode_source(ep_id: str, budget: Budget, want_subs: bool) -> dict:
+    headers = {"Accept": "application/json", "Referer": base_url() + "/"}
+    url = f"{base_url()}/api/DramaList/Episode/{ep_id}.png?err=false&ts=null&time=null&kkey={kkey(ep_id, VI_GUID)}"
+    source = read_json(url, headers, budget, "the episode")
+    video = str(source.get("Video") or "")
+    if not video.startswith("http"):
+        raise Failed("the episode has no playable video right now")
+    out = {"url": video, "hls": True, "server": "kisskh", "referer": base_url() + "/",
+           "quality": "best"}
+    if want_subs:
+        try:
+            subs = read_json(f"{base_url()}/api/Sub/{ep_id}?kkey={kkey(ep_id, SUB_GUID)}",
+                             headers, budget, "the subtitles")
+            default = [s for s in subs if isinstance(s, dict) and s.get("default")]
+            english = [s for s in subs if isinstance(s, dict)
+                       and str(s.get("land") or s.get("label") or "").lower().startswith("en")]
+            pick = (default or english or subs)[:1]
+            if pick and str(pick[0].get("src") or "").startswith("http"):
+                out["subtitles"] = pick[0]["src"]
+        except Failed:
+            pass  # subtitles are a garnish; the episode plays without them
+    return out
+
+
+def resolve(request):
+    kind = request.get("kind")
+    imdb = str(request.get("imdb") or "")
+    if kind not in ("movie", "series") or not (imdb.startswith("tt") and imdb[2:].isdigit()):
+        raise Failed("this add-on needs a movie or series with an IMDb id")
+    budget = Budget(request.get("deadline"))
+    season = int(request.get("season") or 0)
+    episode = int(request.get("episode") or 0)
+    store = str(request.get("cache_dir") or "")
+    skip = [str(s) for s in request.get("skip") or []]
+
+    info = cinemeta_title(kind, imdb, store, budget)
+    show = pick_show(info["title"], season, budget)
+    show_id = str(show.get("id") or "")
+    if not show_id:
+        raise Failed(f"the search result for '{info['title']}' has no id")
+
+    episodes = show_episodes(show_id, store, budget)
+    wanted = [e for e in episodes if abs(float(e["number"]) - episode) < 0.001]
+    if not wanted and kind == "movie" and episode <= 1:
+        wanted = episodes[:1]  # a film lists one entry, numbered however it likes
+    if not wanted:
+        listed = ", ".join(str(e["number"]) for e in episodes[:8])
+        raise Failed(f"episode {episode} is not in this show's list ({listed}…)")
+    ep_id = wanted[0]["id"]
+
+    stream = episode_source(ep_id, budget, want_subs=True)
+    if stream["server"] in skip:
+        raise Failed("the only server for this episode already failed this attempt")
+    return {"streams": [stream]}
+
+
+def main(argv):
+    verb = argv[1] if len(argv) > 1 else ""
+    if verb == "info":
+        return {"api": 1, "name": "kisskh", "label": "Dramas (KissKH)",
+                "provides": ["series", "movie"], "needs": []}
+    handler = {"resolve": resolve}.get(verb)
+    if not handler:
+        raise Failed(f"unknown request '{verb}'")
+    try:
+        request = json.load(sys.stdin)
+    except ValueError:
+        raise Failed("the request was not JSON") from None
+    if not isinstance(request, dict):
+        raise Failed("the request was not a JSON object")
+    return handler(request)
+
+
+if __name__ == "__main__":
+    try:
+        reply, code = main(sys.argv), 0
+    except Failed as error:
+        reply, code = {"error": str(error)}, 1
+    print(json.dumps(reply))
+    sys.exit(code)

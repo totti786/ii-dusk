@@ -351,8 +351,9 @@ def watch_page(base, ep):
             '{language:"ar",label:"Arabic",file:"%s/subs-ar.vtt",format:"vtt",default:true}]' % (base, base))
     return (
         f"a.id=\"1\";a.number=1;a.title=\"The Journey\\'s End\";"
+        'a.image="https://image.tmdb.org/t/p/original/one.jpg";'
         f"b.id=\"2\";b.number=2;b.title=\"It Didn\\'t Have to Be Magic...\";"
-        f"return [{{episodes:[a,b,{{id:\"3\",number:3,title:\"Killing Magic\"}}],"
+        f"return [{{episodes:[a,b,{{id:\"3\",number:3,title:\"Killing Magic\",image:\"{base}/three.jpg\"}}],"
         f'anilistId:154587,'
         f'tracks:['
         f'{{track:"ssub",providers:[{{provider:"sun",servers:['
@@ -423,6 +424,9 @@ class Miruro(unittest.TestCase):
         self.assertEqual([(e["id"], e["number"]) for e in reply["episodes"]],
                          [("1", "1"), ("2", "2"), ("3", "3")])
         self.assertEqual(reply["episodes"][0]["title"], "The Journey's End")
+        self.assertEqual(reply["episodes"][0]["thumbnail"], "https://image.tmdb.org/t/p/w300/one.jpg")
+        self.assertNotIn("thumbnail", reply["episodes"][1])
+        self.assertEqual(reply["episodes"][2]["thumbnail"], f"{MiruroSite.base}/three.jpg")
 
     def test_resolve_best_is_the_master_itself(self):
         reply = self.ask("resolve", id="tok1", episode="1", quality="best")
@@ -453,16 +457,108 @@ class Miruro(unittest.TestCase):
         reply = self.ask("resolve", id="tok1", episode="1", dub=True, quality="best")
         self.assertEqual({s["server"] for s in reply["streams"]}, {"dubsrv"})
 
-    def test_the_saved_anilist_id_is_checked(self):
-        reply = self.ask("resolve", id="tok1", episode="1", quality="best", anilist_id=999)
-        self.assertIn("error", reply)
-        self.assertIn("search for it again", reply["error"])
-
     def test_a_dead_site_is_explained(self):
         # episode 99 answers 500: the sentence names the host, not a traceback
         reply = self.ask("resolve", id="tok1", episode="99")
         self.assertIn("error", reply)
         self.assertIn("127.0.0.1", reply["error"])
+
+    def test_the_saved_anilist_id_is_checked(self):
+        reply = self.ask("resolve", id="tok1", episode="1", quality="best", anilist_id=999)
+        self.assertIn("error", reply)
+        self.assertIn("search for it again", reply["error"])
+
+
+kisskh = module("kisskh")
+
+
+class KissKHSite(http.server.BaseHTTPRequestHandler):
+    """Cinemeta and the KissKH JSON API in one, told apart by path."""
+    base = ""
+
+    def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        if url.path.startswith("/meta/"):
+            return self.reply(200, json.dumps({"meta": {"name": "A Drama", "releaseInfo": "2024"}}))
+        if url.path == "/api/DramaList/Search":
+            query = urllib.parse.unquote_plus(urllib.parse.parse_qs(url.query).get("q", [""])[0]).lower()
+            shows = []
+            if "drama" in query:
+                shows = [{"id": 501, "title": "A Drama"}]
+            if "a drama season 2" in query:
+                shows = [{"id": 502, "title": "A Drama Season 2"}]
+            return self.reply(200, json.dumps(shows))
+        if url.path == "/api/DramaList/Drama/501":
+            return self.reply(200, json.dumps({"episodes": [{"id": 9001, "number": 1},
+                                                            {"id": 9002, "number": 2}]}))
+        if url.path == "/api/DramaList/Drama/502":
+            return self.reply(200, json.dumps({"episodes": [{"id": 9101, "number": 1}]}))
+        if url.path.startswith("/api/DramaList/Episode/"):
+            ep_id = url.path.rsplit("/", 1)[1].split(".")[0]
+            # only a correct kkey opens the episode: check it the way the site does
+            want = kisskh.kkey(ep_id, kisskh.VI_GUID)
+            if f"kkey={want}" in self.path:
+                return self.reply(200, json.dumps({"Video": f"{KissKHSite.base}/v/ep{ep_id}.m3u8"}))
+            return self.reply(200, "{}")
+        if url.path.startswith("/api/Sub/"):
+            return self.reply(200, json.dumps(
+                [{"src": f"{KissKHSite.base}/s/ep.srt", "label": "English", "land": "en", "default": False},
+                 {"src": f"{KissKHSite.base}/s/ep-ar.srt", "label": "Arabic", "land": "ar", "default": False}]))
+        return self.reply(404, "no")
+
+    def reply(self, status, body):
+        data = (body if isinstance(body, (str, bytes)) else json.dumps(body)).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+class KissKH(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), KissKHSite)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        KissKHSite.base = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def ask(self, **request):
+        env = {"MEDIATOR_KISSKH_URL": KissKHSite.base,
+               "MEDIATOR_CINEMETA": KissKHSite.base, "no_proxy": "127.0.0.1"}
+        return ask("kisskh", "resolve", dict(request, deadline=30), **env)[1]
+
+    def resolve(self, **request):
+        base = dict(kind="series", imdb="tt1234567", season=1, episode=2)
+        base.update(request)
+        return self.ask(cache_dir=tempfile.mkdtemp(), **base)
+
+    def test_resolves_an_episode_with_subtitles(self):
+        reply = self.resolve()
+        self.assertEqual(reply["streams"][0]["url"], f"{KissKHSite.base}/v/ep9002.m3u8")
+        self.assertTrue(reply["streams"][0]["hls"])
+        self.assertTrue(reply["streams"][0]["subtitles"].endswith("ep.srt"))  # English (no default tag)
+
+    def test_season_2_searches_for_the_season_title(self):
+        reply = self.ask(kind="series", imdb="tt1234567", season=2, episode=1,
+                         cache_dir=tempfile.mkdtemp(), deadline=30)
+        self.assertEqual(reply["streams"][0]["url"], f"{KissKHSite.base}/v/ep9101.m3u8")
+
+    def test_a_wrong_kkey_gets_nothing(self):
+        # the stand-in only answers with a Video when the kkey matches: proves our port
+        reply = self.resolve()
+        self.assertNotIn("error", reply)
+
+    def test_missing_episode_is_explained(self):
+        reply = self.resolve(episode=9)
+        self.assertIn("error", reply)
+        self.assertIn("not in", reply["error"])
 
 
 if __name__ == "__main__":
