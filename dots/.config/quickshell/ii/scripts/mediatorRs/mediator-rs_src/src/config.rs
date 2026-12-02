@@ -1,7 +1,7 @@
 //! Configuration: ~/.config/mediator/config.toml (override with $MEDIATOR_CONFIG).
 //! Mirrors `mediator/config.py`, including its leniency: wrong-typed values fall back to defaults.
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::io;
@@ -100,6 +100,9 @@ pub struct Streaming {
     pub quality: String,
     /// set for one run, never saved: the address goes to other people (Watch Together)
     pub remote_only: bool,
+    /// the Korean and Arabic sections of the Streaming tab; both start hidden
+    pub korean: bool,
+    pub arabic: bool,
 }
 
 pub const QUALITIES: [&str; 4] = ["best", "1080", "720", "480"];
@@ -107,6 +110,11 @@ pub const QUALITIES: [&str; 4] = ["best", "1080", "720", "480"];
 /// How much is fetched before it is watched: far ahead and the next episode too, this episode
 /// only, or about a minute.
 pub const LOAD_AHEAD: [&str; 3] = ["everything", "episode", "saver"];
+const GIB: f64 = 1_073_741_824.0;
+
+fn valid_cache_limit(gib: f64) -> bool {
+    (1.0 / GIB..u64::MAX as f64 / GIB).contains(&gib)
+}
 
 /// "720p", " Best " or 720 as the settings spell it; `None` for anything else.
 pub fn quality_name(text: &str) -> Option<String> {
@@ -129,8 +137,11 @@ pub struct Config {
     pub jellyfin: Jellyfin,
     pub anilist: AniList,
     pub streaming: Streaming,
+    pub disabled_addons: BTreeSet<String>,
     /// one of `LOAD_AHEAD`
     pub load_ahead: String,
+    pub keep_streams: bool,
+    pub stream_cache_gib: f64,
     pub auto_fetch: bool,
 }
 
@@ -145,6 +156,8 @@ impl Default for Config {
             finish_ratio: 0.9,
             finish_tail: 120.0,
             load_ahead: "everything".into(),
+            keep_streams: false,
+            stream_cache_gib: 2.0,
             picker: "auto".into(),
             player: "mpv".into(),
             syncplay_args: vec![],
@@ -157,13 +170,18 @@ impl Default for Config {
                 token: String::new(), user_id: 0, username: String::new(), client_id: String::new(),
                 auto: true, add_missing: false, rewatch: false, complete: true, dates: true,
             },
-            streaming: Streaming { hls: false, prefer_stremio: false, stremio: true, ask_before_torrent: true, quality: "best".into(), remote_only: false },
+            streaming: Streaming { hls: false, prefer_stremio: false, stremio: true, ask_before_torrent: true, quality: "best".into(), remote_only: false, korean: false, arabic: false },
+            disabled_addons: BTreeSet::new(),
             auto_fetch: true,
         }
     }
 }
 
 impl Config {
+    pub fn stream_cache_limit(&self) -> u64 {
+        (self.stream_cache_gib * GIB).round() as u64
+    }
+
     pub fn speed_for(&self, lib: &str) -> f64 {
         self.speed_by_library.get(lib).copied().unwrap_or(self.speed)
     }
@@ -238,8 +256,19 @@ pub fn parse(text: &str) -> Config {
     c.finish_ratio = f(pb, "finish_ratio", c.finish_ratio);
     c.finish_tail = f(pb, "finish_tail", c.finish_tail);
     c.load_ahead = Some(s(pb, "load_ahead", "")).filter(|v| LOAD_AHEAD.contains(&v.as_str())).unwrap_or(c.load_ahead);
+    c.keep_streams = pb.and_then(|table| table.get("keep_streams")).and_then(T::as_bool).unwrap_or(false);
+    let cache_gib = f(pb, "stream_cache_gib", c.stream_cache_gib);
+    if valid_cache_limit(cache_gib) {
+        c.stream_cache_gib = cache_gib;
+    }
     c.picker = s(tbl(&data, "ui"), "picker", &c.picker);
     c.auto_fetch = b(tbl(&data, "posters"), "auto_fetch", c.auto_fetch);
+    if let Some(addons) = tbl(&data, "addons") {
+        c.disabled_addons = addons.iter()
+            .filter(|(name, value)| crate::addon::valid_name(name) && value.as_bool() == Some(false))
+            .map(|(name, _)| name.clone())
+            .collect();
+    }
     let jf = tbl(&data, "jellyfin");
     let mut url = s(jf, "url", "").trim().trim_end_matches('/').to_string();
     if !url.is_empty() && !url.contains("://") {
@@ -266,6 +295,8 @@ pub fn parse(text: &str) -> Config {
         quality: st.and_then(|t| t.get("quality")).and_then(|v| v.as_str().map(String::from).or_else(|| v.as_integer().map(|n| n.to_string())))
             .and_then(|q| quality_name(&q)).unwrap_or(c.streaming.quality),
         remote_only: false,
+        korean: b(st, "korean", c.streaming.korean),
+        arabic: b(st, "arabic", c.streaming.arabic),
     };
     let al = tbl(&data, "anilist");
     let d = c.anilist.clone();
@@ -337,19 +368,24 @@ pub fn update_section(section: &str, values: &[(String, Value)], path: &Path) ->
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind { Str, Float, Bool, Quality, LoadAhead }
+enum Kind { Str, Float, Bool, Quality, LoadAhead, CacheLimit }
 
 fn setting_kind(key: &str) -> Option<Kind> {
     use Kind::*;
+    if key.strip_prefix("addons.").is_some_and(crate::addon::valid_name) {
+        return Some(Bool);
+    }
     Some(match key {
         "libraries.anime" | "libraries.shows" | "libraries.movies" => Str,
         "playback.speed" | "playback.finish_ratio" | "playback.finish_tail" => Float,
         "posters.auto_fetch" => Bool,
         "jellyfin.url" | "jellyfin.username" | "jellyfin.user_id" | "jellyfin.token" => Str,
         "jellyfin.include" => Bool,
-        "streaming.hls" | "streaming.stremio" | "streaming.prefer_stremio" | "streaming.ask_before_torrent" => Bool,
+        "streaming.hls" | "streaming.stremio" | "streaming.prefer_stremio" | "streaming.ask_before_torrent" | "streaming.korean" | "streaming.arabic" => Bool,
         "streaming.quality" => Quality,
         "playback.load_ahead" => LoadAhead,
+        "playback.keep_streams" => Bool,
+        "playback.stream_cache_gib" => CacheLimit,
         "anilist.token" | "anilist.username" | "anilist.client_id" => Str,
         "anilist.auto" | "anilist.add_missing" | "anilist.rewatch" | "anilist.complete" | "anilist.dates" => Bool,
         _ => return None,
@@ -361,11 +397,13 @@ pub fn settings_view(c: &Config) -> Value {
     json!({
         "path": config_path().to_string_lossy(),
         "libraries": {"anime": lib("anime"), "shows": lib("shows"), "movies": lib("movies")},
-        "playback": {"speed": c.speed, "finish_ratio": c.finish_ratio, "finish_tail": c.finish_tail, "load_ahead": c.load_ahead},
+        "playback": {"speed": c.speed, "finish_ratio": c.finish_ratio, "finish_tail": c.finish_tail, "load_ahead": c.load_ahead,
+            "keep_streams": c.keep_streams, "stream_cache_gib": c.stream_cache_gib},
         "posters": {"auto_fetch": c.auto_fetch},
         "jellyfin": {"url": c.jellyfin.url, "username": c.jellyfin.username, "user_id": c.jellyfin.user_id,
             "token_set": !c.jellyfin.token.is_empty(), "include": c.jellyfin.include, "configured": c.jellyfin.configured()},
-        "streaming": {"hls": c.streaming.hls, "stremio": c.streaming.stremio, "prefer_stremio": c.streaming.prefer_stremio, "ask_before_torrent": c.streaming.ask_before_torrent, "quality": c.streaming.quality},
+        "streaming": {"hls": c.streaming.hls, "stremio": c.streaming.stremio, "prefer_stremio": c.streaming.prefer_stremio, "ask_before_torrent": c.streaming.ask_before_torrent, "quality": c.streaming.quality, "korean": c.streaming.korean, "arabic": c.streaming.arabic},
+        "addons": {"disabled": c.disabled_addons},
         "anilist": {"username": c.anilist.username, "user_id": c.anilist.user_id, "token_set": !c.anilist.token.is_empty(),
             "configured": c.anilist.configured(), "client_id": c.anilist.client_id, "auto": c.anilist.auto,
             "add_missing": c.anilist.add_missing, "rewatch": c.anilist.rewatch, "complete": c.anilist.complete,
@@ -383,7 +421,7 @@ pub fn apply_settings(patch: &serde_json::Map<String, Value>, path: &Path) -> Re
                 Value::Bool(_) => raw.clone(),
                 _ => return Err(format!("{key}: expected true or false")),
             },
-            Kind::Float => {
+            Kind::Float | Kind::CacheLimit => {
                 let x = match raw {
                     Value::Number(n) => n.as_f64(),
                     Value::String(t) => t.trim().parse().ok(),
@@ -391,6 +429,9 @@ pub fn apply_settings(patch: &serde_json::Map<String, Value>, path: &Path) -> Re
                 }.ok_or_else(|| format!("{key}: could not convert to a number"))?;
                 if x <= 0.0 {
                     return Err(format!("{key}: must be positive"));
+                }
+                if kind == Kind::CacheLimit && !valid_cache_limit(x) {
+                    return Err("Enter a valid stream cache limit in GiB.".into());
                 }
                 json!(x)
             }
@@ -428,6 +469,20 @@ mod tests {
     }
 
     #[test]
+    fn stream_cache_limit_accepts_fractional_gib_and_preserves_the_default() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("config.toml");
+        assert_eq!(load_from(&path).stream_cache_limit(), 2 * 1024 * 1024 * 1024);
+        apply_settings(json!({"playback.stream_cache_gib": "0.5"}).as_object().unwrap(), &path).unwrap();
+        assert_eq!(load_from(&path).stream_cache_limit(), 512 * 1024 * 1024);
+        for value in ["0", "-1", "NaN", "inf", "no limit"] {
+            let patch = json!({"playback.stream_cache_gib": value});
+            assert!(apply_settings(patch.as_object().unwrap(), &path).is_err());
+        }
+        assert_eq!(load_from(&path).stream_cache_limit(), 512 * 1024 * 1024);
+    }
+
+    #[test]
     fn parses_sections_and_normalises_jellyfin_url() {
         let c = parse("[playback]\nspeed = 1.5\nmpv_args = [\"--fs\"]\n[jellyfin]\nurl = \"jf.example.com/\"\ntoken=\"t\"\nusername=\"u\"\n[streaming]\nhls = true\n[libraries]\nanime = \"/a\"\n");
         assert_eq!(c.speed, 1.5);
@@ -447,6 +502,8 @@ mod tests {
     #[test]
     fn stream_quality_is_one_of_a_few() {
         assert_eq!(parse("").streaming.quality, "best");
+        assert!(!parse("").streaming.korean && !parse("").streaming.arabic, "regional sections start hidden");
+        assert!(parse("[streaming]\nkorean = true\narabic = true\n").streaming.korean);
         assert_eq!(parse("[streaming]\nquality = 720\n").streaming.quality, "720");
         assert_eq!(parse("[streaming]\nquality = \"1080p\"\n").streaming.quality, "1080");
         assert_eq!(parse("[streaming]\nquality = \"huge\"\n").streaming.quality, "best");

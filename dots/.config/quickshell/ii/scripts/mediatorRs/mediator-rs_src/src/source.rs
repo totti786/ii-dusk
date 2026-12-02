@@ -20,6 +20,7 @@ impl From<crate::errors::StreamError> for ProviderError {
 pub struct Source {
     pub url: String,
     pub referer: String,
+    pub user_agent: String,
     /// sent as the `Origin` header; taken from the referer when a source names none
     pub origin: String,
     /// a separate audio track, for streams whose video carries none
@@ -74,6 +75,7 @@ impl Source {
         Some(Source {
             url,
             referer: header("referer"),
+            user_agent: header("userAgent"),
             origin: header("origin"),
             audio: web("audio"),
             subtitles: web("subtitles"),
@@ -92,7 +94,7 @@ impl Source {
     }
 
     pub fn to_json(&self) -> Value {
-        json!({"url": self.url, "referer": self.referer, "origin": self.origin, "audio": self.audio,
+        json!({"url": self.url, "referer": self.referer, "userAgent": self.user_agent, "origin": self.origin, "audio": self.audio,
             "subtitles": self.subtitles, "quality": self.quality, "hls": self.hls, "server": self.server,
             "height": self.height, "bandwidth": self.bandwidth, "format": if self.edl { "edl" } else if self.dash { "dash" } else { "" },
             "tracks": self.tracks})
@@ -112,7 +114,11 @@ impl Source {
 
     /// Scraped hosts check who is asking: they need the browser's headers.
     pub fn needs_headers(&self) -> bool {
-        !self.referer.is_empty() || !self.origin.is_empty()
+        !self.referer.is_empty() || !self.origin.is_empty() || !self.user_agent.is_empty()
+    }
+
+    pub fn user_agent(&self) -> &str {
+        if self.user_agent.is_empty() { crate::http::UA } else { &self.user_agent }
     }
 
     /// Naming the format helps with disguised addresses, but mpv applies it to external files

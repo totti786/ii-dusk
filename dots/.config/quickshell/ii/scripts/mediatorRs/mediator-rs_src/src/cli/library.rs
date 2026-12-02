@@ -27,7 +27,7 @@ pub fn run(cmd: Cmd, ctx: &mut Ctx) -> Res {
         Cmd::Playlist { query, span, specials, output } => playlist(ctx, &query, span, specials, output),
         Cmd::Watched { query, span } => mark(ctx, &query, span, true),
         Cmd::Unwatched { query, span } => mark(ctx, &query, span, false),
-        Cmd::History { n, clear, yes, f } => history(ctx, n, clear, yes, f.json, f.tsv),
+        Cmd::History { n, clear, yes, forget, f } => history(ctx, n, clear, yes, forget, f.json, f.tsv),
         Cmd::Browse { k, picker, once } => browse(ctx, k.kind, picker, once),
         Cmd::ImportLegacy { file, dry_run } => import_legacy(ctx, file, dry_run),
         Cmd::Cache { prune, json } => cache(prune, json),
@@ -317,7 +317,14 @@ fn show(ctx: &mut Ctx, query: &str, all: bool, json: bool, tsv: bool) -> Res {
     Ok(0)
 }
 
-fn history(ctx: &mut Ctx, n: i64, clear: bool, yes: bool, json: bool, tsv: bool) -> Res {
+fn history(ctx: &mut Ctx, n: i64, clear: bool, yes: bool, forget: Option<String>, json: bool, tsv: bool) -> Res {
+    if let Some(id) = forget {
+        if ctx.state().forget_title(&id).is_err() {
+            return die("could not forget that title's progress");
+        }
+        println!("forgot {id}");
+        return Ok(0);
+    }
     if clear {
         let count = ctx.state().count().unwrap_or(0);
         if count == 0 {

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Layouts
 
 import qs.modules.common
 import qs.modules.common.widgets
@@ -16,15 +15,13 @@ Rectangle {
     implicitHeight: 32
     radius: height / 2
     color: root.selected ? Appearance.colors.colSecondaryContainer
-         : area.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-    border.width: root.selected ? 0 : 1
-    border.color: Appearance.colors.colOutlineVariant
+         : area.containsMouse ? Appearance.colors.colLayer2 : Appearance.colors.colLayer1
 
     StyledText {
         id: text
         anchors.centerIn: parent
         text: root.label
-        color: Appearance.colors.colOnLayer0
+        color: root.selected ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
         font.pixelSize: Appearance.font.pixelSize.small
         font.weight: root.selected ? Font.Medium : Font.Normal
     }

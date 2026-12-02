@@ -136,6 +136,13 @@ Item {
             opacity: root.at(d, [1, 1, 1, 1, 0.7, 0])
             visible: opacity > 0.01
 
+            // Filter the whole card as it tilts. Transparent padding lets the filter
+            // blend the silhouette as well as the image inside it.
+            layer.enabled: card.visible
+            layer.sourceRect: Qt.rect(-2, -2, card.width + 4, card.height + 4)
+            layer.smooth: true
+            layer.mipmap: true
+
             transform: [
                 Scale {
                     origin.x: card.width / 2

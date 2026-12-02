@@ -42,11 +42,12 @@ PanelWindow {
 
     // Swallows clicks on the empty parts of the browser, so only the margin around it dismisses.
     MouseArea {
-        anchors { fill: parent; leftMargin: parent.width * 0.06; rightMargin: parent.width * 0.06; topMargin: 56; bottomMargin: 40 }
+        anchors.fill: browser
     }
 
     MediatorBrowser {
-        anchors { fill: parent; leftMargin: parent.width * 0.06; rightMargin: parent.width * 0.06; topMargin: 56; bottomMargin: 40 }
+        id: browser
+        anchors { fill: parent; leftMargin: parent.width * 0.06; rightMargin: parent.width * 0.06; topMargin: 56; bottomMargin: 12 }
         overlay: true
         onCloseRequested: root.closeRequested()
         onWindowRequested: root.windowRequested()

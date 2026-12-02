@@ -32,5 +32,6 @@ pub mod selection;
 pub mod session;
 pub mod source;
 pub mod stream;
+mod stream_cache;
 pub mod stremio;
 pub mod ui;

@@ -21,6 +21,7 @@ Item {
     signal searchRequested(string query, int anilistId, int season, int total)
     signal settingsRequested()
     signal localRequested(string id)
+    signal refocusRequested()
 
     readonly property var current: MediatorService.nativeState
     readonly property bool hasCurrent: MediatorService.nativeHasState
@@ -171,7 +172,7 @@ Item {
         if (y < scroll.contentY + root.stickyHeight)
             scroll.contentY = Math.max(0, y - root.stickyHeight - 8);
         else if (y + height > scroll.contentY + scroll.height - 24)
-            scroll.contentY = y + height - scroll.height + 32;
+            scroll.contentY = Math.min(Math.max(0, scroll.contentHeight - scroll.height), y + height - scroll.height + 32);
     }
 
     function _showWatching(): void {
@@ -181,6 +182,11 @@ Item {
 
     function scrollTop(): void {
         scroll.contentY = 0;
+    }
+
+    function selectEpisode(index): void {
+        titlePage.cursor = index;
+        root._reveal(titlePage.y + titlePage.episodeOffset(index), titlePage.episodeRowHeight);
     }
 
     /// Jump to a card (a negative index picks one at random); off-range values clamp
@@ -206,10 +212,7 @@ Item {
             } else {
                 c = Math.max(0, Math.min(n - 1, c + dy));
             }
-            titlePage.cursor = c;
-            const item = titlePage.episodeItem(c);
-            if (item)
-                root._reveal(item.mapToItem(scroll.contentItem, 0, 0).y, item.height);
+            root.selectEpisode(c);
             return true;
         }
         if (AnimeBrowseService.view !== "home")
@@ -375,15 +378,15 @@ Item {
                 description: f?.description ?? ""
                 rating: f?.rating ?? ""
                 facts: [f?.format === "MOVIE" ? Translation.tr("Movie") : Translation.tr("Series"), f?.year,
-                    f?.episodes > 0 ? Translation.tr("%1 episodes").arg(f.episodes) : "", f?.runtime].concat((f?.genres ?? []).slice(0, 3))
+                    f?.episodes > 0 ? Translation.tr("%1 episodes").arg(f.episodes) : "", f?.runtime]
                 dots: root.featured.length
                 dotIndex: root.featuredIndex
                 focused: root.heroFocus
                 onDotRequested: i => root.featuredIndex = i
 
                 ClockButton {
-                    symbol: "play_arrow"
-                    label: Translation.tr("Open")
+                    symbol: "arrow_forward"
+                    label: Translation.tr("View details")
                     variant: "filled"
                     onClicked: AnimeBrowseService.openTitle(billboard.f)
                 }
@@ -612,7 +615,11 @@ Item {
             AnimeTitle {
                 id: titlePage
                 Layout.fillWidth: true
+                viewportTop: scroll.contentY - titlePage.y
+                viewportHeight: scroll.height
                 onLocalRequested: id => root.localRequested(id)
+                onEpisodeRequested: index => root.selectEpisode(index)
+                onRefocusRequested: root.refocusRequested()
                 visible: AnimeBrowseService.view === "title"
             }
         }

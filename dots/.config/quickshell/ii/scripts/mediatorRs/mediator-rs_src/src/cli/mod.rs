@@ -272,6 +272,8 @@ pub enum Cmd {
         #[arg(long)] clear: bool,
         /// with --clear: do not ask
         #[arg(long)] yes: bool,
+        /// forget the saved progress of one title (its id, as `history --json` shows it)
+        #[arg(long, value_name = "TITLE_ID", conflicts_with = "clear")] forget: Option<String>,
         #[command(flatten)] f: Fmt,
     },
     /// interactive menus (fzf or numbered)
@@ -378,10 +380,12 @@ pub enum StremioCmd {
     Top { kind: String },
     /// one page of a catalog: KIND SORT [FILTER] [SKIP] (JSON)
     Browse { kind: String, sort: String, #[arg(default_value = "")] filter: String, #[arg(default_value_t = 0)] skip: i64 },
+    /// A Korean or Arabic catalog, with optional title search
+    Regional { region: String, kind: String, #[arg(default_value = "")] query: String, #[arg(default_value_t = 0)] skip: i64, #[arg(default_value = "")] filter: String },
     /// one title with its episodes (JSON)
     Meta { kind: String, id: String },
     /// the streams addons offer for a title or episode (JSON)
-    Streams { kind: String, id: String },
+    Streams { kind: String, id: String, #[arg(default_value = "")] title_id: String },
     /// remember (or with "clear": true, forget) the stream picked for an episode: JSON argument
     Choose { json: String },
 }

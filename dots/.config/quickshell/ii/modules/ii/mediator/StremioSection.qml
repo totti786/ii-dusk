@@ -20,6 +20,8 @@ Item {
 
     property int season: 1
     readonly property var title: StremioService.title
+    readonly property var watchLaterEntry: MediatorService.watchLaterEntry("stremio", root.title)
+    readonly property bool savedForLater: MediatorService.isWatchLater(root.watchLaterEntry)
     readonly property string view: StremioService.view
     readonly property var seasons: {
         const seen = ({});
@@ -75,8 +77,8 @@ Item {
 
     Component.onCompleted: {
         StremioService.loadHistory();
-        if (StremioService.items.length === 0 && StremioService.view === "home")
-            StremioService.top("movie");
+        if (StremioService.items.length === 0 && StremioService.view === "home" && !StremioService.busy)
+            StremioService.top(StremioService.kind);
     }
 
     Connections {
@@ -465,7 +467,7 @@ Item {
 
             // Sort, then genres (or years) scrolling sideways: one quiet row each
             RowLayout {
-                visible: root.view === "home" && !StremioService.searching
+                visible: root.view === "home" && !StremioService.searching && !StremioService.regionalCatalog
                 Layout.fillWidth: true
                 spacing: 6
 
@@ -480,12 +482,8 @@ Item {
                     }
                 }
 
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 20
-                    Layout.leftMargin: 6
-                    Layout.rightMargin: 6
-                    color: Appearance.colors.colOutlineVariant
+                Item {
+                    Layout.preferredWidth: 12
                 }
 
                 Flickable {
@@ -518,6 +516,35 @@ Item {
                                 selected: StremioService.genre === modelData
                                 onClicked: StremioService.browse(StremioService.kind, StremioService.sort, modelData)
                             }
+                        }
+                    }
+                }
+            }
+
+            // Korean and Arabic shelves: which slice of the catalog to show
+            Flickable {
+                visible: root.view === "home" && !StremioService.searching && StremioService.regionalCatalog
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                contentWidth: shelfRow.implicitWidth
+                contentHeight: height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.HorizontalFlick
+                WheelScroll {}
+
+                Row {
+                    id: shelfRow
+                    spacing: 6
+                    height: parent.height
+
+                    Repeater {
+                        model: StremioService.regionShelves
+                        FilterChip {
+                            required property var modelData
+                            label: modelData.t
+                            selected: StremioService.regionFilter === modelData.v
+                            onClicked: StremioService.setRegionFilter(modelData.v)
                         }
                     }
                 }
@@ -621,6 +648,19 @@ Item {
                     onClicked: StremioService.playEpisode((root.title.videos.find(v => v.season > 0) ?? root.episodes[0]).id)
                 }
                 ClockButton {
+                    visible: root.view === "title" && root.watchLaterEntry !== null
+                    enabled: MediatorService.watchLaterCanEdit
+                    iconOnly: true
+                    symbol: root.savedForLater ? "bookmark_added" : "bookmark_add"
+                    label: root.savedForLater ? Translation.tr("Remove from Watch Later") : Translation.tr("Add to Watch Later")
+                    variant: "tonal"
+                    onClicked: MediatorService.toggleWatchLater(root.watchLaterEntry, root.title)
+                }
+                FollowShowButton {
+                    visible: root.watchLaterEntry !== null && root.view === "title" && root.title?.type === "series"
+                    entry: root.watchLaterEntry
+                }
+                ClockButton {
                     visible: root.view === "title" && root.title?.type !== "series"
                     symbol: "list"
                     label: Translation.tr("Choose stream")
@@ -712,174 +752,41 @@ Item {
                     id: epRepeater
                     model: root.episodes
 
-                    Rectangle {
+                    EpisodeRow {
                         id: ep
                         required property var modelData
                         required property int index
-                        readonly property var watchState: StremioService.episodeState(root.title, modelData.id)
                         readonly property var dl: StremioService.downloadState(root.title, modelData.id)
-                        readonly property bool upNext: String(modelData.id) === root.nextId
-                        readonly property bool selected: root.epCursor === index
-                        readonly property bool partial: watchState !== null && !watchState.watched && watchState.position > 5
-                        readonly property real fraction: partial && Number(watchState.duration) > 0
-                            ? Math.min(1, watchState.position / watchState.duration) : 0
-                        readonly property bool unreleased: modelData.released !== ""
-                            && modelData.released > new Date().toISOString().slice(0, 10)
+                        number: String(modelData.episode)
+                        title: modelData.title || ""
+                        thumbnail: modelData.thumbnail || ""
+                        overview: modelData.overview || ""
+                        releaseLabel: unreleased ? Translation.tr("Airs %1").arg(modelData.released) : modelData.released || ""
+                        resumeText: Translation.tr("Left at %1").arg(root.clock(watchState?.position ?? 0))
+                        downloadText: root.dlLabel(dl)
+                        watchState: StremioService.episodeState(root.title, modelData.id)
+                        upNext: String(modelData.id) === root.nextId
+                        selected: root.epCursor === index
+                        busy: StremioService.starting
+                        unreleased: !!modelData.released && modelData.released > new Date().toISOString().slice(0, 10)
+                        onPlayRequested: StremioService.playEpisode(ep.modelData.id)
+                        onHovered: root.epCursor = ep.index
 
-                        Layout.fillWidth: true
-                        implicitHeight: 92
-                        radius: Appearance.rounding.normal
-                        color: epArea.containsMouse || ep.selected ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer1
-                        border.width: ep.selected ? 2 : 0
-                        border.color: Appearance.colors.colPrimary
-                        opacity: ep.unreleased ? 0.6 : 1
-                        Behavior on color {
-                            ColorAnimation { duration: Appearance.dur(120) }
+                        ClockButton {
+                            iconOnly: true
+                            variant: "text"
+                            symbol: "list"
+                            label: Translation.tr("Choose a stream")
+                            onClicked: StremioService.loadStreams(ep.modelData.id,
+                                "S" + ep.modelData.season + "E" + ep.modelData.episode)
                         }
-
-                        RowLayout {
-                            anchors { fill: parent; margins: 10; rightMargin: 12 }
-                            spacing: 14
-
-                            // Still from the episode, with the resume position along its foot
-                            RoundedBox {
-                                Layout.preferredWidth: 128
-                                Layout.preferredHeight: 72
-                                radius: Appearance.rounding.small
-                                color: Appearance.colors.colLayer2
-
-                                Image {
-                                    anchors.fill: parent
-                                    source: ep.modelData.thumbnail ? MediatorService.cachedImage(ep.modelData.thumbnail) : ""
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    sourceSize.width: 320
-                                    opacity: status === Image.Ready ? (ep.watchState?.watched ? 0.55 : 1) : 0
-                                    Behavior on opacity {
-                                        NumberAnimation { duration: Appearance.dur(180) }
-                                    }
-                                }
-                                StyledText {
-                                    anchors.centerIn: parent
-                                    text: ep.modelData.episode
-                                    color: Appearance.colors.colSubtext
-                                    font.pixelSize: Appearance.font.pixelSize.huge
-                                    font.weight: Font.DemiBold
-                                    visible: !ep.modelData.thumbnail
-                                }
-                                MaterialSymbol {
-                                    anchors.centerIn: parent
-                                    visible: epArea.containsMouse || ep.selected
-                                    text: "play_arrow"
-                                    fill: 1
-                                    iconSize: 34
-                                    color: "white"
-                                }
-                                Rectangle {
-                                    visible: ep.upNext
-                                    anchors { left: parent.left; top: parent.top; margins: 5 }
-                                    implicitWidth: upText.implicitWidth + 12
-                                    implicitHeight: 18
-                                    radius: Appearance.rounding.full
-                                    color: Appearance.colors.colPrimary
-                                    StyledText {
-                                        id: upText
-                                        anchors.centerIn: parent
-                                        text: ep.partial ? Translation.tr("RESUME") : Translation.tr("UP NEXT")
-                                        color: Appearance.colors.colOnPrimary
-                                        font.pixelSize: Appearance.font.pixelSize.smallest
-                                        font.weight: Font.Bold
-                                    }
-                                }
-                                MaterialSymbol {
-                                    visible: ep.watchState?.watched === true
-                                    anchors { right: parent.right; top: parent.top; margins: 4 }
-                                    text: "check_circle"
-                                    fill: 1
-                                    iconSize: 20
-                                    color: Appearance.colors.colPrimary
-                                }
-                                Rectangle {
-                                    visible: ep.partial
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                    height: 4
-                                    color: "#66000000"
-                                    Rectangle {
-                                        width: ep.fraction > 0 ? parent.width * ep.fraction : parent.width * 0.35
-                                        height: parent.height
-                                        color: Appearance.colors.colPrimary
-                                    }
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 2
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-                                    StyledText {
-                                        Layout.fillWidth: true
-                                        elide: Text.ElideRight
-                                        text: `${ep.modelData.episode}. ` + (ep.modelData.title || Translation.tr("Episode %1").arg(ep.modelData.episode))
-                                        color: Appearance.colors.colOnLayer0
-                                        font.weight: Font.Medium
-                                    }
-                                    StyledText {
-                                        visible: ep.partial
-                                        text: Translation.tr("Left at %1").arg(root.clock(ep.watchState?.position ?? 0))
-                                        color: Appearance.colors.colPrimary
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                    }
-                                    StyledText {
-                                        visible: ep.dl !== null
-                                        text: root.dlLabel(ep.dl)
-                                        color: Appearance.colors.colTertiary
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                    }
-                                    StyledText {
-                                        text: ep.unreleased ? Translation.tr("Airs %1").arg(ep.modelData.released) : ep.modelData.released
-                                        color: Appearance.colors.colSubtext
-                                        font.pixelSize: Appearance.font.pixelSize.smaller
-                                    }
-                                }
-                                StyledText {
-                                    Layout.fillWidth: true
-                                    visible: text.length > 0
-                                    maximumLineCount: 2
-                                    wrapMode: Text.Wrap
-                                    elide: Text.ElideRight
-                                    text: ep.modelData.overview
-                                    color: Appearance.colors.colSubtext
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
-                                }
-                            }
-
-                            ClockButton {
-                                iconOnly: true
-                                variant: "text"
-                                symbol: "list"
-                                label: Translation.tr("Choose a stream")
-                                onClicked: StremioService.loadStreams(ep.modelData.id,
-                                    "S" + ep.modelData.season + "E" + ep.modelData.episode)
-                            }
-                            ClockButton {
-                                iconOnly: true
-                                variant: "text"
-                                symbol: ep.dl ? (ep.dl.progress >= 1 ? "download_done" : "downloading") : "download"
-                                label: ep.dl ? root.dlLabel(ep.dl) : Translation.tr("Download this episode")
-                                enabled: !ep.dl
-                                onClicked: StremioService.downloadBest(String(ep.modelData.id))
-                            }
-                        }
-                        MouseArea {
-                            id: epArea
-                            anchors { left: parent.left; top: parent.top; bottom: parent.bottom; right: parent.right; rightMargin: 112 }
-                            hoverEnabled: true
-                            cursorShape: StremioService.starting ? Qt.BusyCursor : Qt.PointingHandCursor
-                            onClicked: StremioService.playEpisode(ep.modelData.id)
-                            onContainsMouseChanged: if (containsMouse) root.epCursor = ep.index
+                        ClockButton {
+                            iconOnly: true
+                            variant: "text"
+                            symbol: ep.dl ? (ep.dl.progress >= 1 ? "download_done" : "downloading") : "download"
+                            label: ep.dl ? root.dlLabel(ep.dl) : Translation.tr("Download this episode")
+                            enabled: !ep.dl
+                            onClicked: StremioService.downloadBest(String(ep.modelData.id))
                         }
                     }
                 }
@@ -968,7 +875,9 @@ Item {
                 }
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: StremioService.searching ? Translation.tr("Nothing found for that search") : Translation.tr("Couldn't load the catalog")
+                    text: StremioService.searching ? Translation.tr("Nothing found for that search")
+                        : StremioService.regionalCatalog ? Translation.tr("No titles available right now")
+                        : Translation.tr("Couldn't load the catalog")
                     color: Appearance.colors.colOnLayer0
                     font.pixelSize: Appearance.font.pixelSize.larger
                 }

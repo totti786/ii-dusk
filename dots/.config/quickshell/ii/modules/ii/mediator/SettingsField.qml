@@ -53,6 +53,8 @@ ColumnLayout {
             passwordCharacter: "•"
             selectByMouse: true
             activeFocusOnPress: true
+            activeFocusOnTab: true
+            Accessible.name: root.label
             clip: true
             text: root.text
             onTextChanged: root.text = text

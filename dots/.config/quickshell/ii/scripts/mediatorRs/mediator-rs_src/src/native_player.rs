@@ -239,7 +239,12 @@ fn g(x: f64) -> String {
 }
 
 /// Play an already resolved episode (`Play::direct`) and what follows it.
-pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, ProviderError> {
+pub fn play(title_id: &str, episode_id: &str, o: Play) -> Result<i32, ProviderError> {
+    play_with_cache(title_id, episode_id, o, None, "")
+}
+
+pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
+    prepared: Option<crate::stream_cache::StreamCache>, cache_quality: &str) -> Result<i32, ProviderError> {
     let mpv = player::mpv_command();
     if crate::notify::which(&mpv[0]).is_none() && std::env::var("MEDIATOR_MPV").is_err() {
         return Err(ProviderError("mpv is required for native streaming".into()));
@@ -257,6 +262,28 @@ pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, Provid
     if !start.is_finite() || start < 0.0 {
         start = 0.0;
     }
+    let was_cached = prepared.is_some();
+    let cache = if was_cached {
+        prepared
+    } else if !o.dry_run && o.syncplay.is_none() && !title_id.starts_with("stremio:movie:") && crate::config::load().keep_streams {
+        crate::stream_cache::StreamCache::start(title_id).ok()
+    } else {
+        None
+    };
+    let source = match &cache {
+        Some(cache) => {
+            cache.keep_near(episode_id, &o.order);
+            if was_cached {
+                source
+            } else {
+                if !cache_quality.is_empty() {
+                    cache.remember_resume(episode_id, cache_quality, o.dub, &source);
+                }
+                cache.wrap(episode_id, source)
+            }
+        }
+        None => source,
+    };
     let name = if o.title.is_empty() { title_id.to_string() } else { o.title.clone() };
     let lbl = label(&name, &episode);
     let speed = if o.syncplay.is_some() { 1.0 } else { o.speed };
@@ -277,7 +304,7 @@ pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, Provid
     // Direct (scraped) streams check the player's identity: hosts answer 403 to mpv's own agent
     // and want an Origin beside the Referer, like a browser embed sends.
     if source.needs_headers() {
-        flags.push(format!("--user-agent={}", crate::http::UA));
+        flags.push(format!("--user-agent={}", source.user_agent()));
         if let Some(origin) = source.origin_header() {
             flags.push(format!("--http-header-fields=Origin: {origin}"));
         }
@@ -382,10 +409,14 @@ pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, Provid
     let playlist = resolve_next.filter(|_| !syncplay_on).map(|resolve_next| Playlist::new(Setup {
         sock: &sock, name: &name, episodes: &episodes, order: &order, queue: queue.clone(), first: source.clone(),
         by_url: &by_url, done: &done, window: queue_window, resolve_next, resolve_goto, requality, report,
+        cache: cache.as_ref(),
     }));
 
     let wrap_up = || {
         np::finish_session(title_id, &current.lock().unwrap(), &sock);
+        if let Some(cache) = &cache {
+            cache.close();
+        }
         for f in ENTRY_FILES.lock().unwrap().drain(..) {
             let _ = std::fs::remove_file(f);
         }
@@ -413,6 +444,9 @@ pub fn play(title_id: &str, episode_id: &str, mut o: Play) -> Result<i32, Provid
         }
         let switch_to = |eid: &str, ep: &Value, ep_label: &str, path: &str| {
             let previous = std::mem::replace(&mut *current.lock().unwrap(), eid.to_string());
+            if let Some(cache) = &cache {
+                cache.keep_near(eid, &order);
+            }
             np::finish_session(title_id, &previous, &sock);
             let resume = resume_point(&np::load_episode(title_id, eid), title_id, eid);
             np::begin(title_id, eid, np::Begin {

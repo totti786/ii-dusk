@@ -28,8 +28,9 @@ pub fn run(cmd: Cmd, ctx: &mut Ctx) -> Res {
             StremioCmd::Search { query } => browse_out(crate::browse::search(&query.join(" "))),
             StremioCmd::Top { kind } => browse_out(crate::browse::top(&kind)),
             StremioCmd::Browse { kind, sort, filter, skip } => browse_out(crate::browse::browse(&kind, &sort, &filter, skip)),
+            StremioCmd::Regional { region, kind, query, skip, filter } => browse_out(crate::browse::regional(&region, &kind, &query, skip, &filter)),
             StremioCmd::Meta { kind, id } => browse_out(crate::browse::meta(&kind, &id)),
-            StremioCmd::Streams { kind, id } => browse_out(crate::browse::streams(&kind, &id)),
+            StremioCmd::Streams { kind, id, title_id } => browse_out(crate::browse::streams(&kind, &id, &title_id)),
             StremioCmd::Choose { json } => browse_out(serde_json::from_str(&json).map_err(|e| format!("bad JSON: {e}")).and_then(|v| crate::browse::choose(&v))),
         },
         Cmd::Download { action, args } => {
@@ -146,7 +147,7 @@ fn resolve(ctx: &Ctx, provider_id: &str, episode_id: &str, dub: bool, quality: &
             let wanted = stremio::Direct { quality: &quality, check: true, self_contained: true, original: true, ..stremio::Direct::default() };
             let stream = stremio::hls_stream(provider_id, episode_id, wanted).map_err(|e| ProviderError(e.to_string()))?;
             return Ok(json!({"ok": true, "url": stream["url"], "referer": stream["referer"].as_str().unwrap_or(""), "subtitles": stream["subtitles"].as_str().unwrap_or(""),
-                "origin": stream["origin"].as_str().unwrap_or(""), "height": stream["height"].as_i64().unwrap_or(0), "tracks": stream["tracks"],
+                "origin": stream["origin"].as_str().unwrap_or(""), "userAgent": stream["userAgent"].as_str().unwrap_or(""), "height": stream["height"].as_i64().unwrap_or(0), "tracks": stream["tracks"],
                 "quality": stream["quality"].as_str().filter(|q| !q.is_empty()).unwrap_or("hls"), "episode": {"id": episode_id}}));
         }
         anime::episodes(provider_id)?; // fills the episode's description

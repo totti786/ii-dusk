@@ -268,6 +268,8 @@ pub struct Hit {
     pub year: String,
     pub kind: String,
     pub poster: String,
+    /// where the source listed it among its own results of this kind (0 is its best match)
+    pub place: usize,
 }
 
 impl Hit {
@@ -285,20 +287,26 @@ fn online_hits(query: &str, anime_only: bool) -> (Vec<Hit>, Vec<String>) {
         if !anime_only {
             match browse::search(query) {
                 Ok(found) => {
+                    let mut places: std::collections::HashMap<String, usize> = Default::default();
                     for card in found.as_array().into_iter().flatten() {
                         let (kind, id) = (text(card, "type"), text(card, "id"));
-                        hits.push(Hit { id: format!("{}{kind}:{id}", stremio::PREFIX), title: text(card, "name"), year: text(card, "year"), kind, poster: text(card, "poster") });
+                        let place = places.entry(kind.clone()).and_modify(|n| *n += 1).or_insert(0);
+                        hits.push(Hit { id: format!("{}{kind}:{id}", stremio::PREFIX), title: text(card, "name"), year: text(card, "year"), kind, poster: text(card, "poster"), place: *place });
                     }
                 }
                 Err(e) => problems.push(format!("movies and series: {e}")),
             }
         }
         match cartoons.join() {
-            Ok(Ok(found)) => hits.extend(found.iter().map(|r| Hit { id: text(r, "id"), title: text(r, "title"), year: String::new(), kind: "anime".into(), poster: text(r, "poster") })),
+            Ok(Ok(found)) => hits.extend(found.iter().enumerate().map(|(place, r)| Hit { id: text(r, "id"), title: text(r, "title"), year: String::new(), kind: "anime".into(), poster: text(r, "poster"), place })),
             Ok(Err(e)) => problems.push(format!("anime: {e}")),
             Err(_) => problems.push("anime: the search crashed".into()),
         }
     });
+    // The title that was asked for comes first, the one the source ranks highest before the
+    // obscure namesakes (a stub film with the same name as a famous series); the sort is stable
+    let wanted = words_of(query);
+    hits.sort_by_key(|h| (words_of(&h.title) != wanted, h.place));
     (hits, problems)
 }
 
@@ -411,10 +419,15 @@ pub fn play(ctx: &mut Ctx, mut a: PlayArgs) -> Res {
         let why = if problems.is_empty() { String::new() } else { format!(" ({})", problems.join("; ")) };
         return die(format!("nothing found for {query}{why}"));
     }
-    // without a terminal to ask on, an exact title settles it
+    // without a terminal to ask on, an exact title settles it; among several, the one the source
+    // lists first of its kind wins when no other exact title ties it
     if !std::io::stdin().is_terminal() {
         let wanted = words_of(&query);
-        if hits.iter().filter(|h| words_of(&h.title) == wanted).count() == 1 {
+        let exact: Vec<&Hit> = hits.iter().filter(|h| words_of(&h.title) == wanted).collect();
+        let best = exact.first().filter(|first| first.place == 0 && exact.iter().skip(1).all(|h| h.place > 0)).map(|h| h.id.clone());
+        if let Some(id) = best {
+            hits.retain(|h| h.id == id);
+        } else if exact.len() == 1 {
             hits.retain(|h| words_of(&h.title) == wanted);
         }
     }
@@ -461,20 +474,26 @@ pub fn sources(ctx: &mut Ctx, no_test: bool, json_out: bool) -> Res {
     let cfg = &ctx.cfg;
     let mut rows: Vec<Value> = vec![];
     let mut failed = false;
-    for a in addon::list() {
+    for a in addon::installed() {
         let from = if a.user { "yours" } else { "bundled" };
+        if cfg.disabled_addons.contains(&a.name) {
+            rows.push(json!({"name": a.name, "from": from, "path": a.path, "addon": true,
+                "enabled": false, "state": "disabled"}));
+            continue;
+        }
         let info = match addon::info(&a) {
             Ok(i) => i,
             Err(e) => {
                 failed = true;
-                rows.push(json!({"name": a.name, "from": from, "path": a.path, "state": "broken", "detail": e}));
+                rows.push(json!({"name": a.name, "from": from, "path": a.path, "addon": true, "state": "broken", "detail": e}));
                 continue;
             }
         };
         let anime = info.provides.iter().any(|p| p == "anime");
         let enabled = anime || cfg.streaming.hls;
         let missing: Vec<&String> = info.needs.iter().filter(|n| crate::notify::which(n).is_none()).collect();
-        let mut row = json!({"name": a.name, "label": info.label, "from": from, "path": a.path, "provides": info.provides, "enabled": enabled});
+        let mut row = json!({"name": a.name, "label": info.label, "from": from, "path": a.path, "addon": true,
+            "provides": info.provides, "enabled": enabled});
         let (state, detail) = if !missing.is_empty() {
             failed |= enabled;
             ("missing", format!("install {}", missing.iter().map(|m| m.as_str()).collect::<Vec<_>>().join(", ")))

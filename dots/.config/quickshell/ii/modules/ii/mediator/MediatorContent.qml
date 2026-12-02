@@ -23,16 +23,11 @@ FocusScope {
     readonly property bool railOpen: root.canExpandRail && root.railExpanded
     readonly property real railWidth: root.railOpen ? ClockStyle.railExpandedWidth : ClockStyle.railCollapsedWidth
 
-    readonly property var tabs: [
-        { id: "all", icon: "grid_view", label: Translation.tr("All") },
-        { id: "anime", icon: "animation", label: Translation.tr("Anime") },
-        { id: "shows", icon: "tv", label: Translation.tr("Shows") },
-        { id: "movies", icon: "movie", label: Translation.tr("Movies") },
-        { id: "stream", icon: "live_tv", label: Translation.tr("Streaming") }
-    ]
+    readonly property var tabs: browser.tabs.map(tab => ({ id: tab.key || "all", icon: tab.icon, label: tab.label }))
     readonly property var tabIds: root.tabs.map(tab => tab.id)
     readonly property var badges: {
-        const out = ({ all: String(MediatorService.titles.length) });
+        const out = ({ all: String(MediatorService.titles.length), "watch-later": String(MediatorService.watchLater.length),
+            "new-episodes": String(MediatorService.newEpisodeReleases.length) });
         for (const lib of ["anime", "shows", "movies"])
             out[lib] = String(MediatorService.titles.filter(t => t.lib === lib).length);
         return out;
@@ -112,14 +107,17 @@ FocusScope {
                         ? (MediatorService.anilistStatus?.ok
                             ? Translation.tr("AniList · %1").arg(MediatorService.anilistStatus.username ?? "")
                             : Translation.tr("Local streams and provider search"))
+                        : browser.newEpisodes ? Translation.tr("%1 titles with new episodes").arg(MediatorService.newEpisodeReleases.length)
+                        : browser.watchingLater ? (browser.items.length === 1 ? Translation.tr("%1 title") : Translation.tr("%1 titles")).arg(browser.items.length)
                         : MediatorService.loading ? Translation.tr("Scanning…")
                         : Translation.tr("%1 titles").arg(browser.localItems.length)
                     onCloseRequested: root.closeRequested()
 
                     ClockIconButton {
                         symbol: "refresh"
-                        tooltip: Translation.tr("Rescan the library")
-                        onClicked: MediatorService.refresh()
+                        tooltip: browser.newEpisodes ? Translation.tr("Refresh episode dates") : Translation.tr("Rescan the library")
+                        enabled: !browser.newEpisodes || !MediatorService.releasesBusy
+                        onClicked: browser.newEpisodes ? browser.refreshReleases(true) : MediatorService.refresh()
                     }
 
                     ClockIconButton {

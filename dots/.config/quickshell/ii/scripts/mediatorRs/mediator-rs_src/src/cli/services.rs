@@ -205,6 +205,11 @@ fn config_cmd(ctx: &Ctx, action: &str, typed: Option<(String, String)>, json_out
         let obj = patch.as_object().filter(|o| !o.is_empty());
         let Some(obj) = obj else { return die("give a non-empty JSON object in $MEDIATOR_CONFIG_PATCH or on stdin, e.g. {\"streaming.hls\": true}") };
         let done = config::apply_settings(obj, &config::config_path())?;
+        if obj.contains_key("playback.stream_cache_gib") {
+            if let Err(error) = crate::stream_cache::enforce_limit() {
+                eprintln!("mediator: could not trim the stream cache: {error}");
+            }
+        }
         println!("{}", if json_out { json!({"saved": done}).to_string() } else { format!("saved {}", done.join(", ")) });
         return Ok(0);
     }

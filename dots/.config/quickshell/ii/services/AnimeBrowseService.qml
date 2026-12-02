@@ -25,18 +25,29 @@ Singleton {
     property var items: []
     property string error: ""
     property var title: null
+    property string watchLaterKey: ""
+    readonly property var watchLaterMetadata: root.watchLaterKey === "" ? null
+        : MediatorService.watchLater.find(item => item.key === root.watchLaterKey)?.metadata ?? null
+    onWatchLaterMetadataChanged: {
+        if (root.watchLaterMetadata && root.view === "title")
+            root.title = Object.assign({}, root.watchLaterMetadata, { search: root.title?.search || root.watchLaterMetadata.search });
+    }
     property var chosen: null             // the provider show playing this title
     property bool matching: false
     property bool starting: false
     readonly property bool busy: listProc.running || mediaProc.running
     readonly property var candidates: Array.isArray(MediatorService.providerSearchResults)
         ? MediatorService.providerSearchResults : []
-    readonly property var episodes: Array.isArray(MediatorService.providerEpisodes)
+    readonly property var episodes: root.chosen?.id && root.chosen.id === MediatorService.providerEpisodesTitle?.id
+        && Array.isArray(MediatorService.providerEpisodes)
         ? MediatorService.providerEpisodes : []
     readonly property bool episodesBusy: MediatorService.providerEpisodesBusy
-    readonly property string episodesError: String(MediatorService.providerEpisodesError ?? "")
+    readonly property string episodesError: root.chosen?.id === MediatorService.providerEpisodesTitle?.id
+        ? String(MediatorService.providerEpisodesError ?? "") : ""
 
     property string _tried: ""
+    property string pendingMatch: ""
+    property var pendingEpisodes: null
 
     onItemsChanged: MediatorService.warmImages(root.items.map(i => i.poster))
     onTitleChanged: MediatorService.warmImages([root.title?.poster, root.title?.banner])
@@ -69,16 +80,21 @@ Singleton {
         root._run(listProc, ["search", text]);
     }
 
-    function openTitle(card): void {
-        root.title = card;
+    function openTitle(card, saved = null): void {
+        root.watchLaterKey = saved?.key ?? "";
+        root.title = saved?.metadata ? Object.assign({}, saved.metadata, { search: card.search || saved.metadata.search }) : card;
         root.view = "title";
         root.chosen = null;
         root.error = "";
         root._tried = "";
+        root.pendingMatch = "";
+        root.pendingEpisodes = null;
         MediatorService.clearProviderSearch();
-        if (!card.description && Number(card.id) > 0)
+        if (saved)
+            MediatorService.cacheWatchLaterMetadata(saved);
+        else if (!card.description && Number(card.id) > 0)
             root._run(mediaProc, ["media", String(card.id)]);
-        root._match(String(card.search || card.title), card);
+        root._match(String(card.search || card.title));
     }
 
     // From the AniList queue: only a title and ids are known, so fetch the rest
@@ -90,6 +106,9 @@ Singleton {
     function back(): void {
         root.view = "home";
         root.error = "";
+        root.pendingMatch = "";
+        root.pendingEpisodes = null;
+        root.matching = false;
     }
 
     function _norm(s): string {
@@ -119,21 +138,30 @@ Singleton {
         return best ?? (results.length > 0 ? results[0] : null);
     }
 
-    function _match(query, card): void {
+    function _match(query): void {
         root.matching = true;
         root._tried = query;
-        MediatorService.searchProvider(query);
+        if (MediatorService.providerSearchBusy)
+            root.pendingMatch = query;
+        else
+            MediatorService.searchProvider(query);
     }
 
     function _settle(): void {
         if (MediatorService.providerSearchBusy || !root.matching || root.view !== "title")
             return;
+        if (root.pendingMatch !== "") {
+            const query = root.pendingMatch;
+            root.pendingMatch = "";
+            root._match(query);
+            return;
+        }
         const results = MediatorService.providerSearchResults ?? [];
         if (results.length === 0) {
             // The catalog's other name sometimes matches where the first does not
             const alt = String(root.title?.title ?? "");
             if (alt !== "" && alt !== root._tried) {
-                root._match(alt, root.title);
+                root._match(alt);
                 return;
             }
             root.matching = false;
@@ -145,13 +173,25 @@ Singleton {
 
     function choose(show): void {
         root.chosen = show;
-        MediatorService.loadProviderEpisodes(show);
+        if (MediatorService.providerEpisodesBusy)
+            root.pendingEpisodes = show;
+        else
+            MediatorService.loadProviderEpisodes(show);
+    }
+
+    readonly property var episodeHistory: {
+        const show = String(root.chosen?.id ?? "");
+        const byId = new Map();
+        const history = MediatorService.streamHistory;
+        for (const state of Array.isArray(history) ? history : []) {
+            if (state?.show_id === show && !byId.has(state.episode_id))
+                byId.set(state.episode_id, state);
+        }
+        return byId;
     }
 
     function episodeState(episodeId): var {
-        const show = String(root.chosen?.id ?? "");
-        const list = Array.isArray(MediatorService.streamHistory) ? MediatorService.streamHistory : [];
-        return list.find(h => h.show_id === show && h.episode_id === episodeId) ?? null;
+        return root.episodeHistory.get(episodeId) ?? null;
     }
 
     function resumeEntry(): var {
@@ -297,6 +337,16 @@ Singleton {
             if (!MediatorService.providerSearchBusy)
                 Qt.callLater(root._settle);
         }
+        function onProviderEpisodesBusyChanged() {
+            if (!MediatorService.providerEpisodesBusy && root.pendingEpisodes)
+                Qt.callLater(() => {
+                    if (!MediatorService.providerEpisodesBusy && root.pendingEpisodes && root.view === "title") {
+                        const show = root.pendingEpisodes;
+                        root.pendingEpisodes = null;
+                        root.choose(show);
+                    }
+                });
+        }
         function onProviderStreamStarted() {
             root.starting = false;
         }
@@ -335,7 +385,8 @@ Singleton {
             onStreamFinished: {
                 try {
                     const r = JSON.parse(String(text ?? "").trim());
-                    if (Array.isArray(r) && r.length > 0 && root.title && Number(r[0].id) === Number(root.title.id))
+                    if (root.watchLaterKey === "" && Array.isArray(r) && r.length > 0 && root.title
+                            && Number(r[0].id) === Number(root.title.id))
                         root.title = Object.assign({}, root.title, r[0], { "search": root.title.search || r[0].search });
                 } catch (e) {}
             }

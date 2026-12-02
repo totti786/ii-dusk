@@ -16,14 +16,12 @@ Item {
     id: root
 
     property string onlineKind: "anime"
-    /// The page has scrolled and this row is riding over the covers
-    property bool stuck: false
 
     signal kindRequested(string kind)
     signal settingsRequested()
     signal refreshRequested()
 
-    readonly property bool stremio: root.onlineKind === "stremio"
+    readonly property bool stremio: root.onlineKind !== "anime"
     readonly property var animeModes: [
         { mode: "trending", label: Translation.tr("Trending") },
         { mode: "season", label: Translation.tr("This season") },
@@ -35,14 +33,14 @@ Item {
         { kind: "series", label: Translation.isEnglish ? "Series" : Translation.tr("TV series"), icon: "tv" }
     ]
     /// A search can show both kinds at once; browsing is one catalog at a time
-    readonly property var kindChips: StremioService.searching
+    readonly property var kindChips: StremioService.searching && !StremioService.regionalCatalog
         ? [{ kind: "all", label: Translation.tr("All"), icon: "apps" }].concat(root.stremioKinds) : root.stremioKinds
     readonly property var anilist: MediatorService.anilistStatus ?? ({})
     readonly property bool anilistOk: Boolean(root.anilist?.ok)
     readonly property string anilistUser: String(root.anilist?.username ?? "")
     readonly property int anilistPending: Number(root.anilist?.pending ?? 0)
 
-    implicitHeight: 40
+    implicitHeight: 56
 
     /// Ctrl+Left / Ctrl+Right: the previous or next browse chip, without wrapping
     function stepBrowse(delta): void {
@@ -50,10 +48,7 @@ Item {
             const cur = StremioService.searching ? StremioService.searchKind : StremioService.kind;
             const i = root.kindChips.findIndex(k => k.kind === cur);
             const k = root.kindChips[Math.max(0, Math.min(root.kindChips.length - 1, i + delta))];
-            if (StremioService.searching)
-                StremioService.setKind(k.kind);
-            else
-                StremioService.browse(k.kind, StremioService.sort, StremioService.sort === "year" ? StremioService.genre : "");
+            StremioService.changeKind(k.kind);
             return;
         }
         const i = root.animeModes.findIndex(m => m.mode === AnimeBrowseService.mode);
@@ -62,30 +57,22 @@ Item {
         AnimeBrowseService.load(root.animeModes[j].mode);
     }
 
-    Rectangle {
-        anchors { fill: parent; topMargin: -10; bottomMargin: -6; leftMargin: -8; rightMargin: -8 }
-        radius: Appearance.rounding.normal
-        // The theme's layer colour is translucent, which let the covers show through; make it solid
-        color: Qt.rgba(Appearance.colors.colLayer0.r, Appearance.colors.colLayer0.g, Appearance.colors.colLayer0.b, 1)
-        opacity: root.stuck ? 1 : 0
-        visible: opacity > 0
-        Behavior on opacity {
-            NumberAnimation { duration: Appearance.dur(140) }
-        }
-        border.width: 1
-        border.color: Appearance.colors.colOutlineVariant
-    }
-
     RowLayout {
         anchors.fill: parent
+        anchors.topMargin: 4
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
         spacing: 8
 
         // Source
         Repeater {
             model: [
-                { kind: "anime", label: Translation.tr("Anime"), icon: "animation", key: "Ctrl+↑" },
-                { kind: "stremio", label: Translation.tr("Movies & Shows"), icon: "movie", key: "Ctrl+↓" }
-            ]
+                { kind: "anime", label: Translation.tr("Anime"), icon: "animation" },
+                { kind: "stremio", label: Translation.tr("Movies & Shows"), icon: "movie" },
+                { kind: "korean", label: Translation.tr("Korean"), icon: "theaters" },
+                { kind: "arabic", label: Translation.tr("Arabic"), icon: "language" }
+            ].filter(section => (section.kind !== "korean" || StremioService.koreanEnabled)
+                && (section.kind !== "arabic" || StremioService.arabicEnabled))
             delegate: Rectangle {
                 id: kindPill
                 required property var modelData
@@ -94,9 +81,7 @@ Item {
                 Layout.preferredHeight: 36
                 radius: Appearance.rounding.full
                 color: kindPill.on ? Appearance.colors.colSecondaryContainer
-                     : kindArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                border.width: kindPill.on ? 0 : 1
-                border.color: Appearance.colors.colOutlineVariant
+                     : kindArea.containsMouse ? Appearance.colors.colLayer2 : Appearance.colors.colLayer1
                 RowLayout {
                     id: kindRow
                     anchors.centerIn: parent
@@ -120,19 +105,11 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.kindRequested(kindPill.modelData.kind)
                 }
-                StyledToolTip {
-                    extraVisibleCondition: kindArea.containsMouse
-                    text: kindPill.modelData.key
-                }
             }
         }
 
-        Rectangle {
-            Layout.preferredWidth: 1
-            Layout.preferredHeight: 20
-            Layout.leftMargin: 6
-            Layout.rightMargin: 6
-            color: Appearance.colors.colOutlineVariant
+        Item {
+            Layout.preferredWidth: 8
         }
 
         // How to browse it
@@ -151,9 +128,7 @@ Item {
                 required property var modelData
                 label: modelData.label
                 selected: (StremioService.searching ? StremioService.searchKind : StremioService.kind) === modelData.kind
-                onClicked: StremioService.searching ? StremioService.setKind(modelData.kind)
-                    : StremioService.browse(modelData.kind, StremioService.sort,
-                        StremioService.sort === "year" ? StremioService.genre : "")
+                onClicked: StremioService.changeKind(modelData.kind)
             }
         }
 

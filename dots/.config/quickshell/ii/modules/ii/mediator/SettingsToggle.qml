@@ -16,13 +16,34 @@ Item {
     property bool original: false
     readonly property bool changed: root.checked !== root.original
 
+    signal toggled(bool value)
+
+    function toggle(): void {
+        if (!root.enabled)
+            return;
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
     Layout.fillWidth: true
-    implicitHeight: 52
+    implicitHeight: Math.max(52, labels.implicitHeight + 12)
+    activeFocusOnTab: enabled
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: root.label
+    Accessible.description: root.hint
+    Accessible.checkable: true
+    Accessible.checked: root.checked
+    Accessible.onPressAction: root.toggle()
+    Keys.onSpacePressed: root.toggle()
+    Keys.onReturnPressed: root.toggle()
 
     ColumnLayout {
+        id: labels
         anchors { left: parent.left; right: sw.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
         spacing: 2
         StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
             text: root.label
             color: Appearance.colors.colOnLayer0
             font.weight: Font.Medium
@@ -44,6 +65,8 @@ Item {
         height: 30
         radius: Appearance.rounding.full
         color: root.checked ? Appearance.colors.colPrimary : Appearance.colors.colLayer2
+        border.width: root.activeFocus ? 2 : 0
+        border.color: root.checked ? Appearance.colors.colOnPrimary : Appearance.colors.colPrimary
         Behavior on color {
             ColorAnimation { duration: Appearance.dur(120) }
         }
@@ -63,6 +86,6 @@ Item {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.checked = !root.checked
+        onClicked: root.toggle()
     }
 }

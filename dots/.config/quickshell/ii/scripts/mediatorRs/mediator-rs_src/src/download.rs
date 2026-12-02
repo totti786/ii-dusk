@@ -376,7 +376,7 @@ pub fn auto(cfg: &Config, a: &Value) -> Res {
     if !use_torrent {
         return Err("Stremio torrents are turned off in the Mediator settings".into());
     }
-    let streams = browse::streams(&text(&a["type"]), &text(&a["videoId"]))?;
+    let streams = browse::streams(&text(&a["type"]), &text(&a["videoId"]), "")?;
     let streams = streams.as_array().cloned().unwrap_or_default();
     if streams.is_empty() {
         if use_hls && prefer_torrent && direct_available(&a) {

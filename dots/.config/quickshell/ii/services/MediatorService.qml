@@ -53,7 +53,9 @@ Singleton {
     property var continueSnapshot: []
     property bool continueSnapshotReady: false
     property bool continueSnapshotUpdated: false
-    readonly property string continueSnapshotDir: (Quickshell.env("MEDIATOR_STATE_DIR") || ((Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/mediator")) + "/native-episodes"
+    readonly property string mediatorStateDir: Quickshell.env("MEDIATOR_STATE_DIR")
+        || ((Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/mediator")
+    readonly property string continueSnapshotDir: root.mediatorStateDir + "/native-episodes"
 
     function preloadContinueCache(): void { continueCacheDir.running = true; }
 
@@ -99,6 +101,384 @@ Singleton {
         }
     }
 
+    property var watchLater: []
+    property var watchLaterWrite: null
+    property bool watchLaterReady: false
+    property string watchLaterError: ""
+    readonly property bool watchLaterCanEdit: root.watchLaterReady && root.watchLaterWrite === null
+    property var watchLaterMetadataAttempts: ({})
+    property var watchLaterMetadataResult: null
+    signal watchLaterMetadataUnavailable(string key)
+    onWatchLaterChanged: {
+        const artwork = [];
+        for (const item of root.watchLater)
+            artwork.push(item.poster, item.metadata?.background, item.metadata?.banner, item.metadata?.logo);
+        root.warmImages(artwork);
+        Qt.callLater(root.cacheWatchLaterMetadata);
+    }
+
+    property var companionOverlayPage: null
+    property var companionWindowPage: null
+    readonly property var companionPage: GlobalStates.mediatorAppOpen
+        ? (GlobalStates.mediatorWindowed ? root.companionWindowPage : root.companionOverlayPage) : null
+
+    function watchLaterEntry(kind: string, title: var): var {
+        const name = String(title?.display || title?.name || title?.title || "").trim();
+        const id = String(title?.id ?? "").trim();
+        const poster = String(title?.poster ?? "");
+        if (name === "")
+            return null;
+        if (kind === "local" && id !== "")
+            return { key: "local:" + id, kind, name, poster,
+                card: { id, year: title.year, rating: title.rating, lib: title.lib } };
+        if (kind === "stremio" && id !== "") {
+            const type = title.type === "series" ? "series" : "movie";
+            return { key: "stremio:" + type + ":" + id, kind, name, poster,
+                card: { id, type, name, poster, year: String(title.year ?? "") } };
+        }
+        if (kind === "anime") {
+            const search = String(title.search || name);
+            const anilistId = Number(title.id) || 0;
+            return { key: "anime:" + (anilistId > 0 ? anilistId : search.trim().toLowerCase()),
+                kind, name, poster, card: { id: anilistId, title: name, search, poster,
+                    year: String(title.year ?? ""), format: String(title.format ?? ""), episodes: Number(title.episodes ?? 0) } };
+        }
+        return null;
+    }
+
+    function findWatchLater(entry: var): var {
+        if (!entry)
+            return null;
+        return root.watchLater.find(item => item.key === entry.key)
+            ?? root.watchLater.find(item => item.kind === "anime" && entry.kind === "anime"
+                && (!item.card.id || !entry.card.id) && root.normTitle(item.name) === root.normTitle(entry.name))
+            ?? null;
+    }
+
+    function isWatchLater(entry: var): bool {
+        return root.findWatchLater(entry) !== null;
+    }
+
+    property var watchLaterCompletion: null
+
+    function toggleWatchLater(entry: var, metadata = null): void {
+        root.setWatchLater(entry, !root.isWatchLater(entry), null, metadata);
+    }
+
+    function setWatchLater(entry: var, saved: bool, done = null, metadata = null): bool {
+        if (!entry || !root.watchLaterCanEdit)
+            return false;
+        const existing = root.findWatchLater(entry);
+        if (Boolean(existing) === saved) {
+            if (done) Qt.callLater(() => done(true, ""));
+            return true;
+        }
+        const items = saved ? [root.withWatchLaterMetadata(entry, metadata)].concat(root.watchLater)
+            : root.watchLater.filter(item => item.key !== existing.key);
+        root.writeWatchLater(items, done);
+        return true;
+    }
+
+    function writeWatchLater(items, done): void {
+        root.watchLaterError = "";
+        root.watchLaterCompletion = done;
+        root.watchLaterWrite = items;
+        watchLaterFile.setText(JSON.stringify(items));
+    }
+
+    function withWatchLaterMetadata(item, metadata): var {
+        if (item.kind === "local" || !metadata || String(metadata.id) !== String(item.card.id))
+            return item;
+        if (item.kind === "stremio" && (metadata.type !== item.card.type || !metadata.name || !Array.isArray(metadata.videos)))
+            return item;
+        if (item.kind === "anime" && (!metadata.title || !Array.isArray(metadata.genres)))
+            return item;
+        return Object.assign({}, item, { metadata, metadataAt: Date.now(),
+            poster: metadata.poster || item.poster });
+    }
+
+    // Seed missing snapshots from old bookmarks and ORB saves. Reopening a saved title also
+    // refreshes snapshots older than a day while the current copy remains available.
+    function cacheWatchLaterMetadata(item = null): void {
+        if (item && Date.now() - Number(item.metadataAt ?? 0) >= 86400000)
+            watchLaterMetadataProc.refreshKey = item.key;
+        if (!root.watchLaterCanEdit || watchLaterMetadataProc.running)
+            return;
+        const result = root.watchLaterMetadataResult;
+        if (result) {
+            root.watchLaterMetadataResult = null;
+            const previous = root.watchLater.find(saved => saved.key === result.key);
+            if (previous && Number(previous.metadataAt ?? 0) <= result.startedAt) {
+                const updated = root.withWatchLaterMetadata(previous, result.metadata);
+                if (updated !== previous) {
+                    root.writeWatchLater(root.watchLater.map(saved => saved === previous ? updated : saved), null);
+                    return;
+                }
+            }
+        }
+        const refreshKey = watchLaterMetadataProc.refreshKey;
+        const canFetch = saved => (saved.kind === "stremio" || (saved.kind === "anime" && Number(saved.card.id) > 0))
+            && Date.now() - Number(root.watchLaterMetadataAttempts[saved.key] ?? 0) >= 300000;
+        const next = root.watchLater.find(saved => saved.key === refreshKey && canFetch(saved))
+            ?? root.watchLater.find(saved => !saved.metadata && canFetch(saved));
+        watchLaterMetadataProc.refreshKey = "";
+        if (!next)
+            return;
+        watchLaterMetadataProc.startedAt = Date.now();
+        root.watchLaterMetadataAttempts[next.key] = watchLaterMetadataProc.startedAt;
+        watchLaterMetadataProc.entry = next;
+        const args = next.kind === "stremio" ? ["stremio", "meta", next.card.type] : ["anime-browse", "media"];
+        watchLaterMetadataProc.command = ["timeout", "20s", root.binary].concat(args, String(next.card.id));
+        watchLaterMetadataProc.running = true;
+    }
+
+    Process {
+        id: watchLaterMetadataProc
+        property string refreshKey: ""
+        property var entry: null
+        property double startedAt: 0
+        property string output: ""
+        stdout: StdioCollector { onStreamFinished: watchLaterMetadataProc.output = text }
+        onExited: code => {
+            let metadata = null;
+            if (code === 0) {
+                try {
+                    const data = JSON.parse(output);
+                    metadata = entry.kind === "anime" ? data?.[0] : data;
+                } catch (error) {}
+            }
+            if (metadata && root.withWatchLaterMetadata(entry, metadata) !== entry)
+                root.watchLaterMetadataResult = { key: entry.key, metadata, startedAt };
+            else
+                root.watchLaterMetadataUnavailable(entry.key);
+            output = "";
+            Qt.callLater(root.cacheWatchLaterMetadata);
+        }
+    }
+
+    function finishWatchLaterWrite(ok: bool): void {
+        const done = root.watchLaterCompletion;
+        root.watchLaterCompletion = null;
+        root.watchLaterWrite = null;
+        const error = root.watchLaterError;
+        if (done) Qt.callLater(() => done(ok, error));
+        Qt.callLater(root.cacheWatchLaterMetadata);
+    }
+
+    FileView {
+        id: watchLaterFile
+        path: root.mediatorStateDir + "/watch-later.json"
+        atomicWrites: true
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const items = JSON.parse(text());
+                if (!Array.isArray(items))
+                    throw new Error("expected a list");
+                root.watchLater = items.filter(item => item?.key && item.name && item.card
+                    && ["local", "anime", "stremio"].includes(item.kind));
+                root.watchLaterError = "";
+                root.watchLaterReady = true;
+            } catch (error) {
+                root.watchLaterReady = false;
+                root.watchLaterError = Translation.tr("Could not read Watch Later.");
+            }
+        }
+        onLoadFailed: error => {
+            root.watchLaterReady = error === FileViewError.FileNotFound;
+            root.watchLaterError = root.watchLaterReady ? "" : Translation.tr("Could not read Watch Later.");
+            if (root.watchLaterReady)
+                root.watchLater = [];
+        }
+        onSaved: {
+            if (root.watchLaterWrite !== null)
+                root.watchLater = root.watchLaterWrite;
+            root.finishWatchLaterWrite(true);
+        }
+        onSaveFailed: error => {
+            root.watchLaterError = Translation.tr("Could not save Watch Later.");
+            root.finishWatchLaterWrite(false);
+            console.warn("[Mediator] Watch Later could not be saved:", error);
+        }
+    }
+
+    property var followedShows: []
+    property var followingWrite: null
+    property bool followingReady: false
+    property string followingError: ""
+    readonly property bool followingCanEdit: root.followingReady && root.followingWrite === null
+    property var episodeUpdates: ({})
+    property var releaseQueue: []
+    readonly property bool releasesBusy: releasesProc.entry !== null || root.releaseQueue.length > 0
+
+    property double releaseClock: Date.now()
+    readonly property var newEpisodeReleases: root.followedShows.map(entry => ({
+        entry: entry, status: root.newEpisodeStatus(entry, root.releaseClock)
+    })).filter(release => release.status !== null)
+
+    function updateReleaseShelf(): void {
+        if (!GlobalStates.mediatorAppOpen)
+            return;
+        root.refreshNewEpisodes();
+    }
+
+    onFollowedShowsChanged: root.updateReleaseShelf()
+    onReleasesBusyChanged: if (!root.releasesBusy) Qt.callLater(root.updateReleaseShelf)
+    Connections {
+        target: GlobalStates
+        function onMediatorAppOpenChanged() { root.updateReleaseShelf(); }
+    }
+    Timer {
+        interval: 60000
+        running: GlobalStates.mediatorAppOpen && root.followedShows.length > 0
+        repeat: true
+        onTriggered: root.updateReleaseShelf()
+    }
+
+    function isFollowing(entry): bool {
+        return Boolean(entry) && root.followedShows.some(show => show.key === entry.key);
+    }
+
+    function toggleFollowing(entry): void {
+        if (!entry || !root.followingCanEdit)
+            return;
+        root.followingError = "";
+        root.followingWrite = root.isFollowing(entry) ? root.followedShows.filter(show => show.key !== entry.key)
+            : [entry].concat(root.followedShows);
+        followingFile.setText(JSON.stringify(root.followingWrite));
+    }
+
+    FileView {
+        id: followingFile
+        path: root.mediatorStateDir + "/following.json"
+        atomicWrites: true
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                const items = JSON.parse(text());
+                if (!Array.isArray(items)) throw new Error("expected a list");
+                root.followedShows = items.filter(item => item?.key && item.name && item.card
+                    && ["local", "anime", "stremio"].includes(item.kind));
+                root.followingReady = true;
+                root.followingError = "";
+            } catch (error) {
+                root.followingReady = false;
+                root.followingError = Translation.tr("Could not read followed shows.");
+            }
+        }
+        onLoadFailed: error => {
+            root.followingReady = error === FileViewError.FileNotFound;
+            root.followingError = root.followingReady ? "" : Translation.tr("Could not read followed shows.");
+            if (root.followingReady) root.followedShows = [];
+        }
+        onSaved: {
+            if (root.followingWrite !== null) root.followedShows = root.followingWrite;
+            root.followingWrite = null;
+        }
+        onSaveFailed: {
+            root.followingWrite = null;
+            root.followingError = Translation.tr("Could not save followed shows.");
+        }
+    }
+
+    function refreshNewEpisodes(force = false): void {
+        root.releaseClock = Date.now();
+        if (root.releasesBusy)
+            return;
+        const cutoff = Date.now() - 15 * 60 * 1000;
+        root.releaseQueue = root.followedShows.filter(entry => force || (root.episodeUpdates[entry.key]?.checkedAt ?? 0) < cutoff);
+        root.nextReleaseLookup();
+    }
+
+    function nextReleaseLookup(): void {
+        if (releasesProc.running || root.releaseQueue.length === 0)
+            return;
+        const entry = root.releaseQueue[0];
+        releasesProc.entry = entry;
+        root.releaseQueue = root.releaseQueue.slice(1);
+        const args = entry.kind === "local" ? ["show", entry.card.id, "--all", "--json"]
+            : entry.kind === "stremio" ? ["stremio", "meta", "series", entry.card.id]
+            : Number(entry.card.id) > 0 ? ["anime-browse", "media", String(entry.card.id)] : [];
+        if (args.length === 0) {
+            root.episodeUpdates = Object.assign({}, root.episodeUpdates, { [entry.key]: { checkedAt: Date.now(), unavailable: true } });
+            releasesProc.entry = null;
+            Qt.callLater(root.nextReleaseLookup);
+            return;
+        }
+        releasesProc.command = ["timeout", "15s", root.binary].concat(args);
+        releasesProc.running = true;
+    }
+
+    Process {
+        id: releasesProc
+        property var entry: null
+        stdout: StdioCollector { id: releasesReply; waitForEnd: true }
+        stderr: StdioCollector { waitForEnd: true }
+        onExited: code => {
+            const entry = releasesProc.entry;
+            let data = null;
+            try { data = JSON.parse(releasesReply.text); } catch (error) {}
+            if (Array.isArray(data)) data = data[0] ?? null;
+            if (root.isFollowing(entry)) {
+                const valid = code === 0 && data && String(data.id) === String(entry.card.id) && !data.error;
+                root.episodeUpdates = Object.assign({}, root.episodeUpdates, { [entry.key]: {
+                    checkedAt: Date.now(), data: valid ? data : root.episodeUpdates[entry.key]?.data,
+                    unavailable: !valid
+                } });
+            }
+            releasesProc.entry = null;
+            Qt.callLater(root.nextReleaseLookup);
+        }
+    }
+
+    function newEpisodeStatus(entry, now): var {
+        const data = root.episodeUpdates[entry.key]?.data;
+        if (!data)
+            return null;
+        const today = Qt.formatDate(new Date(now), "yyyy-MM-dd");
+        const recent = Qt.formatDate(new Date(now - 14 * 24 * 60 * 60 * 1000), "yyyy-MM-dd");
+        const recentDate = date => /^\d{4}-\d{2}-\d{2}$/.test(String(date)) && date >= recent && date <= today;
+        const dateLabel = date => Qt.formatDate(new Date(date + "T12:00:00"), "ddd, MMM d");
+        if (entry.kind === "stremio") {
+            const unwatched = (data.videos ?? []).filter(video => video.id && Number(video.season) > 0
+                && Number(video.episode) > 0 && recentDate(video.released)
+                && !StremioService.episodeState(entry.card, video.id)?.watched);
+            const last = unwatched.sort((a, b) => String(b.released).localeCompare(String(a.released))
+                || Number(b.season) - Number(a.season) || Number(b.episode) - Number(a.episode))[0];
+            if (!last)
+                return null;
+            const tag = "S" + String(last.season).padStart(2, "0") + "E" + String(last.episode).padStart(2, "0");
+            return { rank: 1, text: Translation.tr("%1 aired %2").arg(tag).arg(dateLabel(last.released)) };
+        }
+
+        const episodes = data.entries ?? [];
+        if (entry.kind === "local") {
+            const newest = episodes.filter(item => item.kind === "episode" && !item.progress?.watched
+                && recentDate(item.episode_info?.airdate))
+                .sort((a, b) => b.episode_info.airdate.localeCompare(a.episode_info.airdate))[0];
+            if (newest)
+                return { rank: 0, text: Translation.tr("%1 available in your library").arg(newest.code) };
+        }
+
+        const airing = data.next_airing ?? data.info?.next_airing;
+        const when = Number(airing?.at ?? 0) * 1000;
+        const date = when > 0 ? Qt.formatDate(new Date(when), "yyyy-MM-dd") : airing?.date;
+        if (!airing?.episode || when > now || !recentDate(date))
+            return null;
+        if (entry.kind === "anime" && root.streamHistory.some(state => Number(state.anilist_id) === Number(entry.card.id)
+                && Number(state.episode_number) === Number(airing.episode) && state.watched))
+            return null;
+        if (entry.kind === "local" && episodes.some(item => item.progress?.watched
+                && Number(item.episode) === Number(airing.episode)
+                && (airing.season ? Number(item.season) === Number(airing.season) : item.episode_info?.airdate === date)))
+            return null;
+        return { rank: 1, text: Translation.tr("Episode %1 aired %2").arg(airing.episode).arg(dateLabel(date)) };
+    }
+
     property var titles: []
     property var recent: []
     property var detail: null
@@ -142,15 +522,14 @@ Singleton {
     // Persistent cover cache shared with the backend (`mediator cache-images`).
     // The index is read from disk at startup so an already-cached cover is used
     // immediately instead of downloading the remote URL again.
-    readonly property string imageCacheDir: {
+    readonly property string mediatorCacheDir: {
         const override = String(Quickshell.env("MEDIATOR_CACHE_DIR") || "").trim();
         if (override !== "")
-            return override.replace(/\/+$/, "") + "/images";
+            return override.replace(/\/+$/, "");
         const base = String(Quickshell.env("XDG_CACHE_HOME") || "").trim();
         const home = String(Quickshell.env("HOME") || "").trim();
-        return (base !== "" ? base : `${home}/.cache`) + "/mediator/images";
+        return (base !== "" ? base : `${home}/.cache`) + "/mediator";
     }
-    readonly property string imageIndexPath: root.imageCacheDir + "/index.json"
     property var imageCache: ({})
     property var imageCachePending: []
 
@@ -172,6 +551,8 @@ Singleton {
     property bool streamBusy: false
     property bool streamResolving: false
     property string streamMessage: ""
+    property bool cachedResume: false
+    property string cachedResumeEpisode: ""
     property string streamError: ""
     // Set when a direct stream failed and a torrent could stand in: { reason, payload }.
     // The banner offers "Play torrent" (useTorrentInstead) or "Not now" (dismissDirectFailed).
@@ -491,6 +872,8 @@ Singleton {
     }
 
     onNativeStateChanged: {
+        if (root.cachedResume && root.nativeState?.episode_id && root.nativeState.episode_id !== root.cachedResumeEpisode)
+            root.cachedResume = false;
         root.refreshNativeMprisMatch();
         root.warmImages([root.nativeState?.poster]);
     }
@@ -512,26 +895,36 @@ Singleton {
         root.preloadContinueCache();
         root.nativeWasActive = root.nativeActive;
         Qt.callLater(root.loadNativeState);
+        Qt.callLater(root.loadStreamHistory);
+        Qt.callLater(root.refreshHistory);
+        Qt.callLater(root.loadSettings);
         Qt.callLater(() => root.mediatorPlayerPresentChanged());
     }
 
-    FileView {
-        id: imageIndexView
-        path: root.imageIndexPath
+    // Current cache-images writes to posters. Read the older images index as well so
+    // artwork already downloaded by earlier builds remains available.
+    ArtworkIndex { path: root.mediatorCacheDir + "/images/index.json" }
+    ArtworkIndex { path: root.mediatorCacheDir + "/posters/index.json" }
+
+    component ArtworkIndex: FileView {
         watchChanges: true
         printErrors: false
+        onFileChanged: reload()
         onLoaded: {
-            let next = Object.assign({}, root.imageCache);
             try {
-                const raw = JSON.parse(text());
-                for (const url in raw) {
-                    const path = String(raw[url] ?? "").trim();
-                    if (path !== "")
-                        next[url] = path.startsWith("file:") ? path : `file://${path}`;
-                }
+                root.mergeCachedImages(JSON.parse(text()));
             } catch (e) {}
-            root.imageCache = next;
         }
+    }
+
+    function mergeCachedImages(images): void {
+        const next = Object.assign({}, root.imageCache);
+        for (const url in images) {
+            const path = String(images[url] ?? "").trim();
+            if (path !== "")
+                next[url] = path.startsWith("file:") ? path : `file://${path}`;
+        }
+        root.imageCache = next;
     }
 
     function loadSettings(): void {
@@ -540,14 +933,16 @@ Singleton {
 
     /// Write {"section.key": value} through `mediator config set`. The patch travels in the
     /// environment, so an API key never shows up in a process listing.
-    function saveSettings(patch: var): void {
-        if (saveProc.running)
-            return;
+    function saveSettings(patch: var, done = null): bool {
+        if (root.saving || saveProc.running)
+            return false;
+        saveProc.done = done;
         root.saving = true;
         root.saveError = "";
         saveProc.pendingPatch = patch;
         saveProc.environment = ({ MEDIATOR_CONFIG_PATCH: JSON.stringify(patch) });
         saveProc.running = true;
+        return true;
     }
 
     function testJellyfin(): void {
@@ -767,11 +1162,15 @@ Singleton {
         posterProc.running = true;
     }
 
+    function refreshHistory(): void {
+        if (!historyProc.running)
+            historyProc.running = true;
+    }
+
     function refresh(): void {
         // The Continue row must not wait on the library listing: `list` stays alive after it has
         // printed, refreshing the Jellyfin cache behind itself, and `history` is cheap and independent
-        if (!historyProc.running)
-            historyProc.running = true;
+        root.refreshHistory();
         if (listProc.running) {
             root.refreshStale = true;
             return;
@@ -1036,6 +1435,7 @@ Singleton {
             "position": 0, "duration": 0, "watched": false, "dub": Boolean(payload.dub),
             "quality": String(payload.quality ?? "best")
         });
+        root.cachedResume = false;
         root.streamMessage = "Resolving episode source…";
         root.streamError = "";
         root.providerPendingShowId = String(payload.showId);
@@ -1128,6 +1528,7 @@ Singleton {
         root._forgetQuality();   // the new request overtakes it in the player
         root.switchRequest = { "payload": payload, "torrent": torrent };
         root.streamResolving = true;
+        root.cachedResume = false;
         root.streamMessage = "Switching episode…";
         root.streamError = "";
         episodeGotoProc.command = root._scriptMessage(["mediator-goto", String(payload.episodeId), torrent ? "torrent" : ""]);
@@ -1471,45 +1872,46 @@ Singleton {
             String(state.quality ?? "best"), String(state.poster ?? ""));
     }
 
-    function nativeControl(action: string, value): void {
+    function nativeControl(action: string, value): bool {
         const player = root.nativeMprisPlayer;
         if (player) {
             if (action === "toggle" && player.canTogglePlaying !== false
                     && typeof player.togglePlaying === "function") {
                 player.togglePlaying();
-                return;
+                return true;
             }
             if (action === "pause" && typeof player.pause === "function") {
                 player.pause();
-                return;
+                return true;
             }
             if (action === "play" && typeof player.play === "function") {
                 player.play();
-                return;
+                return true;
             }
             if (action === "seek_to" && value !== null && value !== undefined) {
                 player.position = Math.max(0, Number(value) || 0);
-                return;
+                return true;
             }
             if (action === "stop") {
                 if (player.canQuit !== false && typeof player.quit === "function")
                     player.quit();
                 else if (typeof player.stop === "function")
                     player.stop();
-                return;
+                return true;
             }
         }
         if (root.nativeControlPid <= 0) {
-            root.streamError = "The native anime player is not running.";
-            return;
+            root.streamError = "The Mediator player is not running.";
+            return false;
         }
         if (nativeControlProc.running)
-            return;
+            return false;
         const command = [root.binary, "stream-control", String(root.nativeControlPid), action, "--json"];
         if (value !== null && value !== undefined)
             command.push("--value", String(value));
         nativeControlProc.command = command;
         nativeControlProc.running = true;
+        return true;
     }
 
     function titleById(id: string): var {
@@ -1576,6 +1978,24 @@ Singleton {
             root.nativeState = ({});
         forgetProc.command = [root.binary, "stream-forget", "--json"].concat(ids);
         forgetProc.running = true;
+    }
+
+    /// Take one card off the home Continue watching row: a streamed show or a library title
+    function forgetResume(item: var): void {
+        if (!item)
+            return;
+        root.saveContinueSnapshot((root.continueSnapshot || []).filter(entry => entry.id !== item.id));
+        if (item.stream) {
+            root.forgetStreams([String(item.stream.show_id ?? "")]);
+            return;
+        }
+        forgetLocalProc.command = ["timeout", "15s", root.binary, "history", "--forget", String(item.id)];
+        forgetLocalProc.running = true;
+    }
+
+    Process {
+        id: forgetLocalProc
+        onExited: root.recentChanged()
     }
 
     Process {
@@ -1982,17 +2402,23 @@ Singleton {
 
     Process {
         id: saveProc
+        property var done: null
         property var pendingPatch: ({})
         command: [root.binary, "config", "set", "--json"]
         stderr: StdioCollector {
             id: saveErr
         }
         onExited: (code, status) => {
+            root.saveError = code === 0 ? "" : saveErr.text.trim().replace(/^mediator: /, "") || "could not save";
+            const done = saveProc.done;
+            saveProc.done = null;
             root.saving = false;
-            if (code !== 0) {
-                root.saveError = saveErr.text.trim().replace(/^mediator: /, "") || "could not save";
-                return;
+            if (done) {
+                const error = root.saveError;
+                Qt.callLater(() => done(code === 0, error));
             }
+            if (code !== 0)
+                return;
             root.loadSettings();
             const keys = Object.keys(saveProc.pendingPatch);
             if (keys.some(k => k.startsWith("jellyfin.")))
@@ -2315,15 +2741,8 @@ Singleton {
             try {
                 parsed = JSON.parse(String(replyText ?? "").trim());
             } catch (e) {}
-            const images = parsed && parsed.images && typeof parsed.images === "object"
-                ? parsed.images : ({});
-            const next = Object.assign({}, root.imageCache);
-            for (const url in images) {
-                const path = String(images[url] ?? "").trim();
-                if (path !== "")
-                    next[url] = path.startsWith("file:") ? path : `file://${path}`;
-            }
-            root.imageCache = next;
+            if (parsed?.images && typeof parsed.images === "object")
+                root.mergeCachedImages(parsed.images);
             imageCacheProc.batch = [];
             if (root.imageCachePending.length > 0)
                 Qt.callLater(root._drainImageCache);
@@ -2422,6 +2841,8 @@ Singleton {
                 if (parsed?.direct_failed)
                     root.directFailed = { "reason": String(parsed.reason ?? ""), "payload": root._lastLaunch };
                 if (parsed?.started) {
+                    root.cachedResumeEpisode = String(root._lastLaunch?.episodeId ?? "");
+                    root.cachedResume = parsed.cached_resume === true;
                     // read even when the player was counted first: only this says who owns it
                     root.nativePlayerPid = Number(parsed.pid ?? 0);
                     root.workerSwitches = parsed.goto === true;
@@ -2435,6 +2856,7 @@ Singleton {
             onStreamFinished: providerPlayProc.errorText = text
         }
         onExited: (code, status) => {
+            root.cachedResume = false;
             const detail = (providerPlayProc.errorText.trim()
                 || providerPlayProc.replyError).replace(/^mediator:\s*/, "");
             const pending = root.nativePendingLaunch;

@@ -46,7 +46,8 @@ pub fn is_show(show_id: &str) -> bool {
 pub fn split_show(show_id: &str) -> Result<(String, String), StreamError> {
     let parts: Vec<&str> = show_id.splitn(3, ':').collect();
     let ok = parts.len() == 3 && (parts[1] == "movie" || parts[1] == "series")
-        && parts[2].starts_with("tt") && parts[2].len() > 2 && parts[2][2..].bytes().all(|b| b.is_ascii_digit());
+        && ((parts[2].starts_with("tt") && parts[2].len() > 2 && parts[2][2..].bytes().all(|b| b.is_ascii_digit()))
+            || crate::browse::regional_id(parts[2]));
     if !ok {
         return Err(err(format!("bad Stremio show id: {show_id}")));
     }
@@ -59,7 +60,13 @@ pub fn episode_number(video: &Value) -> String {
 }
 
 pub fn episode_cache_path(imdb: &str) -> PathBuf {
-    crate::config::cache_dir().join("cinemeta").join(format!("{imdb}.json"))
+    use sha2::{Digest, Sha256};
+    let key = if crate::browse::regional_id(imdb) {
+        format!("regional-{}", fileio::hex(&Sha256::digest(imdb.as_bytes())))
+    } else {
+        quote(imdb).replace('/', "%2F")
+    };
+    crate::config::cache_dir().join("cinemeta").join(format!("{key}.json"))
 }
 
 fn cached_episodes(imdb: &str, max_age: Option<f64>) -> Option<Vec<Value>> {
@@ -86,9 +93,16 @@ pub fn episodes(ep: &Endpoints, show_id: &str) -> Result<Vec<Value>, StreamError
     if let Some(fresh) = cached_episodes(&imdb, Some(EPISODE_TTL)) {
         return Ok(fresh);
     }
-    let meta = match crate::http::get_json_retry(&format!("{}/meta/series/{imdb}.json", ep.cinemeta), 15.0, 3) {
-        Ok(v) => v["meta"].clone(),
-        Err(e) => {
+    let regional = crate::browse::regional_id(&imdb);
+    let meta = if regional {
+        crate::browse::meta(&kind, &imdb)
+    } else {
+        crate::http::get_json_retry(&format!("{}/meta/series/{imdb}.json", ep.cinemeta), 15.0, 3)
+            .map(|v| v["meta"].clone()).map_err(|e| e.describe())
+    };
+    let meta = match meta {
+        Ok(meta) => meta,
+        Err(error) => {
             if let Some(stale) = cached_episodes(&imdb, None) {
                 return Ok(stale);
             }
@@ -98,7 +112,7 @@ pub fn episodes(ep: &Endpoints, show_id: &str) -> Result<Vec<Value>, StreamError
                     return Ok(a.clone());
                 }
             }
-            return Err(err(format!("could not load the episode list from Cinemeta: {}", e.describe())));
+            return Err(err(format!("could not load the episode list: {error}")));
         }
     };
     let mut videos: Vec<&Value> = meta["videos"].as_array().map(|a| a.iter().collect()).unwrap_or_default();
@@ -156,14 +170,54 @@ pub fn addons(ep: &Endpoints) -> Vec<String> {
         return a.clone();
     }
     let path = crate::config::expand_user("~/.config/ii/stremio.json");
-    if let Ok(t) = std::fs::read_to_string(path) {
-        if let Ok(v) = serde_json::from_str::<Value>(&t) {
-            if let Some(a) = v["streamAddons"].as_array().filter(|a| !a.is_empty()) {
-                return a.iter().map(|x| x.as_str().map(String::from).unwrap_or_else(|| x.to_string()).trim_end_matches('/').to_string()).collect();
-            }
-        }
+    let cfg = fileio::read_json(&path);
+    configured_addons(&cfg, "streamAddons").unwrap_or_else(|| vec!["https://torrentio.strem.fun".into()])
+}
+
+pub(crate) fn addon_base(s: &str) -> Option<String> {
+    let mut url = url::Url::parse(s.trim()).ok()?;
+    if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none() {
+        return None;
     }
-    vec!["https://torrentio.strem.fun".into()]
+    let current = url.path().trim_end_matches('/');
+    let path = current.strip_suffix("/manifest.json").unwrap_or(current).to_string();
+    url.set_path(&path);
+    url.set_fragment(None);
+    Some(url.to_string())
+}
+
+fn configured_addons(cfg: &Value, key: &str) -> Option<Vec<String>> {
+    let entries = cfg[key].as_array()?;
+    let urls: Vec<String> = entries.iter().filter_map(Value::as_str).filter_map(addon_base).collect();
+    (!urls.is_empty()).then_some(urls)
+}
+
+pub(crate) fn ako_base() -> Option<String> {
+    if let Some(base) = std::env::var("MEDIATOR_AKO_URL").ok().and_then(|url| addon_base(&url)) {
+        return Some(base);
+    }
+    let path = crate::config::expand_user("~/.config/ii/stremio.json");
+    addon_base(fileio::read_json(&path)["arabicAddon"].as_str()?)
+}
+
+/// Dedicated HTTPS add-ons keep their own list and never turn on torrent playback.
+pub(crate) fn direct_addons(ep: &Endpoints) -> Vec<String> {
+    if let Some(addons) = &ep.addons {
+        return addons.clone();
+    }
+    let path = crate::config::expand_user("~/.config/ii/stremio.json");
+    let cfg = fileio::read_json(&path);
+    let mut direct = configured_addons(&cfg, "directStreamAddons").unwrap_or_default();
+    if let Some(ako) = ako_base() {
+        if !direct.contains(&ako) { direct.push(ako); }
+    }
+    direct
+}
+
+pub(crate) fn addon_stream_url(base: &str, kind: &str, id: &str) -> String {
+    let (path, query) = base.split_once('?').unwrap_or((base, ""));
+    let tail = if query.is_empty() { String::new() } else { format!("?{query}") };
+    format!("{}/stream/{kind}/{}.json{tail}", path.trim_end_matches('/'), quote(id))
 }
 
 fn host_of(url: &str) -> String {
@@ -182,7 +236,7 @@ pub fn list_streams(ep: &Endpoints, show_id: &str, episode_id: &str) -> Result<V
     let seeds_re = crate::parse::rx(r"👤\s*(\d+)");
     let quality_re = crate::parse::rx(r"(?i)\b(2160p|4k|1080p|720p|480p)\b");
     for base in &all {
-        let url = format!("{base}/stream/{kind}/{}.json", quote(episode_id));
+        let url = addon_stream_url(base, &kind, episode_id);
         let data = match crate::http::get_json_retry(&url, 25.0, 3) {
             Ok(d) => d,
             Err(e) => {
@@ -445,11 +499,33 @@ pub struct Direct<'a> {
 
 /// A direct stream for the episode from the add-ons; a StreamError when none has it.
 pub fn hls_stream(show_id: &str, episode_id: &str, wanted: Direct) -> Result<Value, StreamError> {
+    direct_stream(&Endpoints::default(), show_id, episode_id, wanted)
+}
+
+fn direct_stream(ep: &Endpoints, show_id: &str, episode_id: &str, wanted: Direct) -> Result<Value, StreamError> {
+    let (_, ident) = split_show(show_id)?;
+    script_stream(show_id, episode_id, wanted).or_else(|initial| {
+        if crate::browse::regional_id(&ident) || direct_addons(ep).is_empty() { return Err(initial); }
+        direct_stremio(ep, show_id, episode_id, wanted)
+            .map_err(|other| err(format!("{} | {}", initial.0, other.0)))
+    })
+}
+
+fn script_stream(show_id: &str, episode_id: &str, wanted: Direct) -> Result<Value, StreamError> {
     let Direct { check, self_contained, skip, .. } = wanted;
     let original = wanted.original;
     let remote_only = wanted.remote_only || (self_contained && !original);
     let quality = if wanted.quality.is_empty() { "best" } else { wanted.quality };
     let (kind, imdb) = split_show(show_id)?;
+    if let Some(id) = crate::browse::kisskh_id(&imdb) {
+        let result = crate::browse::kisskh("regional-resolve", json!({"kind": kind, "id": id, "episode": episode_id})).map_err(err)?;
+        return direct_candidate(&result["streams"], wanted);
+    }
+    if crate::browse::arabic_id(&imdb) {
+        let streams = crate::browse::arabic_streams(&kind, &imdb, episode_id).map_err(err)?;
+        return direct_candidate(&streams, wanted);
+    }
+
     let (season, episode): (i64, i64) = if kind == "movie" {
         (0, 0)
     } else {
@@ -530,10 +606,38 @@ fn finish(show_id: &str, episode_id: &str, eps: Result<Vec<Value>, StreamError>,
     Ok(Resolved { episodes: eps, episode, stream })
 }
 
+fn direct_candidate(streams: &Value, wanted: Direct) -> Result<Value, StreamError> {
+    let streams = streams.as_array().into_iter().flatten().filter_map(crate::source::Source::from_json)
+        .filter(|s| !wanted.skip.iter().any(|skip| skip == &s.server || skip == &s.url)).collect::<Vec<_>>();
+    let source = if wanted.check { addon::first_live(streams) } else { streams.into_iter().next() };
+    source.map(|s| s.to_json()).ok_or_else(|| err("the direct add-on returned no playable streams for this episode"))
+}
+
+fn direct_stremio(ep: &Endpoints, show_id: &str, episode_id: &str, wanted: Direct) -> Result<Value, StreamError> {
+    let (kind, _) = split_show(show_id)?;
+    for base in direct_addons(ep) {
+        let url = addon_stream_url(&base, &kind, episode_id);
+        let Ok(data) = crate::http::get_json_retry(&url, 12.0, 2) else { continue; };
+        let streams = Value::Array(data["streams"].as_array().into_iter().flatten()
+            .filter(|s| s["url"].as_str().is_some_and(|u| u.starts_with("https://") || u.starts_with("http://")))
+            .map(|s| crate::browse::parse_stream(s, &host_of(&base))).collect());
+        if let Ok(source) = direct_candidate(&streams, wanted) {
+            return Ok(source);
+        }
+    }
+    Err(err("the configured direct Stremio add-ons returned no playable stream"))
+}
+
 fn resolve_sources(ep: &Endpoints, show_id: &str, episode_id: &str, use_hls: bool, use_torrent: bool, prefer_torrent: bool, direct: Direct) -> Result<Value, StreamError> {
     let saved = recall(show_id, episode_id);
-    if let Some(s) = saved.as_ref().filter(|s| use_torrent && s["chosen"].as_bool().unwrap_or(false)) {
+    if let Some(s) = saved.as_ref().filter(|s| s["chosen"].as_bool().unwrap_or(false)
+        && if s["url"].as_str().is_some_and(|u| !u.is_empty()) { use_hls } else { use_torrent }) {
         return Ok(s.clone());
+    }
+    let (_, ident) = split_show(show_id)?;
+    if crate::browse::regional_id(&ident) {
+        if !use_hls { return Err(err("direct streaming is disabled in settings")); }
+        return direct_stream(ep, show_id, episode_id, direct);
     }
     let mut order = vec!["torrent", "hls"];
     if !prefer_torrent {
@@ -550,7 +654,7 @@ fn resolve_sources(ep: &Endpoints, show_id: &str, episode_id: &str, use_hls: boo
                 None => auto_pick(ep, show_id, episode_id, prefer_torrent),
             }
         } else {
-            hls_stream(show_id, episode_id, direct)
+            direct_stream(ep, show_id, episode_id, direct)
         };
         match got {
             Ok(s) => return Ok(s),

@@ -32,7 +32,7 @@ pub fn split_id(show_id: &str) -> Result<(&str, &str), ProviderError> {
 
 fn owner(show_id: &str) -> Result<(Addon, String), ProviderError> {
     let (name, id) = split_id(show_id)?;
-    let addon = addon::named(name).ok_or_else(|| fail(format!("the add-on '{name}' that listed this show is not installed")))?;
+    let addon = addon::named(name).ok_or_else(|| fail(format!("the add-on '{name}' that listed this show is disabled or missing")))?;
     Ok((addon, id.to_string()))
 }
 
@@ -122,7 +122,11 @@ fn dress(results: &mut [Value], cards: &Value) {
 
 pub fn episodes(show_id: &str) -> Result<Vec<Value>, ProviderError> {
     let path = cache_path("anime-episodes", show_id);
-    if let Some(hit) = cached(&path, Some(EPISODE_TTL)) {
+    // Refresh lists written before thumbnails were supported. The older list can still
+    // be used offline, and an empty thumbnail in a new list is a valid provider response.
+    if let Some(hit) = cached(&path, Some(EPISODE_TTL))
+        .filter(|episodes| episodes.iter().all(|ep| ep.get("thumbnail").is_some()))
+    {
         return Ok(hit);
     }
     let (a, id) = owner(show_id)?;
@@ -130,7 +134,13 @@ pub fn episodes(show_id: &str) -> Result<Vec<Value>, ProviderError> {
         let list: Vec<Value> = reply["episodes"].as_array().cloned().unwrap_or_default().iter().filter_map(|e| {
             let id = e["id"].as_str().filter(|i| !i.is_empty())?;
             let text = |k: &str| e[k].as_str().unwrap_or("");
-            Some(json!({"id": id, "number": text("number"), "title": text("title")}))
+            let thumbnail = text("thumbnail");
+            let thumbnail = if thumbnail.starts_with("https://") || thumbnail.starts_with("http://") {
+                thumbnail
+            } else {
+                ""
+            };
+            Some(json!({"id": id, "number": text("number"), "title": text("title"), "thumbnail": thumbnail}))
         }).collect();
         if list.is_empty() { Err("listed no episodes".into()) } else { Ok(list) }
     });

@@ -163,7 +163,7 @@ Item {
             return "Loading episode…";
         if (MediatorService.nativeStateBusy)
             return "Loading saved playback…";
-        return "";
+        return MediatorService.cachedResume && root.active ? Translation.tr("Resumed from cache") : "";
     }
 
     function launch(index: int): void {
@@ -362,7 +362,7 @@ Item {
 
                 contentItem: MaterialSymbol {
                     anchors.centerIn: parent
-                    text: "open_in_new"
+                    text: "filter_none"
                     iconSize: 15
                     color: "#F2FFFFFF"
                 }

@@ -19,6 +19,7 @@ Item {
 
     signal activated()
     signal playRequested()
+    signal removeRequested()
 
     // Finished episodes plus how far into the one in progress
     readonly property real fraction: {
@@ -29,6 +30,8 @@ Item {
     readonly property bool hasResume: root.title.next?.reason === "resume"
     readonly property string status: {
         const t = root.title;
+        if (t.releaseStatus)
+            return String(t.releaseStatus);
         if (t.online)
             return String(t.statusText ?? "");
         if (t.lib === "movies" || t.episodes === 0) {
@@ -161,7 +164,7 @@ Item {
                 }
                 MaterialSymbol {
                     anchors.centerIn: parent
-                    text: "play_arrow"
+                    text: root.title.online && root.title.watchLaterEntry ? "arrow_forward" : "play_arrow"
                     iconSize: 24
                     fill: 1
                     color: Appearance.colors.colOnPrimary
@@ -171,6 +174,26 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.playRequested()
                 }
+            }
+
+            RippleButton {
+                id: removeButton
+                anchors { left: parent.left; bottom: parent.bottom; leftMargin: 14; bottomMargin: 28 }
+                width: 36
+                height: 36
+                visible: Boolean(root.title.watchLaterEntry)
+                enabled: MediatorService.watchLaterCanEdit
+                buttonRadius: Appearance.rounding.full
+                colBackground: Qt.rgba(0, 0, 0, 0.65)
+                colBackgroundHover: Qt.rgba(0, 0, 0, 0.8)
+                Accessible.name: Translation.tr("Remove from Watch Later")
+                contentItem: MaterialSymbol {
+                    text: "bookmark_remove"
+                    iconSize: 19
+                    color: "white"
+                }
+                StyledToolTip { text: Translation.tr("Remove from Watch Later") }
+                onClicked: root.removeRequested()
             }
         }
 
@@ -211,6 +234,9 @@ Item {
         cursorShape: Qt.PointingHandCursor
     }
     TapHandler {
-        onTapped: root.activated()
+        onTapped: point => {
+            if (!removeButton.visible || !removeButton.contains(removeButton.mapFromItem(root, point.position)))
+                root.activated();
+        }
     }
 }

@@ -395,7 +395,7 @@ FocusScope {
                         Layout.preferredHeight: 34
                         radius: Appearance.rounding.full
                         color: Appearance.colors.colLayer1
-                        border.width: qualityInput.activeFocus ? 1 : 0
+                        border.width: qualityInput.activeFocus ? 2 : 0
                         border.color: Appearance.colors.colPrimary
                         opacity: root.busy ? 0.6 : 1
                         StyledText {

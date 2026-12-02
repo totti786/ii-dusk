@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.clock.components
 
 /**
  * One title opened: poster, the Resume / Play button and the episode list by season.
@@ -16,6 +17,8 @@ Item {
     id: root
 
     required property var title
+    readonly property var watchLaterEntry: MediatorService.watchLaterEntry("local", root.title)
+    readonly property bool savedForLater: MediatorService.isWatchLater(root.watchLaterEntry)
 
     signal closeRequested()
     signal playRequested(string path)
@@ -448,10 +451,8 @@ Item {
                             visible: (root.m.certification ?? "") !== ""
                             implicitWidth: certText.implicitWidth + 14
                             implicitHeight: 24
-                            radius: 5
-                            color: "transparent"
-                            border.width: 1
-                            border.color: "#88ffffff"
+                            radius: Appearance.rounding.full
+                            color: "#33ffffff"
                             StyledText {
                                 id: certText
                                 anchors.centerIn: parent
@@ -517,6 +518,19 @@ Item {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.continueRequested()
                             }
+                        }
+                        ClockButton {
+                            visible: root.watchLaterEntry !== null
+                            enabled: MediatorService.watchLaterCanEdit
+                            iconOnly: true
+                            symbol: root.savedForLater ? "bookmark_added" : "bookmark_add"
+                            label: root.savedForLater ? Translation.tr("Remove from Watch Later") : Translation.tr("Add to Watch Later")
+                            variant: "tonal"
+                            onClicked: MediatorService.toggleWatchLater(root.watchLaterEntry)
+                        }
+                        FollowShowButton {
+                            visible: root.watchLaterEntry !== null && !root.isMovie
+                            entry: root.watchLaterEntry
                         }
                         Rectangle {
                             visible: root.isMovie

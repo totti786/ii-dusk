@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Effects
+import Quickshell
 import Quickshell.Io
 
 import qs
@@ -39,19 +40,49 @@ FocusScope {
     /// tabs and settings, so the header is just search and count.
     property bool overlay: true
 
+    readonly property bool showNewEpisodes: MediatorService.newEpisodeReleases.length > 0
     readonly property var tabs: [
         { key: "", label: Translation.tr("All"), icon: "grid_view" },
         { key: "anime", label: Translation.tr("Anime"), icon: "animation" },
         { key: "shows", label: Translation.tr("Shows"), icon: "tv" },
         { key: "movies", label: Translation.tr("Movies"), icon: "movie" },
-        { key: "stream", label: Translation.tr("Streaming"), icon: "live_tv" }
-    ]
+        { key: "stream", label: Translation.tr("Streaming"), icon: "live_tv" },
+        { key: "watch-later", label: Translation.tr("Watch Later"), icon: "bookmark" }
+    ].concat(root.showNewEpisodes
+        ? [{ key: "new-episodes", label: Translation.tr("New Episodes"), icon: "new_releases" }] : [])
     property string tab: ""
     /// Online mode covers both the anime provider search and the Stremio catalog.
     property bool streaming: false
     /// Movies & shows are the default; anime is one click (or Ctrl+Up) away
     property string onlineKind: "stremio"
-    readonly property bool stremio: root.streaming && root.onlineKind === "stremio"
+    readonly property bool stremio: root.streaming && root.onlineKind !== "anime"
+    Connections {
+        target: StremioService
+        function onKoreanEnabledChanged() {
+            if (!StremioService.koreanEnabled && root.onlineKind === "korean")
+                root.setKind("stremio");
+        }
+        function onArabicEnabledChanged() {
+            if (!StremioService.arabicEnabled && root.onlineKind === "arabic")
+                root.setKind("stremio");
+        }
+    }
+    readonly property bool newEpisodes: !root.streaming && root.tab === "new-episodes"
+    onShowNewEpisodesChanged: {
+        if (root.showNewEpisodes || !root.newEpisodes)
+            return;
+        if (root.settingsOpen || root.inDetail)
+            root.tab = "";
+        else
+            root.setTab("");
+    }
+
+    function refreshReleases(force = false): void {
+        MediatorService.refreshNewEpisodes(force);
+    }
+
+    readonly property bool watchingLater: !root.streaming && root.tab === "watch-later"
+    property string returnToShelf: ""
     readonly property string tabKey: root.streaming ? "stream" : root.tab
     property string query: ""
     property int cur: 0
@@ -92,7 +123,45 @@ FocusScope {
         const have = new Set(root.localItems.map(t => root.fold(t.name ?? t.display)));
         return onlineSearch.results.filter(r => !have.has(root.fold(r.name)));
     }
-    readonly property var items: root.localItems.concat(root.onlineItems)
+    readonly property var watchLaterItems: {
+        if (!root.watchingLater)
+            return [];
+        const words = root.fold(root.query).split(" ").filter(Boolean);
+        return MediatorService.watchLater.filter(item => words.every(word => root.fold(item.name).includes(word))).map(item => {
+            const title = item.kind === "local" ? MediatorService.titleById(item.card.id) : null;
+            const row = Object.assign({ id: item.card.id, display: item.name, name: item.name,
+                poster: item.poster, total: 0, watched: 0, episodes: 0 },
+                item.kind === "local" ? item.card : null, title, { watchLaterEntry: item });
+            if (item.kind === "stremio" || item.kind === "anime") {
+                row.online = true;
+                row[item.kind] = item.card;
+                row.rating = Number(item.metadata?.rating ?? 0);
+                row.statusText = item.kind === "anime" ? Translation.tr("Anime")
+                    : item.card.type === "series" ? Translation.tr("Series") : Translation.tr("Movie");
+            }
+            return row;
+        });
+    }
+    readonly property var newEpisodeItems: {
+        if (!root.newEpisodes)
+            return [];
+        const words = root.fold(root.query).split(" ").filter(Boolean);
+        return MediatorService.newEpisodeReleases.filter(release => words.every(word => root.fold(release.entry.name).includes(word)))
+            .map(release => {
+                const { entry: item, status } = release;
+                const title = item.kind === "local" ? MediatorService.titleById(item.card.id) : null;
+                const row = Object.assign({ id: item.card.id, display: item.name, name: item.name, poster: item.poster },
+                    title, { releaseStatus: status.text, releaseRank: status.rank });
+                if (item.kind !== "local") {
+                    row.online = true;
+                    row[item.kind] = item.card;
+                }
+                return row;
+            }).sort((a, b) => a.releaseRank - b.releaseRank || a.name.localeCompare(b.name));
+    }
+    readonly property var items: root.newEpisodes ? root.newEpisodeItems
+        : root.watchingLater ? root.watchLaterItems : root.localItems.concat(root.onlineItems)
+    onItemsChanged: if ((root.watchingLater || root.newEpisodes) && root.cur >= root.items.length) root.cur = Math.max(0, root.items.length - 1)
     readonly property var resumeRow: root.query === "" && root.tab === "" && !root.settingsOpen
         && !root.streaming
         ? root.continueItems : []
@@ -100,6 +169,32 @@ FocusScope {
     readonly property var rowItems: root.heroTitle ? root.resumeRow.slice(1) : root.resumeRow
     readonly property bool inDetail: MediatorService.detailId !== ""
     readonly property var detailTitle: MediatorService.titleById(MediatorService.detailId)
+
+    Binding {
+        target: MediatorService
+        property: root.overlay ? "companionOverlayPage" : "companionWindowPage"
+        value: {
+            if (!root.visible || root.settingsOpen)
+                return null;
+            if (!root.streaming) {
+                const entry = root.inDetail ? detail.watchLaterEntry : null;
+                return entry ? { entry: entry, detail: MediatorService.detail } : null;
+            }
+            if (root.stremio) {
+                if (!["title", "streams"].includes(StremioService.view))
+                    return null;
+                const card = StremioService.title;
+                const entry = MediatorService.watchLaterEntry("stremio", card);
+                return entry ? { entry: entry, videos: card.videos, state: StremioService.historyFor(card) } : null;
+            }
+            if (AnimeBrowseService.view !== "title")
+                return null;
+            const card = AnimeBrowseService.title;
+            const entry = MediatorService.watchLaterEntry("anime", card);
+            return entry ? { entry: entry, state: AnimeBrowseService.resumeEntry(),
+                showId: String(AnimeBrowseService.chosen?.id ?? "") } : null;
+        }
+    }
 
     // Publish both histories together, so a late source cannot rearrange a visible row.
     readonly property var continueItems: MediatorService.continueSnapshot
@@ -195,12 +290,22 @@ FocusScope {
 
     /// A title found online from the All tab opens its page in the Streaming tab
     function openOnlineTitle(t): void {
-        root.onlineKind = t.stremio ? "stremio" : "anime";
+        const shelf = root.watchingLater || root.newEpisodes ? root.tab : "";
+        root.onlineKind = t.stremio ? (StremioService.regionForId(t.stremio.id) || "stremio") : "anime";
         root.setTab("stream");
+        root.returnToShelf = shelf;
         if (t.stremio)
-            StremioService.openTitle(t.stremio);
+            StremioService.openTitle(t.stremio, t.watchLaterEntry);
         else
-            AnimeBrowseService.openTitle(t.anime);
+            AnimeBrowseService.openTitle(t.anime, t.watchLaterEntry);
+    }
+
+    function finishShelfVisit(): void {
+        if (root.returnToShelf !== "" && root.streaming
+                && (root.stremio ? StremioService.view : AnimeBrowseService.view) === "home") {
+            root.setTab(root.returnToShelf);
+            search.forceActiveFocus();
+        }
     }
 
     function openTitle(t): void {
@@ -218,11 +323,12 @@ FocusScope {
     /// A streamed title in the library's row opens its page in the Streaming tab
     function openStreamTitle(state): void {
         const stremio = String(state.show_id).startsWith("stremio:");
-        root.onlineKind = stremio ? "stremio" : "anime";
+        const parts = String(state.show_id).split(":");
+        const titleId = parts.slice(2).join(":");
+        root.onlineKind = stremio ? (StremioService.regionForId(titleId) || "stremio") : "anime";
         root.setTab("stream");
         if (stremio) {
-            const parts = String(state.show_id).split(":");  // stremio:series:tt0903747
-            StremioService.openTitle({ "id": parts[2], "type": parts[1], "name": String(state.title ?? ""),
+            StremioService.openTitle({ "id": titleId, "type": parts[1], "name": String(state.title ?? ""),
                 "year": "", "poster": String(state.poster ?? "") });
         } else {
             AnimeBrowseService.openQueued(String(state.title ?? ""), Number(state.anilist_id ?? 0), 1,
@@ -275,8 +381,13 @@ FocusScope {
     }
 
     function setTab(key): void {
+        root.returnToShelf = "";
         root.settingsOpen = false;
         root.streamOpen = false;
+        if (key === "settings") {
+            root.openSettings();
+            return;
+        }
         if (key === "stream" || key === "stremio") {
             const wasStreaming = root.streaming;
             // "stream" keeps whichever sub-tab was last open; "stremio" jumps to movies & shows
@@ -293,16 +404,25 @@ FocusScope {
             if (wasStreaming && !root.stremio)
                 MediatorService.loadStreaming();
             search.forceActiveFocus();
+            Qt.callLater(() => search.forceActiveFocus());
             return;
         }
         root.streaming = false;
-        root.tab = key === "all" ? "" : key;
+        root.tab = key === "all" || (key === "new-episodes" && !root.showNewEpisodes) ? "" : key;
         root.cur = 0;
+        if (root.watchingLater || root.newEpisodes) {
+            root.zone = "grid";
+            root.scrollToTop();
+        }
         // The library and its Continue row are read on open only when the app lands on a library tab;
         // arriving from Streaming they would still be empty, leaving just the streamed titles
         if (!MediatorService.loaded || MediatorService.recent.length === 0)
             MediatorService.refresh();
         MediatorService.loadStreamHistory();
+        // Leaving Streaming unloads the view that held the keyboard; without a new owner no key
+        // (arrows, Tab, Escape) reaches the browser. The unload lands after this call, so refocus then too.
+        search.forceActiveFocus();
+        Qt.callLater(() => search.forceActiveFocus());
     }
 
     /// Leave Streaming for the library's own page of a title
@@ -463,16 +583,26 @@ FocusScope {
         return root.items[root.cur] ?? null;
     }
 
-    onStreamingChanged: root._leaveContinue()
+    onStreamingChanged: {
+        root._leaveContinue();
+        if (root.streaming && root.onlineKind !== "anime")
+            root.syncOnlineRegion();
+    }
+
+    function syncOnlineRegion(): void {
+        StremioService.setRegion(root.onlineKind === "stremio" ? "" : root.onlineKind, search.text);
+    }
 
     onOnlineKindChanged: {
         root._leaveContinue();
         if (!root.streaming)
             return;
-        if (root.stremio)
+        if (root.onlineKind !== "anime") {
+            root.syncOnlineRegion();
             StremioService.loadHistory();
-        else
+        } else {
             MediatorService.loadStreaming();
+        }
     }
 
     onQueryChanged: {
@@ -492,7 +622,7 @@ FocusScope {
         const resume = last !== null && last !== undefined && pending === "all" && GlobalStates.mediatorPendingTitle === "";
         if (resume)
             pending = last.tab === "" ? "all" : last.tab;
-        if (pending === "stream" || pending === "stremio") {
+        if (["stream", "stremio", "settings", "watch-later", "new-episodes"].includes(pending)) {
             MediatorService.refresh();
             root.setTab(pending);
         }
@@ -553,6 +683,18 @@ FocusScope {
         }
     }
 
+    Connections {
+        target: StremioService
+        enabled: root.returnToShelf !== "" && root.stremio
+        function onViewChanged() { root.finishShelfVisit(); }
+    }
+
+    Connections {
+        target: AnimeBrowseService
+        enabled: root.returnToShelf !== "" && !root.stremio
+        function onViewChanged() { root.finishShelfVisit(); }
+    }
+
     function handleKey(event): void {
         if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_T
                 && !root.streamOpen && !root.settingsOpen) {
@@ -567,6 +709,8 @@ FocusScope {
             event.accepted = false;
             return;
         }
+        const horizontal = event.key === Qt.Key_Left ? -1 : event.key === Qt.Key_Right ? 1 : 0;
+        const modified = event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier);
         if (root.streaming) {
             const ctrl = event.modifiers & Qt.ControlModifier;
             if (ctrl && event.key === Qt.Key_W && root.overlay) {
@@ -583,7 +727,10 @@ FocusScope {
                 return;
             }
             if (ctrl && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
-                root.setKind(event.key === Qt.Key_Up ? "anime" : "stremio");
+                const sections = ["anime", "stremio", "korean", "arabic"].filter(name => (name !== "korean" || StremioService.koreanEnabled)
+                    && (name !== "arabic" || StremioService.arabicEnabled));
+                const next = sections.indexOf(root.onlineKind) + (event.key === Qt.Key_Up ? -1 : 1);
+                root.setKind(sections[Math.max(0, Math.min(sections.length - 1, next))]);
                 return;
             }
             if (ctrl && (event.key === Qt.Key_Left || event.key === Qt.Key_Right)) {
@@ -646,16 +793,18 @@ FocusScope {
                 return;
             }
             const page = pageLoader.item;
-            const atEdgeRight = search.cursorPosition >= search.text.length;
-            const atEdgeLeft = search.cursorPosition === 0 || search.text === "";
-            if (event.key === Qt.Key_Down && root.streamMove(page, 0, 1))
+            if (event.key === Qt.Key_Down && root.streamMove(page, 0, 1)) {
+                event.accepted = true;
                 return;
-            if (event.key === Qt.Key_Up && root.streamMove(page, 0, -1))
+            }
+            if (event.key === Qt.Key_Up && root.streamMove(page, 0, -1)) {
+                event.accepted = true;
                 return;
-            if (event.key === Qt.Key_Right && atEdgeRight && root.streamMove(page, root.rightStep, 0))
+            }
+            if (horizontal && !modified && root.streamMove(page, horizontal * root.rightStep, 0)) {
+                event.accepted = true;
                 return;
-            if (event.key === Qt.Key_Left && atEdgeLeft && root.streamMove(page, -root.rightStep, 0))
-                return;
+            }
             if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && ctrl && page?.chooseCursor) {
                 // Ctrl+Enter: choose the stream by hand for the episode under the cursor
                 page.chooseCursor();
@@ -726,6 +875,19 @@ FocusScope {
             return;
         }
         switch (event.key) {
+        case Qt.Key_Delete:
+            if (root.zone === "row" && root.rowItems.length > 0 && search.text === "" && !root.streaming) {
+                MediatorService.forgetResume(root.rowItems[root.resumeCur]);
+                root.resumeCur = Math.max(0, Math.min(root.resumeCur, root.rowItems.length - 2));
+                return;
+            }
+            if (root.watchingLater && search.text === "") {
+                const entry = root.items[root.cur]?.watchLaterEntry;
+                if (entry)
+                    MediatorService.toggleWatchLater(entry);
+                return;
+            }
+            break;
         case Qt.Key_Escape:
             if (root.query !== "")
                 search.text = "";
@@ -756,15 +918,10 @@ FocusScope {
         case Qt.Key_Up:
             root.moveCursor(0, -1);
             return;
-        case Qt.Key_Right:
-            if (search.cursorPosition >= search.text.length) {
-                root.moveCursor(root.zone === "row" ? 1 : root.rightStep, 0);
-                return;
-            }
-            break;
         case Qt.Key_Left:
-            if (search.cursorPosition === 0 || search.text === "") {
-                root.moveCursor(root.zone === "row" ? -1 : -root.rightStep, 0);
+        case Qt.Key_Right:
+            if (!modified && (root.items.length > 0 || root.rowItems.length > 0)) {
+                root.moveCursor(horizontal * (root.zone === "row" ? 1 : root.rightStep), 0);
                 return;
             }
             break;
@@ -795,6 +952,8 @@ FocusScope {
 
             // Header: search, tabs, count
             RowLayout {
+                id: browserHeader
+                readonly property bool compactTabs: width < 1120
                 Layout.fillWidth: true
                 // Inside a title the header steps aside (it keeps focus, so collapse rather than hide)
                 Layout.fillHeight: false
@@ -803,10 +962,13 @@ FocusScope {
                 Layout.bottomMargin: root.inDetail ? -22 : 0
                 opacity: root.inDetail ? 0 : 1
                 clip: true
-                spacing: 20
+                spacing: browserHeader.compactTabs ? 10 : 16
 
                 Rectangle {
-                    Layout.preferredWidth: 380
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 104
+                    Layout.maximumWidth: 340
+                    Layout.preferredWidth: 300
                     Layout.preferredHeight: 48
                     radius: Appearance.rounding.full
                     color: Appearance.colors.colLayer1
@@ -835,7 +997,9 @@ FocusScope {
                             StyledText {
                                 width: parent.width
                                 visible: search.text === ""
-                                text: root.stremio ? Translation.tr("Search movies and series") : root.streaming ? Translation.tr("Search anime") : Translation.tr("Search your library")
+                                text: root.stremio ? Translation.tr("Search movies and series") : root.streaming ? Translation.tr("Search anime")
+                                    : root.newEpisodes ? Translation.tr("Filter new episodes")
+                                    : root.watchingLater ? Translation.tr("Search Watch Later") : Translation.tr("Search your library")
                                 color: Appearance.colors.colSubtext
                                 font.pixelSize: Appearance.font.pixelSize.normal
                             }
@@ -852,7 +1016,8 @@ FocusScope {
                             id: tabPill
                             required property var modelData
                             readonly property bool on: tabPill.modelData.key === root.tabKey
-                            width: tabRow.implicitWidth + 32
+                            width: tabLabel.visible ? tabRow.implicitWidth + 24 : 40
+                            Accessible.name: tabPill.modelData.label
                             height: 40
                             radius: Appearance.rounding.full
                             color: tabPill.on ? Appearance.colors.colSecondaryContainer
@@ -871,6 +1036,8 @@ FocusScope {
                                     color: Appearance.colors.colOnLayer0
                                 }
                                 StyledText {
+                                    id: tabLabel
+                                    visible: !browserHeader.compactTabs || tabPill.on
                                     text: tabPill.modelData.label
                                     color: Appearance.colors.colOnLayer0
                                     font.weight: tabPill.on ? Font.Medium : Font.Normal
@@ -883,200 +1050,86 @@ FocusScope {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: root.setTab(tabPill.modelData.key)
                             }
+                            StyledToolTip {
+                                requireOverlay: false
+                                extraVisibleCondition: !tabLabel.visible && tabArea.containsMouse
+                                text: tabPill.modelData.label
+                            }
                         }
                     }
                 }
 
                 Item { Layout.fillWidth: true }
 
-                Rectangle {
+                ClockIconButton {
+                    visible: root.streaming && search.text.trim().length > 0
+                    symbol: "search"
+                    tooltip: root.stremio ? Translation.tr("Search Stremio") : Translation.tr("Search anime online")
+                    onClicked: root.stremio ? StremioService.search(search.text) : AnimeBrowseService.search(search.text)
+                }
+
+                RowLayout {
+                    spacing: 6
+
+                    ToolbarToggle {
+                        symbol: "group"
+                        label: Translation.tr("Watch Together")
+                        iconOnly: browserHeader.compactTabs
+                        toggled: MediatorService.watchTogether
+                        tooltip: MediatorService.watchTogether ? Translation.tr("Turn off Watch Together")
+                            : Translation.tr("Turn on Watch Together")
+                        Accessible.name: label
+                        onClicked: MediatorService.watchTogether = !MediatorService.watchTogether
+                    }
+
+                    ToolbarIconButton {
+                        visible: MediatorService.watchTogether
+                        symbol: SyncplayService.connected ? "forum" : "meeting_room"
+                        tooltip: SyncplayService.connected ? Translation.tr("Open watch room") : Translation.tr("Set up watch room")
+                        onClicked: root.openRoom()
+                    }
+
+                    ToolbarToggle {
+                        readonly property bool includesJellyfin: MediatorService.settings?.jellyfin?.include ?? false
+                        visible: !root.streaming && !root.watchingLater && !root.newEpisodes
+                            && (MediatorService.settings?.jellyfin?.configured ?? false)
+                        symbol: includesJellyfin ? "cloud_done" : "cloud_off"
+                        label: Translation.tr("Jellyfin")
+                        iconOnly: browserHeader.compactTabs
+                        toggled: includesJellyfin
+                        tooltip: includesJellyfin ? Translation.tr("Hide Jellyfin titles") : Translation.tr("Show Jellyfin titles")
+                        enabled: !MediatorService.saving
+                        Accessible.name: Translation.tr("Show Jellyfin titles")
+                        onClicked: MediatorService.saveSettings({ "jellyfin.include": !includesJellyfin })
+                    }
+                }
+
+                RowLayout {
                     visible: root.overlay
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: Appearance.rounding.full
-                    color: winArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                    MaterialSymbol { anchors.centerIn: parent; text: "open_in_new"; iconSize: 22; color: Appearance.colors.colOnLayer0 }
-                    MouseArea {
-                        id: winArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                    spacing: 4
+
+                    ToolbarIconButton {
+                        visible: root.overlay
+                        symbol: "filter_none"
+                        tooltip: Translation.tr("Open as window")
                         onClicked: root.windowRequested()
                     }
-                }
 
-                Rectangle {
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: Appearance.rounding.full
-                    color: streamArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                    MaterialSymbol { anchors.centerIn: parent; text: "live_tv"; iconSize: 22; color: Appearance.colors.colOnLayer0 }
-                    MouseArea {
-                        id: streamArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (root.stremio)
-                                StremioService.search(search.text);
-                            else if (root.streaming)
-                                AnimeBrowseService.search(search.text);
-                            else
-                                root.setTab("stream");
-                        }
+                    ToolbarIconButton {
+                        visible: root.overlay
+                        symbol: "refresh"
+                        tooltip: root.newEpisodes ? Translation.tr("Refresh episode dates") : Translation.tr("Rescan library")
+                        enabled: root.newEpisodes ? !MediatorService.releasesBusy : !MediatorService.loading
+                        onClicked: root.newEpisodes ? root.refreshReleases(true) : MediatorService.refresh()
                     }
-                    StyledToolTip {
-                        extraVisibleCondition: streamArea.containsMouse
-                        text: root.stremio ? Translation.tr("Search Stremio") : root.streaming ? Translation.tr("Search anime online") : Translation.tr("Open the streaming section")
-                    }
-                }
 
-                // Watch Together: one click, no trip to Settings. Lit while Syncplay is on.
-                Rectangle {
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: Appearance.rounding.full
-                    color: MediatorService.watchTogether ? Appearance.colors.colPrimaryContainer
-                         : togetherArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "group"
-                        iconSize: 22
-                        fill: MediatorService.watchTogether ? 1 : 0
-                        color: MediatorService.watchTogether ? Appearance.colors.colOnPrimaryContainer
-                             : Appearance.colors.colOnLayer0
-                    }
-                    MouseArea {
-                        id: togetherArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            MediatorService.watchTogether = !MediatorService.watchTogether;
-                            // First time on: the room settings live in the Syncplay window.
-                            if (MediatorService.watchTogether && !SyncplayService.configured)
-                                root.openRoom();
-                        }
-                        StyledToolTip {
-                            requireOverlay: false
-                            text: MediatorService.watchTogether
-                                ? Translation.tr("Watch Together is on (Syncplay) · Ctrl+T")
-                                : Translation.tr("Watch Together is off · Ctrl+T")
-                        }
-                    }
-                }
-
-                // The room: who is watching, chat, ready. Only while Watch Together is on.
-                Rectangle {
-                    visible: MediatorService.watchTogether
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: Appearance.rounding.full
-                    color: roomArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: SyncplayService.connected ? "forum" : "meeting_room"
-                        iconSize: 22
-                        fill: SyncplayService.connected ? 1 : 0
-                        color: Appearance.colors.colOnLayer0
-                    }
-                    MouseArea {
-                        id: roomArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.openRoom()
-                        StyledToolTip {
-                            requireOverlay: false
-                            text: SyncplayService.connected
-                                ? Translation.tr("Open the room · %1").arg(SyncplayService.room)
-                                : Translation.tr("Set up the room")
-                        }
-                    }
-                }
-
-                Rectangle {
-                    visible: root.overlay
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: Appearance.rounding.full
-                    color: root.settingsOpen ? Appearance.colors.colSecondaryContainer
-                         : gearArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: "settings"
-                        iconSize: 22
-                        fill: root.settingsOpen ? 1 : 0
-                        color: Appearance.colors.colOnLayer0
-                    }
-                    MouseArea {
-                        id: gearArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                    ToolbarIconButton {
+                        visible: root.overlay
+                        symbol: "settings"
+                        tooltip: Translation.tr("Mediator settings")
+                        toggled: root.settingsOpen
                         onClicked: root.settingsOpen ? root.closeSettings() : root.openSettings()
                     }
-                }
-
-                // Library only: show or hide the Jellyfin server's titles (the same switch as in Settings)
-                Rectangle {
-                    id: jfToggle
-                    readonly property bool configured: MediatorService.settings?.jellyfin?.configured ?? false
-                    readonly property bool on: MediatorService.settings?.jellyfin?.include ?? false
-                    visible: !root.streaming && jfToggle.configured
-                    implicitWidth: jfRow.implicitWidth + 24
-                    implicitHeight: 32
-                    radius: Appearance.rounding.full
-                    color: jfToggle.on ? Appearance.colors.colSecondaryContainer
-                         : jfArea.containsMouse ? Appearance.colors.colLayer1 : "transparent"
-                    border.width: jfToggle.on ? 0 : 1
-                    border.color: Appearance.colors.colOutlineVariant
-                    opacity: MediatorService.saving ? 0.6 : 1
-                    Row {
-                        id: jfRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        MaterialSymbol {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: jfToggle.on ? "cloud_done" : "cloud_off"
-                            fill: jfToggle.on ? 1 : 0
-                            iconSize: 17
-                            color: Appearance.colors.colOnLayer0
-                        }
-                        StyledText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "Jellyfin"
-                            color: Appearance.colors.colOnLayer0
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            font.weight: jfToggle.on ? Font.Medium : Font.Normal
-                        }
-                    }
-                    MouseArea {
-                        id: jfArea
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: MediatorService.saveSettings({ "jellyfin.include": !jfToggle.on })
-                    }
-                    StyledToolTip {
-                        extraVisibleCondition: jfArea.containsMouse
-                        text: jfToggle.on ? Translation.tr("Showing Jellyfin titles. Click to hide them") : Translation.tr("Click to add your Jellyfin titles to the library")
-                    }
-                }
-
-                StyledText {
-                    text: root.stremio ? (StremioService.busy ? Translation.tr("Loading…") : StremioService.heading)
-                        : root.streaming
-                        ? (MediatorService.anilistWatchingBusy ? Translation.tr("Loading AniList…")
-                            : (MediatorService.anilistStatus?.ok
-                                ? Translation.tr("%1 watching").arg(MediatorService.anilistWatching.length)
-                                : Translation.tr("AniList not connected")))
-                        : MediatorService.enrich.running ? Translation.tr("Fetching info %1/%2…").arg(MediatorService.enrich.done).arg(MediatorService.enrich.total)
-                            : MediatorService.loading ? Translation.tr("Scanning…")
-                            : (root.localItems.length === 1 ? Translation.tr("%1 title") : Translation.tr("%1 titles")).arg(root.localItems.length)
-                                + (onlineSearch.busy ? " · " + Translation.tr("searching online…") : root.onlineItems.length > 0 ? " · " + Translation.tr("%1 online").arg(root.onlineItems.length) : "")
-                    color: Appearance.colors.colSubtext
-                    font.pixelSize: Appearance.font.pixelSize.smaller
                 }
             }
 
@@ -1272,15 +1325,23 @@ FocusScope {
                     anchors.fill: parent
                     visible: !root.inDetail && !root.settingsOpen && !root.streaming
                     readonly property int columns: Math.max(2, Math.floor(width / 190))
+                    readonly property bool waitingForOnlineResults: visible && onlineSearch.busy && root.items.length === 0
                     cellWidth: Math.floor(width / columns)
                     cellHeight: cellWidth * 1.5 + 70
                     clip: true
                     topMargin: upNext.visible ? upNext.implicitHeight + 10 : 0
                     // The row's height arrives after the grid has settled at 0: start from the top again
                     onTopMarginChanged: Qt.callLater(() => grid.contentY = grid.originY - grid.topMargin)
-                    model: root.items
+                    // Keep the existing delegates and scroll position as online sources append rows.
+                    model: onlineSearch.wanted ? searchResultsModel : root.items
                     boundsBehavior: Flickable.StopAtBounds
                     currentIndex: root.cur
+
+                    ScriptModel {
+                        id: searchResultsModel
+                        values: onlineSearch.wanted ? root.items : []
+                        objectProp: "id"
+                    }
 
                     delegate: PosterCard {
                         id: card
@@ -1295,14 +1356,45 @@ FocusScope {
                             root.openTitle(card.modelData);
                         }
                         onPlayRequested: root.play(card.modelData)
+                        onRemoveRequested: MediatorService.toggleWatchLater(card.modelData.watchLaterEntry)
                     }
 
                     StyledText {
                         anchors.centerIn: parent
-                        visible: root.items.length === 0 && !MediatorService.loading
-                        text: MediatorService.error !== "" ? MediatorService.error : onlineSearch.busy ? Translation.tr("Searching online…") : Translation.tr("Nothing matches")
+                        visible: root.items.length === 0 && !grid.waitingForOnlineResults
+                            && (root.newEpisodes || root.watchingLater || !MediatorService.loading)
+                        text: root.newEpisodes
+                            ? (MediatorService.followingError || (root.query !== "" ? Translation.tr("Nothing matches")
+                                : Translation.tr("Follow a show from its title page to see new episodes here.")))
+                            : root.watchingLater
+                            ? (MediatorService.watchLaterError || (!MediatorService.watchLaterReady ? Translation.tr("Loading…")
+                                : root.query !== "" ? Translation.tr("Nothing matches") : Translation.tr("Save titles to watch later.")))
+                            : MediatorService.error !== "" ? MediatorService.error : Translation.tr("Nothing matches")
                         color: Appearance.colors.colSubtext
                         font.pixelSize: Appearance.font.pixelSize.large
+                    }
+                }
+
+                Loader {
+                    anchors.fill: grid
+                    active: grid.waitingForOnlineResults
+                    sourceComponent: Item {
+                        clip: true
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: Translation.tr("Searching online…")
+
+                        Grid {
+                            width: parent.width
+                            columns: grid.columns
+                            Repeater {
+                                model: grid.columns * (grid.height >= 2 * grid.cellHeight ? 2 : 1)
+                                CoverSkeleton {
+                                    width: grid.cellWidth
+                                    height: grid.cellHeight
+                                    Accessible.ignored: true
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1313,6 +1405,7 @@ FocusScope {
                             root.openStream(query, anilistId, season, total)
                         onSettingsRequested: root.openSettings()
                         onLocalRequested: id => root.openLocal(id)
+                        onRefocusRequested: search.forceActiveFocus()
                     }
                 }
 
@@ -1368,17 +1461,29 @@ FocusScope {
                     onlineKind: root.onlineKind
                     // Ride with the page, then stay at the top of the view
                     y: Math.max(0, topArea.y + toolbarSlot.y)
-                    stuck: topArea.y + toolbarSlot.y < -2
                     onKindRequested: kind => root.setKind(kind)
                     onSettingsRequested: root.openSettings()
                     onRefreshRequested: pageLoader.item?.reload?.()
                 }
 
-                Loader {
-                    id: pageLoader
+                Item {
+                    id: streamViewport
+                    readonly property real topInset: toolbar.visible && topArea.y + toolbarSlot.y <= 0
+                        ? toolbar.height + 8 : 0
+
                     anchors.fill: parent
-                    active: root.streaming && !root.settingsOpen && !root.inDetail
-                    sourceComponent: root.stremio ? stremioPage : animePage
+                    anchors.topMargin: topInset
+                    clip: true
+
+                    Loader {
+                        id: pageLoader
+                        // Clip below the pinned toolbar while keeping the page's scroll coordinates.
+                        y: -streamViewport.topInset
+                        width: streamViewport.width
+                        height: streamViewport.parent.height
+                        active: root.streaming && !root.settingsOpen && !root.inDetail
+                        sourceComponent: root.stremio ? stremioPage : animePage
+                    }
                 }
 
                 // The page leaves room for the header at the top of its own scroll area
@@ -1449,15 +1554,18 @@ FocusScope {
             }
 
             StyledText {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: -14
+                Layout.fillWidth: true
+                Layout.topMargin: -18
                 Layout.preferredHeight: 16
+                horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
                 text: root.settingsOpen ? Translation.tr("Esc back  ·  Tab next field  ·  Changes apply when you press Save")
                     : root.streaming ? (root.stremio ? Translation.tr("Type to search movies and series") : Translation.tr("Type to search anime"))
                         + Translation.tr("  ·  ←↑↓→ move  ·  Enter opens  ·  Shift+Enter library copy  ·  Ctrl+←→ browse  ·  Ctrl+↑↓ source  ·  Ctrl+R random  ·  Esc back")
                     : root.inDetail && detail.isMovie ? Translation.tr("Esc back  ·  Enter play  ·  W mark watched  ·  P change poster")
                     : root.inDetail ? Translation.tr("Esc back  ·  ↑↓ episode  ·  ←→ season  ·  Enter play  ·  W mark watched  ·  P change poster")
+                    : root.watchingLater ? (MediatorService.watchLaterError || Translation.tr("Type to filter  ·  ←↑↓→ move  ·  Del removes a title  ·  Tab section"))
                                     : root.overlay ? Translation.tr("Type to search  ·  ←↑↓→ move  ·  Tab section  ·  Enter opens or resumes  ·  Shift+Enter the other  ·  Ctrl+R random  ·  Ctrl+, settings  ·  Ctrl+W window  ·  Esc closes")
                     : Translation.tr("Type to search  ·  ←↑↓→ move  ·  Tab section  ·  Enter opens or resumes  ·  Shift+Enter the other  ·  Ctrl+R random  ·  Ctrl+, settings  ·  Ctrl+Q closes")
                 color: Appearance.colors.colSubtext
@@ -1471,5 +1579,53 @@ FocusScope {
     DirectFailedBanner {
         anchors { top: parent.top; left: parent.left; right: parent.right; margins: 16 }
         z: 100
+    }
+    component ToolbarToggle: RippleButton {
+        id: toolbarToggle
+        required property string symbol
+        required property string label
+        property string tooltip: ""
+        property bool iconOnly: false
+
+        implicitHeight: 36
+        implicitWidth: iconOnly ? implicitHeight : toggleContent.implicitWidth + 20
+        buttonRadius: Appearance.rounding.full
+        colBackground: "transparent"
+        colBackgroundHover: Appearance.colors.colLayer1
+        colBackgroundToggled: Appearance.colors.colSecondaryContainer
+        colBackgroundToggledHover: Qt.lighter(Appearance.colors.colSecondaryContainer, 1.12)
+        Accessible.name: label
+        Accessible.checkable: true
+        Accessible.checked: toggled
+
+        contentItem: Item {
+            RowLayout {
+                id: toggleContent
+                anchors.centerIn: parent
+                spacing: 7
+                MaterialSymbol {
+                    text: toolbarToggle.symbol
+                    iconSize: 18
+                    fill: toolbarToggle.toggled ? 1 : 0
+                    color: toolbarToggle.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
+                }
+                StyledText {
+                    visible: !toolbarToggle.iconOnly
+                    text: toolbarToggle.label
+                    color: toolbarToggle.toggled ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnLayer0
+                }
+            }
+        }
+
+        StyledToolTip {
+            text: toolbarToggle.tooltip
+            requireOverlay: false
+        }
+    }
+
+    component ToolbarIconButton: ClockIconButton {
+        size: 36
+        iconSize: 20
+        Accessible.name: tooltip
     }
 }

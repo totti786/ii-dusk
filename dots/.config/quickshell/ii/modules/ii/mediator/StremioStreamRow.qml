@@ -26,7 +26,7 @@ Rectangle {
     signal activated()
     signal downloadRequested()
 
-    readonly property bool direct: root.stream?.direct === true
+    readonly property bool direct: root.stream?.direct === true || Boolean(root.stream?.url)
     readonly property string quality: String(root.stream?.quality ?? "")
     readonly property string release: String(root.stream?.filename || root.stream?.title || "")
     readonly property int seeds: Number(root.stream?.seeds ?? 0)
@@ -68,10 +68,11 @@ Rectangle {
 
     implicitHeight: root.direct ? 60 : 66
     radius: Appearance.rounding.normal
-    color: area.containsMouse || root.selected ? Appearance.colors.colLayer2Hover : Appearance.colors.colLayer1
+    color: area.containsMouse || root.selected ? Appearance.colors.colLayer2Hover
+        : root.recommended ? Appearance.colors.colLayer2 : Appearance.colors.colLayer1
     opacity: StremioService.starting ? 0.6 : 1
-    border.width: root.selected ? 2 : root.recommended ? 1 : 0
-    border.color: root.selected ? Appearance.colors.colPrimary : Appearance.colors.colOutlineVariant
+    border.width: root.selected ? 2 : 0
+    border.color: Appearance.colors.colPrimary
 
     Behavior on color {
         ColorAnimation { duration: Appearance.dur(120) }
@@ -102,7 +103,9 @@ Rectangle {
             StyledText {
                 Layout.fillWidth: true
                 elide: Text.ElideMiddle
-                text: root.direct ? Translation.tr("Direct stream: starts right away") : root.release
+                text: root.stream?.direct ? Translation.tr("Direct stream")
+                    : root.direct ? (root.stream?.name || root.release || root.stream?.addon || Translation.tr("Direct stream"))
+                    : root.release
                 color: Appearance.colors.colOnLayer1
                 font.pixelSize: Appearance.font.pixelSize.small
             }

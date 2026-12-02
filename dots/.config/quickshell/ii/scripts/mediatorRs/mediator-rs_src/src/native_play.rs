@@ -138,11 +138,11 @@ pub fn native_play(cfg: &Config, provider_id: &str, episode_id: &str, o: Options
         end_session();
         std::process::exit(0);
     };
-    let mut result = run(cfg, &ep, provider_id, episode_id, &o, is_stremio, &leave);
+    let mut result = run(cfg, &ep, provider_id, episode_id, &o, is_stremio, &leave, true);
     if let Err(ProviderError(m)) = &result {
         if let Some(reason) = m.strip_prefix(DIRECT_FAILED) {
             if !o.json_output && confirm_torrent(reason) {
-                result = run(cfg, &ep, provider_id, episode_id, &Options { allow_torrent: true, ..o.clone() }, is_stremio, &leave);
+                result = run(cfg, &ep, provider_id, episode_id, &Options { allow_torrent: true, ..o.clone() }, is_stremio, &leave, false);
             }
         }
     }
@@ -228,7 +228,7 @@ fn direct_only(cfg: &Config) -> Streaming {
     Streaming { hls: true, prefer_stremio: false, stremio: false, ask_before_torrent: false, ..cfg.streaming.clone() }
 }
 
-fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Options, is_stremio: bool, leave: &dyn Fn()) -> Result<i32, ProviderError> {
+fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Options, is_stremio: bool, leave: &dyn Fn(), try_cache: bool) -> Result<i32, ProviderError> {
     let kind = if is_stremio && provider_id.matches(':').count() >= 2 { provider_id.split(':').nth(1).unwrap_or("") } else { "" };
     let speed = cfg.speed_for(match kind { "series" => "shows", "movie" => "movies", _ => "anime" });
     let mut direct: Option<(Vec<Value>, Value, Source)> = None;
@@ -239,7 +239,26 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
     // direct stream first with torrents behind it: tell the user instead of switching silently
     let ask = is_stremio && !o.dry_run && !o.allow_torrent && cfg.player != "syncplay" && cfg.streaming.hls && cfg.streaming.stremio
         && !cfg.streaming.prefer_stremio && cfg.streaming.ask_before_torrent;
-    if is_stremio {
+    let cache_quality = if is_stremio { wanted.lock().unwrap().clone() }
+        else if o.quality.is_empty() { "best".into() } else { o.quality.clone() };
+    let mut cached = None;
+    if try_cache && cfg.keep_streams && cfg.player != "syncplay" && !o.dry_run && !o.allow_torrent && kind != "movie"
+        && (!is_stremio || (cfg.streaming.hls && !cfg.streaming.prefer_stremio
+            && !stremio::recall(provider_id, episode_id).is_some_and(|s| s["chosen"] == true))) {
+        let saved = crate::native_progress::load_episode(provider_id, episode_id);
+        let start = o.start.unwrap_or_else(|| native_player::resume_point(&saved, provider_id, episode_id));
+        if saved["show_id"] == provider_id && saved["episode_id"] == episode_id {
+            if let Some((cache, source)) = crate::stream_cache::StreamCache::resume(provider_id, episode_id, &cache_quality, o.dub, start) {
+                let episodes = saved["episodes"].as_array().cloned().unwrap_or_default();
+                if let Some(episode) = episodes.iter().find(|entry| entry["id"] == episode_id).cloned() {
+                    progress(o, "Opening from cache…");
+                    direct = Some((episodes, episode, source));
+                    cached = Some(cache);
+                }
+            }
+        }
+    }
+    if is_stremio && cached.is_none() {
         progress(o, if o.allow_torrent || !cfg.streaming.hls || cfg.streaming.prefer_stremio { "Finding a torrent…" } else { "Finding a direct stream…" });
         let hand_picked = stremio::recall(provider_id, episode_id).map(|s| s["chosen"].as_bool().unwrap_or(false)).unwrap_or(false);
         let direct_first = ask && !hand_picked;
@@ -253,7 +272,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
     }
     // anime: the add-on lists the episodes and finds the stream
     let mut options = o.clone();
-    if !is_stremio {
+    if !is_stremio && cached.is_none() {
         progress(o, "Finding a stream…");
         let episodes = anime::episodes(provider_id)?;
         if !episodes.iter().any(|e| e["id"] == episode_id) {
@@ -330,7 +349,8 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         }
     };
 
-    let play = |direct: (Vec<Value>, Value, Source)| -> Result<i32, ProviderError> {
+    let play = |direct: (Vec<Value>, Value, Source), prepared_cache: Option<crate::stream_cache::StreamCache>| -> Result<i32, ProviderError> {
+        let cached_resume = prepared_cache.is_some();
         let announce: Option<Box<dyn FnMut() + '_>> = if o.dry_run {
             None
         } else {
@@ -340,7 +360,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
                 if o.json_output && !announced.get() {
                     announced.set(true);
                     // `goto`: this player takes `mediator-goto` requests
-                    println!("{}", json!({"ok": true, "started": true, "pid": std::process::id(), "goto": syncplay_args.is_none()}));
+                    println!("{}", json!({"ok": true, "started": true, "pid": std::process::id(), "goto": syncplay_args.is_none(), "cached_resume": cached_resume}));
                 }
             }))
         };
@@ -349,7 +369,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         });
         // torrents may rightly take minutes to find peers; Syncplay starts the player on its own
         let limit = (syncplay_args.is_none() && !direct.2.url.starts_with(&ep.server)).then(start_limit);
-        native_player::play(provider_id, episode_id, Play {
+        native_player::play_with_cache(provider_id, episode_id, Play {
             start_timeout: limit,
             title: o.title.clone(), poster: o.poster.clone(), dub: o.dub,
             quality: if o.quality.is_empty() { "best".into() } else { o.quality.clone() },
@@ -361,7 +381,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
             resolve_next: Some(&resolve_next), resolve_goto: Some(&resolve_goto), report: Some(&report),
             requality: can_requality.then_some(&requality as _),
             leave: Some(&leave), ..Play::default()
-        })
+        }, prepared_cache, &cache_quality)
     };
 
     let Some(mut first) = direct else { return Err(ProviderError("there is no stream to play".into())) };
@@ -370,13 +390,17 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
     loop {
         let server = first.2.server.clone();
         let (list, item) = (first.0.clone(), first.1.clone());
-        let error = match play(first) {
+        let opened_from_cache = cached.is_some();
+        let error = match play(first, cached.take()) {
             Err(e) => e,
             ok => return ok,
         };
         // a stream that played is never retried
         if started.get() || o.dry_run || syncplay_args.is_some() {
             return Err(error);
+        }
+        if opened_from_cache {
+            return run(cfg, ep, provider_id, episode_id, o, is_stremio, leave, false);
         }
         if !is_stremio {
             // the same episode from another server
@@ -418,6 +442,6 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         let fallback = Streaming { hls: false, stremio: true, ..direct_only(cfg) };
         let r = stremio::resolve(ep, provider_id, episode_id, Some(&fallback)).map_err(|e| ProviderError(e.to_string()))?;
         let src = to_source(ep, &r.stream).map_err(|e| ProviderError(e.to_string()))?;
-        return play((r.episodes, r.episode, src));
+        return play((r.episodes, r.episode, src), None);
     }
 }

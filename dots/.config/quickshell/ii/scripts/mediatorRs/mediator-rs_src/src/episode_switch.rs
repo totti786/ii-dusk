@@ -5,6 +5,7 @@
 use crate::source::{ProviderError, Source};
 use crate::native_player::{label, titled_entry, ResolveNext};
 use crate::player;
+use crate::stream_cache::StreamCache;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
@@ -70,6 +71,7 @@ pub struct Playlist<'a> {
     latest: AtomicU64,
     held: Mutex<Option<Held>>,
     lookups: AtomicUsize,
+    cache: Option<&'a StreamCache>,
 }
 
 pub struct Setup<'a> {
@@ -86,6 +88,7 @@ pub struct Setup<'a> {
     pub resolve_goto: Option<ResolveGoto<'a>>,
     pub requality: Option<Requality<'a>>,
     pub report: Option<Report<'a>>,
+    pub(crate) cache: Option<&'a StreamCache>,
 }
 
 /// mpv's options for one playlist entry.
@@ -107,7 +110,7 @@ fn entry_options(label: &str, source: &Source) -> String {
         opts.push(format!("referrer={}", player::kv_value(&source.referer)));
     }
     if source.needs_headers() {
-        opts.push(format!("user-agent={}", player::kv_value(crate::http::UA)));
+        opts.push(format!("user-agent={}", player::kv_value(source.user_agent())));
         if let Some(origin) = source.origin_header() {
             opts.push(format!("http-header-fields={}", player::kv_value(&format!("Origin: {origin}"))));
         }
@@ -127,6 +130,7 @@ impl<'a> Playlist<'a> {
             latest: AtomicU64::new(0),
             held: Mutex::new(None),
             lookups: AtomicUsize::new(0),
+            cache: s.cache,
         }
     }
 
@@ -219,16 +223,24 @@ impl<'a> Playlist<'a> {
     }
 
     fn append(&self, episode_id: &str, episode: Value, source: Source) -> bool {
+        let source = self.cache_source(episode_id, source);
         let title = self.remember(episode_id, episode, &source);
         // its own files (and headers the player was not started with) can only travel as
         // loadfile options
         let other_headers = source.needs_headers()
-            && (source.origin_header() != self.first.origin_header() || source.referer_origin() != self.first.referer_origin());
+            && (source.origin_header() != self.first.origin_header() || source.referer_origin() != self.first.referer_origin() || source.user_agent() != self.first.user_agent());
         if !source.subtitles.is_empty() || !source.audio.is_empty() || source.hls_hint() || source.edl || source.bandwidth > 0 || other_headers {
             self.command(&[json!("loadfile"), json!(source.url), json!("append"), json!(-1), json!(entry_options(&title, &source))])
         } else {
             // a one-entry m3u gives the playlist menu the episode's name, not its URL
             titled_entry(&title, &source.url).map(|f| self.command(&[json!("loadlist"), json!(f), json!("append")])).unwrap_or(false)
+        }
+    }
+
+    fn cache_source(&self, episode_id: &str, source: Source) -> Source {
+        match self.cache {
+            Some(cache) => cache.wrap(episode_id, source),
+            None => source,
         }
     }
 
@@ -446,6 +458,7 @@ impl<'a> Playlist<'a> {
             self.osd(&format!("Playing {now}p"), 3000);
             return self.tell(json!({"ok": true, "quality_kept": quality, "height": now}));
         }
+        let source = self.cache_source(&episode_id, source);
         let (url, height) = (source.url.clone(), source.height);
         self.hold_open(previous.clone());
         self.remember(&episode_id, episode, &source);
@@ -500,6 +513,7 @@ impl<'a> Playlist<'a> {
                 (url, accepted)
             }
             (None, Some(Ok((episode, source)))) => {
+                let source = self.cache_source(episode_id, source);
                 self.remember(episode_id, episode, &source);
                 self.hold_open(previous.clone());
                 feed.generation += 1;

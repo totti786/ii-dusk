@@ -38,7 +38,7 @@ pub fn streams(reply: &Value) -> Vec<Source> {
 
 /// Does the address still serve a playlist? Asked once: the next link is the retry.
 pub fn playlist_ok(source: &Source) -> bool {
-    let mut request = crate::http::Request::get(&source.url).timeout(PLAYLIST_TIME).once();
+    let mut request = crate::http::Request::get(&source.url).agent(source.user_agent()).timeout(PLAYLIST_TIME).once();
     if !source.referer.is_empty() {
         request = request.header("Referer", &source.referer);
     }
@@ -82,12 +82,16 @@ pub fn bundled_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("mediator-addons"))).unwrap_or_default()
 }
 
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn scan(dir: &Path, user: bool, into: &mut BTreeMap<String, Addon>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for path in entries.flatten().map(|e| e.path()) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()).map(String::from) else { continue };
         // a name is part of show ids, so it stays plain; editor leftovers are not add-ons
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if !valid_name(&name) {
             continue;
         }
         let runnable = std::fs::metadata(&path).map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0).unwrap_or(false);
@@ -104,9 +108,14 @@ pub fn list_in(bundled: &Path, user: &Path) -> Vec<Addon> {
     found.into_values().collect()
 }
 
-/// Every add-on, by name.
-pub fn list() -> Vec<Addon> {
+/// Every installed add-on, by name.
+pub fn installed() -> Vec<Addon> {
     list_in(&bundled_dir(), &user_dir())
+}
+
+pub fn list() -> Vec<Addon> {
+    let disabled = crate::config::load().disabled_addons;
+    installed().into_iter().filter(|a| !disabled.contains(&a.name)).collect()
 }
 
 pub fn named(name: &str) -> Option<Addon> {

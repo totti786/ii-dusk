@@ -10,8 +10,8 @@ import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 
 /**
- * A cinematic header for movies, shows and anime. There is no card: the backdrop is faded into
- * the page along its bottom edge, so the title page reads as one surface with the content under
+ * A cinematic header for movies, shows and anime. The backdrop fades into
+ * the page at its edges, so the title page reads as one surface with the content under
  * it. `tall` is the title page (poster, back link); the shorter form is the billboard on top of
  * the Streaming page, with dots to move between featured titles and a ring when the keyboard is on it.
  * Text sits on a dark scrim and is always white.
@@ -43,8 +43,10 @@ Item {
     signal dotRequested(int index)
 
     Layout.fillWidth: true
-    Layout.preferredHeight: root.tall ? 440 : 280
-    implicitHeight: root.tall ? 440 : 280
+    Layout.preferredHeight: implicitHeight
+    implicitHeight: root.tall ? 440 : Math.max(300, heroCopy.implicitHeight + 32 + root.billboardBottomMargin)
+    readonly property int contentInset: root.width < 560 ? 22 : 34
+    readonly property int billboardBottomMargin: root.dots > 1 ? 58 : 32
 
     // The pane is translucent over the window colour: paint the same composite, opaque
     readonly property bool dark: Appearance.m3colors.darkmode
@@ -52,8 +54,7 @@ Item {
     readonly property color ink: root.dark ? "white" : Appearance.colors.colOnLayer0
     readonly property color scrim: root.dark ? "black" : Appearance.colors.colLayer1
 
-    // The backdrop is masked twice, to fade out at the bottom and along the sides, so it melts
-    // into whatever the page is: no card edge and no colour to match.
+    // Fade the artwork and scrim on all four edges to reveal the page underneath.
     Item {
         anchors.fill: parent
         layer.enabled: true
@@ -62,7 +63,7 @@ Item {
                 width: root.width
                 height: root.height
                 gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.9) }
+                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
                     GradientStop { position: 0.14; color: "white" }
                     GradientStop { position: root.tall ? 0.55 : 0.6; color: "white" }
                     GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
@@ -106,8 +107,8 @@ Item {
                 anchors.fill: parent
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Qt.alpha(root.scrim, 0.78) }
-                    GradientStop { position: 0.45; color: Qt.alpha(root.scrim, 0.5) }
+                    GradientStop { position: 0; color: Qt.alpha(root.scrim, root.tall ? 0.78 : 0.88) }
+                    GradientStop { position: 0.45; color: Qt.alpha(root.scrim, root.tall ? 0.5 : 0.66) }
                     GradientStop { position: 1; color: Qt.alpha(root.scrim, 0.05) }
                 }
             }
@@ -171,9 +172,9 @@ Item {
     RowLayout {
         anchors {
             fill: parent
-            leftMargin: 34; rightMargin: 34
-            topMargin: root.tall ? 56 : 24
-            bottomMargin: root.dots > 1 ? 44 : root.tall ? 56 : 30
+            leftMargin: root.contentInset; rightMargin: root.contentInset
+            topMargin: root.tall ? 56 : 32
+            bottomMargin: root.tall ? 56 : root.billboardBottomMargin
         }
         spacing: 30
 
@@ -194,6 +195,7 @@ Item {
         }
 
         ColumnLayout {
+            id: heroCopy
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignBottom
             Layout.maximumWidth: 680
@@ -223,7 +225,7 @@ Item {
                     wrapMode: Text.Wrap
                     text: root.name
                     color: root.ink
-                    font.pixelSize: root.tall ? 38 : 32
+                    font.pixelSize: root.tall ? 38 : root.width < 560 ? 26 : 32
                     font.weight: Font.Bold
                 }
             }
@@ -294,26 +296,34 @@ Item {
         }
     }
 
-    // Which featured title this is
     Row {
         visible: root.dots > 1
-        anchors { left: parent.left; leftMargin: 34; bottom: parent.bottom; bottomMargin: 18 }
-        spacing: 6
+        anchors { right: parent.right; rightMargin: root.contentInset; bottom: parent.bottom; bottomMargin: 16 }
         Repeater {
             model: root.dots
-            delegate: Rectangle {
+            delegate: Item {
                 id: dot
                 required property int index
-                readonly property bool on: root.dotIndex === index
-                width: on ? 22 : 8
-                height: 8
-                radius: 4
-                color: on ? root.ink : Qt.alpha(root.ink, 0.4)
-                Behavior on width {
-                    NumberAnimation { duration: Appearance.dur(200); easing.type: Easing.OutCubic }
+                readonly property bool selected: root.dotIndex === index
+                width: 26
+                height: 26
+                Accessible.role: Accessible.Button
+                Accessible.name: Translation.tr("Featured title %1 of %2").arg(dot.index + 1).arg(root.dots)
+                Accessible.onPressAction: root.dotRequested(dot.index)
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: dot.selected ? 18 : 6
+                    height: 6
+                    radius: 3
+                    color: dot.selected || dotArea.containsMouse ? root.ink : Qt.alpha(root.ink, 0.42)
+                    Behavior on width {
+                        NumberAnimation { duration: Appearance.dur(160); easing.type: Easing.OutCubic }
+                    }
                 }
                 MouseArea {
-                    anchors { fill: parent; margins: -5 }
+                    id: dotArea
+                    anchors.fill: parent
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.dotRequested(dot.index)
                 }

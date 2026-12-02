@@ -160,20 +160,203 @@ fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(0.0)
 }
 
+const ARABCITY: &str = "https://arabcity.fly.dev";
+
+fn arabcity_base() -> String {
+    std::env::var("MEDIATOR_ARABCITY_URL").unwrap_or_else(|_| ARABCITY.to_string()).trim_end_matches('/').to_string()
+}
+
+pub(crate) fn arabcity_target(ident: &str) -> Option<(&str, &str)> {
+    let (kind, id) = ident.strip_prefix("arabcity:")?.split_once(':')?;
+    (matches!(kind, "ArabCity-Akwam" | "ArabCity-alooytv") && id.starts_with("arabcity:")).then_some((kind, id))
+}
+
+pub(crate) fn kisskh_id(ident: &str) -> Option<&str> {
+    let id = ident.strip_prefix("kisskh:")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+fn ako_id(ident: &str) -> Option<&str> {
+    let raw = ident.strip_prefix("ako:")?;
+    let (provider, id) = raw.split_once(':')?;
+    (matches!(provider, "shooflive" | "esheeeq" | "shoofvod" | "vidiplay" | "krmzy" | "stardima" |
+        "txcima" | "arabfleex" | "topcinema" | "dimatoon" | "arabseed") && !id.is_empty()).then_some(raw)
+}
+
+pub(crate) fn arabic_id(ident: &str) -> bool {
+    ako_id(ident).is_some() || arabcity_target(ident).is_some()
+}
+
+pub(crate) fn regional_id(ident: &str) -> bool {
+    kisskh_id(ident).is_some() || arabic_id(ident)
+}
+
+pub(crate) fn kisskh(verb: &str, request: Value) -> Res {
+    let addon = crate::addon::list().into_iter().find(|a| a.name == "kisskh")
+        .ok_or("KissKH is disabled or missing")?;
+    crate::addon::call(&addon, verb, request, crate::addon::SEARCH_TIME)
+}
+
+/// Keep the provider's internal id and type together; neither has an IMDb equivalent.
+pub fn regional(region: &str, kind: &str, query: &str, skip: i64, filter: &str) -> Res {
+    if !matches!(kind, "movie" | "series") {
+        return Err("choose movies or series".into());
+    }
+    if region == "korean" {
+        return Ok(kisskh("catalog", json!({"kind": kind, "query": query, "skip": skip, "sort": filter}))?["items"].clone());
+    }
+    if region != "arabic" {
+        return Err("unknown streaming catalog".into());
+    }
+    let mut items = vec![];
+    if let Some(base) = crate::stremio::ako_base() {
+        // a search looks through the whole category mix; browsing narrows to the chosen shelf
+        let shelves = if query.is_empty() { arabic_shelves(kind, filter) } else { arabic_shelves(kind, "") };
+        let pages: Vec<Vec<Value>> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = shelves.iter().map(|(key, genre)| {
+                let url = addon_path(&base, &format!("/catalog/{kind}/{key}{}.json", catalog_tail(query, skip, genre)));
+                scope.spawn(move || cached_fetch(&url, SEARCH_TTL).ok().map(|reply| metas(&reply)).unwrap_or_default())
+            }).collect();
+            jobs.into_iter().map(|job| job.join().unwrap_or_default()).collect()
+        });
+        // take one title from each shelf in turn, so a page mixes providers instead of showing
+        // one provider's block after another; the same title on two providers shows once
+        let mut seen = std::collections::HashSet::new();
+        for round in 0..pages.iter().map(Vec::len).max().unwrap_or(0) {
+            for page in &pages {
+                let Some(m) = page.get(round) else { continue };
+                let Some(raw) = m["id"].as_str() else { continue };
+                let id = format!("ako:{raw}");
+                // search also returns single episodes and clips; a tab lists only whole titles
+                if ako_id(&id).is_none() || !id.contains(&format!(":{kind}~")) { continue; }
+                let mut c = card(m);
+                c["name"] = json!(arabic_name(c["name"].as_str().unwrap_or("")));
+                if !seen.insert(c["name"].as_str().unwrap_or("").to_string()) { continue; }
+                c["id"] = json!(id);
+                c["type"] = json!(kind);
+                items.push(c);
+            }
+        }
+    }
+    // ArabCity provides a second catalog when AKO has nothing for the requested page or search.
+    if items.is_empty() {
+        let base = arabcity_base();
+        let key = if kind == "movie" { "akoam-movies-29" } else { "akoam-series-29" };
+        let ty = "ArabCity-Akwam";
+        let reply = cached_fetch(&format!("{base}/catalog/{ty}/{key}{}.json", catalog_tail(query, skip, "")), SEARCH_TTL)?;
+        items.extend(metas(&reply).iter().filter_map(|m| {
+            let raw = m["id"].as_str()?.strip_prefix("arabcity:")?;
+            let mut c = card(m);
+            c["id"] = json!(format!("arabcity:{ty}:arabcity:{raw}"));
+            c["type"] = json!(kind);
+            Some(c)
+        }));
+    }
+    Ok(Value::Array(items))
+}
+
+fn catalog_tail(query: &str, skip: i64, genre: &str) -> String {
+    let mut extras = vec![];
+    if !genre.is_empty() { extras.push(format!("genre={}", quote(genre))); }
+    if skip > 0 { extras.push(format!("skip={skip}")); }
+    if !query.is_empty() { extras.push(format!("search={}", quote(query))); }
+    if extras.is_empty() { String::new() } else { format!("/{}", extras.join("&")) }
+}
+
+/// The add-on catalogs behind each Arabic shelf, as (catalog id, genre option).
+fn arabic_shelves(kind: &str, shelf: &str) -> Vec<(&'static str, &'static str)> {
+    let movies = kind == "movie";
+    match (movies, shelf) {
+        (false, "arabic") => vec![("shooflive-arabic-series", ""), ("shoofvod-series", "Arabic"), ("vidiplay-arabic-series", "")],
+        (false, "ramadan") => vec![("shooflive-ramadan", ""), ("shoofvod-ramadan", ""), ("shoofvod-series", "Ramadan")],
+        (false, "turkish") => vec![("shoofvod-turkish", ""), ("esheeeq-series", ""), ("krmzy-series", ""), ("vidiplay-turkish-series", "")],
+        (false, "foreign") => vec![("shooflive-series", "Foreign"), ("vidiplay-series", "Foreign"), ("topcinema-series", ""), ("shooflive-series", "Dubbed")],
+        (false, "asian") => vec![("shooflive-series", "Asian"), ("txcima-series", "Asian"), ("vidiplay-series", "Anime")],
+        (false, "kids") => vec![("dimatoon-series", ""), ("vidiplay-series", "Anime")],
+        (false, _) => vec![("shooflive-arabic-series", ""), ("shoofvod-series", "Arabic"), ("vidiplay-arabic-series", ""),
+            ("shoofvod-turkish", ""), ("esheeeq-series", ""), ("shooflive-ramadan", "")],
+        (true, "arabic") => vec![("shooflive-arabic-movies", ""), ("shoofvod-movies", "Arabic"), ("vidiplay-arabic-movies", ""), ("txcima-arabic-movies", "")],
+        (true, "classic") => vec![("shoofvod-classic-movies", "")],
+        (true, "turkish") => vec![("esheeeq-movies", ""), ("shooflive-movies", "Turkish"), ("vidiplay-movies", "Turkish")],
+        (true, "foreign") => vec![("shooflive-movies", "Foreign"), ("vidiplay-movies", "Foreign"), ("topcinema-movies", "")],
+        (true, "indian") => vec![("shooflive-movies", "Indian"), ("vidiplay-movies", "Indian")],
+        (true, "kids") => vec![("shoofvod-movies", "Kids"), ("vidiplay-movies", "Cartoon"), ("stardima-movies", "")],
+        (true, _) => vec![("shooflive-arabic-movies", ""), ("shoofvod-movies", "Arabic"), ("vidiplay-arabic-movies", ""),
+            ("txcima-arabic-movies", ""), ("esheeeq-movies", ""), ("shoofvod-classic-movies", "")],
+    }
+}
+
+/// Providers put the word for "series" or "film" in front of every title; the tab already says so.
+fn arabic_name(name: &str) -> String {
+    let mut name = name.trim();
+    'strip: loop {
+        for word in ["مشاهدة", "مسلسلات", "مسلسل", "فيلم", "انمي", "أنمي"] {
+            // only a whole word: مسلسلاتي would be a different title
+            if let Some(rest) = name.strip_prefix(word).filter(|r| r.starts_with(char::is_whitespace) && !r.trim().is_empty()) {
+                name = rest.trim();
+                continue 'strip;
+            }
+        }
+        return name.to_string();
+    }
+}
+
+fn addon_path(base: &str, route: &str) -> String {
+    let (base, query) = base.split_once('?').unwrap_or((base, ""));
+    let query = if query.is_empty() { String::new() } else { format!("?{query}") };
+    format!("{}{route}{query}", base.trim_end_matches('/'))
+}
+
+fn arabic_target<'a>(kind: &'a str, ident: &'a str) -> Result<(String, &'a str, &'a str, &'static str), String> {
+    if let Some(id) = ako_id(ident) {
+        let base = crate::stremio::ako_base().ok_or("AKO needs a configured add-on URL")?;
+        return Ok((base, kind, id, "AKO"));
+    }
+    let (ty, id) = arabcity_target(ident).ok_or("invalid Arabic title")?;
+    Ok((arabcity_base(), ty, id, "ArabCity"))
+}
+
+pub(crate) fn arabic_streams(kind: &str, ident: &str, episode: &str) -> Res {
+    let (base, ty, raw, label) = arabic_target(kind, ident)?;
+    let target = if ident == episode { raw } else { episode };
+    let url = crate::stremio::addon_stream_url(&base, ty, target);
+    let mut data = crate::http::get_json_retry(&url, 12.0, 2).map_err(|e| e.describe())?;
+    if label == "AKO" && data["streams"].as_array().is_some_and(Vec::is_empty) {
+        // Some mirrors hand back an empty successful response during source discovery.
+        data = Request::get(&url).timeout(12.0).once().json().unwrap_or(data);
+    }
+    Ok(Value::Array(data["streams"].as_array().into_iter().flatten()
+        .filter(|s| s["url"].as_str().is_some_and(|url| url.starts_with("https://") || url.starts_with("http://")))
+        .map(|s| parse_stream(s, label)).collect()))
+}
+
 pub fn meta(kind: &str, ident: &str) -> Res {
-    let raw = cached_fetch(&format!("{CINEMETA}/meta/{kind}/{}.json", quote(ident)), META_TTL)?;
+    if let Some(id) = kisskh_id(ident) {
+        let meta = kisskh("regional-meta", json!({"kind": kind, "id": id}))?;
+        if kind == "series" {
+            warm_episode_cache(ident, meta["videos"].as_array().map(Vec::as_slice).unwrap_or_default());
+        }
+        return Ok(meta);
+    }
+    let url = if arabic_id(ident) {
+        let (base, ty, id, _) = arabic_target(kind, ident)?;
+        addon_path(&base, &format!("/meta/{ty}/{}.json", quote(id)))
+    } else {
+        format!("{CINEMETA}/meta/{kind}/{}.json", quote(ident))
+    };
+    let raw = cached_fetch(&url, META_TTL)?;
     let m = clean(&raw["meta"]);
     let mut videos: Vec<Value> = vec![];
-    for v in m["videos"].as_array().cloned().unwrap_or_default() {
-        if !truthy(&v["season"]) && kind == "series" {
-            continue; // specials without a season number
+    for (index, v) in m["videos"].as_array().cloned().unwrap_or_default().into_iter().enumerate() {
+        if !truthy(&v["season"]) && kind == "series" && !regional_id(ident) {
+            continue; // Cinemeta specials without a season number
         }
         let overview = text(&first(&[&v["overview"], &v["description"]])).replace('\r', "");
         let episode = first(&[&v["episode"], &v["number"]]);
         videos.push(json!({
             "id": v["id"],
-            "season": first(&[&v["season"]]).as_i64().map(|n| json!(n)).unwrap_or(json!(0)),
-            "episode": if episode.is_null() { json!(0) } else { episode },
+            "season": v["season"].as_i64().filter(|n| *n > 0).unwrap_or(if regional_id(ident) { 1 } else { 0 }),
+            "episode": if episode.is_null() { json!(if regional_id(ident) { index+1 } else { 0 }) } else { episode },
             "title": text(&first(&[&v["title"], &v["name"]])),
             "released": text(&v["released"]).chars().take(10).collect::<String>(),
             "thumbnail": or_str(&v["thumbnail"]),
@@ -185,6 +368,14 @@ pub fn meta(kind: &str, ident: &str) -> Res {
         warm_episode_cache(ident, &videos);
     }
     let mut out = card(&m).as_object().cloned().unwrap_or_default();
+    if regional_id(ident) {
+        if m.is_null() { return Err("the Arabic add-on returned no details for this title".into()); }
+        out.insert("id".into(), json!(ident));
+        out.insert("type".into(), json!(kind));
+        if let Some(name) = out.get("name").and_then(Value::as_str).map(arabic_name) {
+            out.insert("name".into(), json!(name));
+        }
+    }
     let take = |v: &Value, n: usize| -> Value { Value::Array(v.as_array().map(|a| a.iter().take(n).cloned().collect()).unwrap_or_default()) };
     out.insert("description".into(), or_str(&m["description"]));
     out.insert("runtime".into(), or_str(&m["runtime"]));
@@ -215,31 +406,50 @@ fn warm_episode_cache(imdb: &str, videos: &[Value]) {
     }
 }
 
-fn parse_stream(s: &Value, addon: &str) -> Value {
+pub(crate) fn parse_stream(s: &Value, addon: &str) -> Value {
     let title = text(&first(&[&s["title"], &s["description"]]));
     let name = text(&s["name"]).replace('\n', " ");
     let seeds = rx(r"👤\s*(\d+)").captures(title.as_str()).ok().flatten().and_then(|c| c[1].parse::<i64>().ok()).unwrap_or(0);
     let size = rx(r"💾\s*([\d.]+\s*[KMGT]B)").captures(title.as_str()).ok().flatten().map(|c| c[1].to_string()).unwrap_or_default();
     let quality = rx(r"(?i)\b(2160p|4k|1080p|720p|480p)\b").captures(format!("{name} {title}").as_str()).ok().flatten().map(|c| c[1].to_lowercase()).unwrap_or_default();
     let hints = &s["behaviorHints"];
+    let request = hints["proxyHeaders"]["request"].as_object();
+    let header = |name: &str| request.into_iter().flatten().find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .and_then(|(_, value)| value.as_str()).filter(|value| !value.chars().any(char::is_control)).unwrap_or("");
+    let url = s["url"].as_str().unwrap_or("");
+    let hls = url::Url::parse(url).is_ok_and(|url| url.path().to_ascii_lowercase().ends_with(".m3u8"));
+    let subtitle = s["subtitles"].as_array().into_iter().flatten().find_map(|sub| sub["url"].as_str()).unwrap_or("");
     json!({
         "name": name, "title": title.replace('\n', "  ·  "), "seeds": seeds, "size": size, "quality": quality,
         "infoHash": or_str(&s["infoHash"]),
         "fileIdx": if s["fileIdx"].is_null() { json!(-1) } else { s["fileIdx"].clone() },
         "url": or_str(&s["url"]), "filename": or_str(&hints["filename"]), "bingeGroup": or_str(&hints["bingeGroup"]),
-        "sources": or_list(&[&s["sources"]]), "addon": addon,
+        "sources": or_list(&[&s["sources"]]), "addon": addon, "server": if name.is_empty() { addon } else { &name }, "hls": hls,
+        "referer": header("Referer"), "origin": header("Origin"), "userAgent": header("User-Agent"),
+        "subtitles": subtitle,
     })
 }
 
-pub fn streams(kind: &str, ident: &str) -> Res {
+pub fn streams(kind: &str, ident: &str, title_id: &str) -> Res {
+    if arabic_id(title_id) {
+        return arabic_streams(kind, title_id, ident);
+    }
+    if kisskh_id(title_id).is_some() {
+        return Ok(json!([]));
+    }
     let mut out: Vec<Value> = vec![];
-    for base in crate::stremio::addons(&crate::stremio::Endpoints::default()) {
-        let url = format!("{base}/stream/{kind}/{}.json", quote(ident));
+    let endpoints = crate::stremio::Endpoints::default();
+    let mut bases = crate::stremio::direct_addons(&endpoints);
+    for base in crate::stremio::addons(&endpoints) {
+        if !bases.contains(&base) { bases.push(base); }
+    }
+    for base in bases {
+        let url = crate::stremio::addon_stream_url(&base, kind, ident);
         let Ok(data) = Request::get(&url).header("Content-Type", "application/json").agent(UA).timeout(25.0).json() else { continue };
         out.extend(data["streams"].as_array().cloned().unwrap_or_default().iter()
             .filter(|s| truthy(&s["infoHash"]) || truthy(&s["url"])).map(|s| parse_stream(s, &base)));
     }
-    out.sort_by_key(|s| std::cmp::Reverse(s["seeds"].as_i64().unwrap_or(0)));
+    out.sort_by_key(|s| (s["url"].as_str().unwrap_or("").is_empty(), std::cmp::Reverse(s["seeds"].as_i64().unwrap_or(0))));
     out.truncate(40);
     Ok(Value::Array(out))
 }
@@ -261,7 +471,7 @@ pub fn choose(args: &Value) -> Res {
         return Ok(json!({"ok": true}));
     }
     let mut keep = Map::new();
-    for k in ["infoHash", "fileIdx", "url", "quality", "bingeGroup", "filename"] {
+    for k in ["infoHash", "fileIdx", "url", "quality", "bingeGroup", "filename", "referer", "origin", "userAgent", "hls", "subtitles", "addon", "server"] {
         keep.insert(k.into(), args.get(k).cloned().unwrap_or(Value::Null));
     }
     keep.insert("chosen".into(), json!(true)); // picked by hand: played instead of the direct HLS stream
@@ -283,6 +493,7 @@ query ($sort: [MediaSort], $search: String, $season: MediaSeason, $year: Int, $i
       id format episodes seasonYear averageScore description(asHtml: false) genres duration
       title { romaji english }
       bannerImage status season source
+      nextAiringEpisode { episode airingAt }
       studios(isMain: true) { nodes { name } }
       trailer { id site }
       coverImage { extraLarge large }
@@ -328,7 +539,7 @@ pub fn anime(mode: &str, arg: &str) -> Res {
     // Lists change slowly: a repeat visit is answered from disk (a searched title for a few
     // minutes, a list for half an hour). A stale copy covers a dead network.
     let ttl = if mode == "search" { 600.0 } else if mode == "media" { 3600.0 } else { 1800.0 };
-    let path = http_dir().join(format!("anilist-{}.json", fileio::hex(&Sha256::digest(format!("{variables}v2").as_bytes()))));
+    let path = http_dir().join(format!("anilist-{}.json", fileio::hex(&Sha256::digest(format!("{variables}v3").as_bytes()))));
     let media = match fresh(&path, ttl) {
         Some(m) => m,
         None => {
@@ -366,6 +577,8 @@ pub fn anime(mode: &str, arg: &str) -> Res {
             "banner": or_str(&m["bannerImage"]),
             "runtime": if truthy(&m["duration"]) { json!(format!("{} min", m["duration"])) } else { json!("") },
             "status": title_case(&text(&m["status"])),
+            "next_airing": m["nextAiringEpisode"].get("episode")
+                .map(|n| json!({"episode": n, "at": m["nextAiringEpisode"]["airingAt"]})),
             "season": title_case(&text(&m["season"])),
             "source": title_case(&text(&m["source"])),
             "studios": m["studios"]["nodes"].as_array().map(|a| a.iter().filter_map(|n| n["name"].as_str().filter(|s| !s.is_empty()).map(|s| json!(s))).collect::<Vec<_>>()).unwrap_or_default(),
@@ -386,6 +599,36 @@ mod tests {
         assert_eq!(c["year"], "2021");
         assert_eq!(c["genres"], json!(["Sci-Fi"]));
         assert_eq!(c["poster"], "");
+    }
+
+    #[test]
+    fn arabic_titles_lose_the_word_for_series() {
+        assert_eq!(arabic_name("مسلسل بيت بابا"), "بيت بابا");
+        assert_eq!(arabic_name("  فيلم الجواهرجي 2026 "), "الجواهرجي 2026");
+        assert_eq!(arabic_name("مسلسلات تركية"), "تركية");
+        assert_eq!(arabic_name("مسلسلاتي"), "مسلسلاتي");
+        assert_eq!(arabic_name("مسلسل"), "مسلسل");
+        assert_eq!(arabic_name("مشاهدة فيلم ليلة"), "ليلة");
+        assert_eq!(arabic_name("انمي Boku no Hero"), "Boku no Hero");
+        assert_eq!(arabic_name("المهرج"), "المهرج");
+    }
+
+    #[test]
+    fn request_headers_survive_the_picker_with_any_case() {
+        let s = parse_stream(&json!({"url": "https://cdn.example/v/1.m3u8", "name": "AKO", "behaviorHints": {"proxyHeaders": {"request": {
+            "referer": "https://site.example/", "ORIGIN": "https://site.example", "user-agent": "Mozilla/5.0 Test"}}}}), "https://a");
+        assert_eq!((s["referer"].as_str(), s["origin"].as_str(), s["userAgent"].as_str()),
+            (Some("https://site.example/"), Some("https://site.example"), Some("Mozilla/5.0 Test")));
+        let src = crate::source::Source::from_json(&s).unwrap();
+        assert_eq!((src.referer.as_str(), src.user_agent(), src.origin_header().as_deref()),
+            ("https://site.example/", "Mozilla/5.0 Test", Some("https://site.example")));
+        assert!(src.needs_headers() && src.hls);
+        // a header with a line break is dropped, not forwarded to mpv
+        let bad = parse_stream(&json!({"url": "https://h/x.mp4", "behaviorHints": {"proxyHeaders": {"request": {"Referer": "https://a\r\nCookie: x"}}}}), "https://a");
+        assert_eq!(bad["referer"], "");
+        // a source without custom headers keeps the default agent
+        let plain = crate::source::Source::from_json(&parse_stream(&json!({"url": "https://h/x.mp4"}), "https://a")).unwrap();
+        assert!(!plain.needs_headers());
     }
 
     #[test]

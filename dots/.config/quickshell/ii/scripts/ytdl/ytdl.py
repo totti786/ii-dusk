@@ -478,6 +478,7 @@ def resolve_job(job, cfg):
     job["url"], job["referer"] = data["url"], data.get("referer") or ""
     job["subtitle_url"] = data.get("subtitles") or ""
     job["origin"] = data.get("origin") or ""
+    job["user_agent"] = data.get("userAgent") or ""
     job["height"], job["tracks"] = data.get("height") or 0, data.get("tracks") or []
     write_job(job)
     return True
@@ -542,7 +543,7 @@ def add_subtitles(job):
     try:
         import urllib.request
         req = urllib.request.Request(job["subtitle_url"], headers={
-            "User-Agent": "Mozilla/5.0", "Referer": job.get("referer") or ""})
+            "User-Agent": job.get("user_agent") or "Mozilla/5.0", "Referer": job.get("referer") or ""})
         with urllib.request.urlopen(req, timeout=30) as r:
             sidecar.write_bytes(r.read())
     except (OSError, ValueError):
@@ -675,6 +676,8 @@ def cmd_work(args):
         cmd += ["--embed-thumbnail", "--embed-metadata"]
     if job.get("referer"):
         cmd += ["--referer", job["referer"]]
+    if job.get("user_agent"):
+        cmd += ["--user-agent", job["user_agent"]]
     if job.get("origin"):
         cmd += ["--add-headers", "Origin:" + job["origin"]]
     cmd.append(job["url"])
