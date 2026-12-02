@@ -53,8 +53,10 @@ ApplicationWindow {
 
     onActiveChanged: {
         TransferService.windowFocused = root.active;
-        if (root.active)
+        if (root.active) {
             FileManagerService.loadIiLinkPhones();
+            gameCenterLoader.item?.refresh();
+        }
     }
 
     function requestClose(): void {
@@ -86,8 +88,15 @@ ApplicationWindow {
 
     readonly property alias fmStore: store
 
+    Loader {
+        id: gameCenterLoader
+        active: store.activeTab?.panes?.some(pane => pane.history?.[pane.idx] === "games") ?? false
+        Component.onCompleted: setSource("filemanager/hubs/GameCenterBridge.qml", { store: root.fmStore })
+    }
+
     FileManagerStore {
         id: store
+        gameCenter: gameCenterLoader.item
         onNavigationChanged: {
             gcTimer.restart();
             Qt.callLater(() => {
@@ -98,7 +107,10 @@ ApplicationWindow {
                 }
             });
         }
-        onTabSwitched: gcTimer.restart()
+        onTabSwitched: {
+            store.captureOpenTabs();
+            gcTimer.restart();
+        }
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
         onTypeToSearchRequested: ch => toolbar.focusSearchWithText(ch)
 
@@ -579,11 +591,11 @@ ApplicationWindow {
                 z: 8500
                 active: store.onboardingMode !== ""
                 onActiveChanged: if (!active) gcTimer.restart()
-                sourceComponent: FileManagerOnboarding {
-                    store: root.fmStore
-                    sidebarTarget: sidebar
-                    contentTarget: panesHost
-                }
+                asynchronous: true
+                visible: status === Loader.Ready
+                Component.onCompleted: setSource("filemanager/chrome/FileManagerOnboarding.qml", {
+                    store: root.fmStore, sidebarTarget: sidebar, contentTarget: panesHost
+                })
             }
 
             M3EGroupedMenu {

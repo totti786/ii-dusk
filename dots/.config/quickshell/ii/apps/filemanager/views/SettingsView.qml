@@ -330,16 +330,26 @@ Item {
 
                 SettingsRow {
                     position: "top"
-                    icon: "history"
-                    title: Translation.tr("Continue where you left off")
-                    subtitle: Translation.tr("Reopen the last visited folder or page when launching File Manager")
+                    icon: "home"
+                    title: Translation.tr("Open on startup")
+                    subtitle: Translation.tr("Choose where Files opens when started without a path")
 
-                    StyledSwitch {
+                    StyledComboBox {
                         Layout.alignment: Qt.AlignVCenter
-                        checked: root.store.continueLastLocation
-                        onClicked: {
-                            root.store.continueLastLocation = checked;
-                            root.store.scheduleSave();
+                        Layout.fillWidth: false
+                        Layout.preferredWidth: 160
+                        textRole: "label"
+                        valueRole: "mode"
+                        model: [
+                            { label: Translation.tr("Overview"), mode: "overview" },
+                            { label: Translation.tr("Home"), mode: "homeDirectory" },
+                            { label: Translation.tr("Last location"), mode: "resume" },
+                            { label: Translation.tr("Previous tabs"), mode: "restore" }
+                        ]
+                        currentIndex: model.findIndex(option => option.mode === root.store.startupBehavior)
+                        onActivated: index => {
+                            root.store.startupBehavior = model[index].mode;
+                            root.store.savePrefs();
                         }
                     }
                 }

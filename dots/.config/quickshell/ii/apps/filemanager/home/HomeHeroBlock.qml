@@ -271,7 +271,7 @@ Rectangle {
                     color: FileManagerStyle.colPrimaryContainer
                 }
 
-                StyledToolTip { text: Translation.tr("Customize home") }
+                StyledToolTip { text: Translation.tr("Customize overview") }
             }
         }
     }

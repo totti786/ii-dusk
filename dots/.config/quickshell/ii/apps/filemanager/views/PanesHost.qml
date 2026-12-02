@@ -6,9 +6,6 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import ".."
-import "../git"
-import "../home"
-import "../hubs"
 
 /**
  * Dual side-by-side split-pane host matching Expressive File Manager's Panes.tsx.
@@ -73,7 +70,7 @@ Item {
 
         Repeater {
             id: paneRepeater
-            model: root.split ? 2 : 1
+            model: root.panesList.length
 
             delegate: Rectangle {
                 id: paneBox
@@ -91,9 +88,9 @@ Item {
                 }
                 readonly property bool isActive: root.activePaneIndex === index
                 readonly property bool isSmartPage: loc.startsWith("smart:")
-                readonly property bool isSpaceLensPage: loc === "spacelens"
-                readonly property bool isFolderPage: loc !== "home" && loc !== "repos" && loc !== "settings" && !isSmartPage && !isSpaceLensPage && loc !== "games" && loc !== "rules" && loc !== "workspaces"
-                readonly property var folderViewItem: isSmartPage ? (smartLoader.item ? smartLoader.item.folderViewItem : null) : folderLoader.item
+                readonly property bool isFolderPage: pageLoader.pageFile === "FolderView.qml"
+                readonly property var folderViewItem: isSmartPage ? pageLoader.item?.folderViewItem ?? null
+                    : isFolderPage ? pageLoader.item : null
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -109,14 +106,12 @@ Item {
                 }
 
                 function updateDropHover(winX: real, winY: real): var {
-                    if (!folderLoader.item)
-                        return null;
-                    return folderLoader.item.updateDropHover(winX, winY);
+                    return paneBox.isFolderPage ? pageLoader.item?.updateDropHover(winX, winY) ?? null : null;
                 }
 
                 function clearDropHover(): void {
-                    if (folderLoader.item)
-                        folderLoader.item.clearDropHover();
+                    if (paneBox.isFolderPage)
+                        pageLoader.item?.clearDropHover();
                 }
 
                 // Focus inactive pane on any pointer press inside it
@@ -240,145 +235,52 @@ Item {
                         }
                     }
 
-                    // ── Pane Content (FolderView or Home/Repos placeholder) ─
-                    Item {
+                    Loader {
+                        id: pageLoader
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        clip: true
+                        asynchronous: true
+                        visible: status === Loader.Ready
 
-                        Loader {
-                            id: folderLoader
-                            anchors.fill: parent
-                            active: paneBox.isFolderPage
-                            sourceComponent: FolderView {
-                                store: root.store
-                                menuHost: root.menuHost
-                                ui: root.ui
-                                dragSurface: root.dragSurface
-                                paneIndex: paneBox.index
-                                active: paneBox.isActive
-                                split: root.split
-                                otherIndex: root.split ? (1 - paneBox.index) : -1
-                                onTrashMutated: root.trashMutated()
+                        readonly property string pageFile: paneBox.isSmartPage ? "../hubs/SmartView.qml" :
+                            ({
+                                home: "../home/HomeView.qml",
+                                repos: "../git/ReposPane.qml",
+                                settings: "SettingsView.qml",
+                                spacelens: "../hubs/SpaceLensView.qml",
+                                workspaces: "../hubs/WorkspacesView.qml",
+                                rules: "../hubs/RulesView.qml",
+                                games: "../hubs/GamesView.qml"
+                            })[paneBox.loc] ?? "FolderView.qml"
+
+                        function loadPage(): void {
+                            const url = Qt.resolvedUrl(pageFile);
+                            if (String(source) === String(url))
+                                return;
+                            const props = { store: root.store, paneIndex: paneBox.index };
+                            if (pageFile === "FolderView.qml" || pageFile === "../hubs/SmartView.qml") {
+                                props.ui = root.ui;
+                                props.menuHost = root.menuHost;
+                                props.dragSurface = root.dragSurface;
+                                props.active = Qt.binding(() => paneBox.isActive);
+                                props.split = Qt.binding(() => root.split);
+                                props.otherIndex = Qt.binding(() => root.split ? 1 - paneBox.index : -1);
+                            } else if (pageFile === "../git/ReposPane.qml") {
+                                props.ui = root.ui;
+                            } else if (["../hubs/WorkspacesView.qml", "../hubs/RulesView.qml", "../hubs/GamesView.qml"].includes(pageFile)) {
+                                props.menuHost = root.menuHost;
                             }
+                            setSource(url, props);
                         }
 
-                        Loader {
-                            anchors.fill: parent
-                            active: paneBox.loc === "repos"
-                            sourceComponent: ReposPane {
-                                store: root.store
-                                ui: root.ui
-                                paneIndex: paneBox.index
-                            }
-                        }
+                        onPageFileChanged: loadPage()
+                        Component.onCompleted: loadPage()
+                    }
 
-                        // The Home dashboard
-                        Loader {
-                            id: homeLoader
-                            anchors.fill: parent
-                            active: paneBox.loc === "home"
-                            sourceComponent: HomeView {
-                                store: root.store
-                                paneIndex: paneBox.index
-                            }
-                        }
-
-                        // Placeholder for Repos (implemented in Phase 9)
-                        ColumnLayout {
-                            // Every location has its own page here
-                            visible: false
-                            anchors.centerIn: parent
-                            spacing: 14
-
-                            MaterialShapeWrappedMaterialSymbol {
-                                Layout.alignment: Qt.AlignHCenter
-                                shape: MaterialShape.Shape.Flower
-                                text: root.store.locationIcon(paneBox.loc)
-                                iconSize: 44
-                                padding: 24
-                                color: FileManagerStyle.colPrimaryContainer
-                                colSymbol: FileManagerStyle.colOnPrimaryContainer
-                            }
-
-                            StyledText {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: Translation.tr(root.store.locationLabel(paneBox.loc))
-                                font.family: FileManagerStyle.fontTitle
-                                font.pixelSize: 32
-                                font.variableAxes: FileManagerStyle.axesDisplay
-                                color: FileManagerStyle.colOnSurface
-                            }
-
-                            StyledText {
-                                Layout.alignment: Qt.AlignHCenter
-                                text: paneBox.loc
-                                font.pixelSize: 13
-                                font.variableAxes: FileManagerStyle.axesCondensed
-                                color: FileManagerStyle.colSubtext
-                            }
-                        }
-
-                        Loader {
-                            id: smartLoader
-                            anchors.fill: parent
-                            active: paneBox.isSmartPage
-                            sourceComponent: SmartView {
-                                store: root.store
-                                ui: root.ui
-                                menuHost: root.menuHost
-                                dragSurface: root.dragSurface
-                                paneIndex: paneBox.index
-                                active: paneBox.isActive
-                                split: root.split
-                                otherIndex: root.split ? (1 - paneBox.index) : -1
-                                onTrashMutated: root.trashMutated()
-                            }
-                        }
-
-                        Loader {
-                            id: spaceLensLoader
-                            anchors.fill: parent
-                            active: paneBox.isSpaceLensPage
-                            sourceComponent: SpaceLensView {
-                                store: root.store
-                                paneIndex: paneBox.index
-                                onTrashMutated: root.trashMutated()
-                            }
-                        }
-
-                        Loader {
-                            id: workspacesLoader
-                            anchors.fill: parent
-                            active: paneBox.loc === "workspaces"
-                            sourceComponent: WorkspacesView {
-                                store: root.store
-                                menuHost: root.menuHost
-                                paneIndex: paneBox.index
-                            }
-                        }
-
-                        Loader {
-                            id: rulesLoader
-                            anchors.fill: parent
-                            active: paneBox.loc === "rules"
-                            sourceComponent: RulesView {
-                                store: root.store
-                                menuHost: root.menuHost
-                                paneIndex: paneBox.index
-                            }
-                        }
-
-                        Loader {
-                            id: gamesLoader
-                            anchors.fill: parent
-                            active: paneBox.loc === "games"
-                            sourceComponent: GamesView {
-                                store: root.store
-                                menuHost: root.menuHost
-                                paneIndex: paneBox.index
-                            }
-                        }
+                    Connections {
+                        target: pageLoader.item
+                        ignoreUnknownSignals: true
+                        function onTrashMutated() { root.trashMutated(); }
                     }
                 }
             }

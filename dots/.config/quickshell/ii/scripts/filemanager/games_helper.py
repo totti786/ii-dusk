@@ -973,14 +973,15 @@ def attach_covers(games: list[dict]) -> list[dict]:
 
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "discover"
-    if cmd == "discover":
-        persona, steam_games = discover_steam_games()
+    if cmd in ("discover", "discover-external"):
+        full = cmd == "discover"
+        persona, steam_games = discover_steam_games() if full else ("", [])
         has_heroic, heroic_games = discover_heroic_games()
         has_lutris, lutris_games = discover_lutris_games()
         has_omikuji, omikuji_games = discover_omikuji_games()
-        roms = discover_roms()
+        roms = discover_roms() if full else []
         deduped = deduplicate_and_merge_games(steam_games + heroic_games + lutris_games + omikuji_games + roms)
-        all_games = attach_covers(deduped)
+        all_games = attach_covers(deduped) if full else deduped
         tools = {
             "steam": bool(shutil.which("steam")),
             "heroic": has_heroic,

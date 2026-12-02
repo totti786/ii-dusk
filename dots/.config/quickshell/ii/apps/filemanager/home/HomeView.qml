@@ -321,7 +321,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 1
                         StyledText {
-                            text: Translation.tr("Editing home")
+                            text: Translation.tr("Editing overview")
                             font.pixelSize: 15
                             font.weight: Font.Bold
                             font.variableAxes: FileManagerStyle.axesRound

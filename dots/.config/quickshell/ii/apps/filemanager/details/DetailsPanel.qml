@@ -302,15 +302,54 @@ M3ESideSheetSlot {
                         Loader {
                             id: activeViewLoader
                             width: parent.width
-                            sourceComponent: {
-                                if (root.contextMode === "workspaces" || root.contextMode === "rules" || root.contextMode === "games") return compHub;
-                                if (root.contextMode === "item") return compItem;
-                                if (root.contextMode === "multi") return compMulti;
-                                if (root.contextMode === "disk") return compDisk;
-                                if (root.contextMode === "home") return compHome;
-                                if (root.contextMode === "repos") return compRepo;
-                                return compFolder;
+                            readonly property string detailFile: ({
+                                workspaces: "HubDetails.qml",
+                                rules: "HubDetails.qml",
+                                games: "HubDetails.qml",
+                                item: "ItemDetails.qml",
+                                multi: "MultiDetails.qml",
+                                disk: "DiskDetails.qml",
+                                home: "HomeDetails.qml",
+                                repos: "RepoDetails.qml"
+                            })[root.contextMode] ?? "FolderCollectionDetails.qml"
+
+                            function loadDetails(): void {
+                                const url = Qt.resolvedUrl(detailFile);
+                                if (String(source) === String(url))
+                                    return;
+                                const props = { store: root.store };
+                                switch (detailFile) {
+                                case "HubDetails.qml":
+                                    props.hubKind = Qt.binding(() => root.contextMode);
+                                    break;
+                                case "ItemDetails.qml":
+                                    props.item = Qt.binding(() => root.singleItem);
+                                    props.wide = Qt.binding(() => root.wide);
+                                    props.inTrash = Qt.binding(() => root.loc === "trash");
+                                    break;
+                                case "MultiDetails.qml":
+                                    props.items = Qt.binding(() => root.selectedObjects);
+                                    break;
+                                case "DiskDetails.qml":
+                                    props.diskRoot = Qt.binding(() => root.currentDiskRoot);
+                                    break;
+                                case "FolderCollectionDetails.qml":
+                                    props.loc = Qt.binding(() => root.loc);
+                                    props.items = Qt.binding(() => root.activeItems);
+                                    break;
+                                }
+                                setSource(url, props);
                             }
+
+                            onDetailFileChanged: loadDetails()
+                            Component.onCompleted: loadDetails()
+                        }
+
+                        Connections {
+                            target: activeViewLoader.item
+                            ignoreUnknownSignals: true
+                            function onToggleWide() { root.wide = !root.wide; }
+                            function onTrashMutated() { root.trashMutated(); }
                         }
                     }
                 }
@@ -319,63 +358,4 @@ M3ESideSheetSlot {
     }
     }
 
-    Component {
-        id: compItem
-        ItemDetails {
-            store: root.store
-            item: root.singleItem
-            wide: root.wide
-            inTrash: root.loc === "trash"
-            onToggleWide: root.wide = !root.wide
-            onTrashMutated: root.trashMutated()
-        }
-    }
-
-    Component {
-        id: compMulti
-        MultiDetails {
-            store: root.store
-            items: root.selectedObjects
-        }
-    }
-
-    Component {
-        id: compDisk
-        DiskDetails {
-            store: root.store
-            diskRoot: root.currentDiskRoot
-        }
-    }
-
-    Component {
-        id: compFolder
-        FolderCollectionDetails {
-            store: root.store
-            loc: root.loc
-            items: root.activeItems
-            onTrashMutated: root.trashMutated()
-        }
-    }
-
-    Component {
-        id: compHome
-        HomeDetails {
-            store: root.store
-        }
-    }
-
-    Component {
-        id: compRepo
-        RepoDetails {
-            store: root.store
-        }
-    }
-
-    Component {
-        id: compHub
-        HubDetails {
-            store: root.store
-            hubKind: root.contextMode
-        }
-    }
 }

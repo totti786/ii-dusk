@@ -372,6 +372,32 @@ Item {
                     }
                 }
 
+                Loader {
+                    active: !root._pooled && root.isDir && root.item?.isSymlink === true
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.rightMargin: Math.round(parent.width * 0.08) + (root.starred ? 28 : 0)
+                    anchors.topMargin: Math.round(parent.height * 0.16)
+                    sourceComponent: Rectangle {
+                        implicitWidth: 24
+                        implicitHeight: 24
+                        radius: 12
+                        color: FileManagerStyle.colTertiaryContainer
+
+                        MaterialSymbol {
+                            anchors.centerIn: parent
+                            text: "link"
+                            iconSize: 16
+                            color: FileManagerStyle.colOnTertiaryContainer
+                        }
+                        HoverHandler { id: linkHover }
+                        StyledToolTip {
+                            text: Translation.tr("Symbolic link")
+                            extraVisibleCondition: linkHover.hovered
+                        }
+                    }
+                }
+
                 // Starred badge
                 Rectangle {
                     visible: root.starred

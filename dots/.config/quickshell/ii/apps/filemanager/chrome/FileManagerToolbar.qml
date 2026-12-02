@@ -144,7 +144,7 @@ Rectangle {
         // Inside the home directory the path starts there, unless something is mounted deeper
         const inHome = home.length > 1 && mount.length <= home.length && (root.loc === home || root.loc.startsWith(home + "/"));
         const base = inHome ? home : mount;
-        const rootLabel = inHome ? Translation.tr("Home directory") : (mr ? String(mr.label ?? "System") : "System");
+        const rootLabel = inHome ? Translation.tr("Home") : (mr ? String(mr.label ?? "System") : "System");
         const rootIcon = inHome ? "home" : (mr ? String(mr.icon ?? "hard_drive_2") : "hard_drive_2");
         const out = [{ path: base, name: rootLabel, icon: rootIcon, isRoot: true }];
         let rel = base === "/" ? root.loc.replace(/^\/+/, "") : root.loc.slice(base.length).replace(/^\/+/, "");

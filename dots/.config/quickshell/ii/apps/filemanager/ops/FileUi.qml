@@ -749,7 +749,7 @@ Item {
                 more.push({ id: "checksums", text: Translation.tr("Checksums…"), icon: "fingerprint" });
             if (single && entry.isDir) {
                 more.push({ id: "bookmark", text: root.bookmarks.some(b => b.path === entry.path) ? Translation.tr("Remove bookmark") : Translation.tr("Add to bookmarks"), icon: "bookmark_add", shortcut: "Ctrl+D" });
-                more.push({ id: "newWindow", text: Translation.tr("Open in new window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
+                more.push({ id: "newWindow", text: Translation.tr("Open in new window"), icon: "filter_none", shortcut: "Ctrl+Alt+N" });
                 more.push({ id: "diskUsage", text: Translation.tr("Disk usage…"), icon: "pie_chart" });
                 more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy" });
             }
@@ -792,7 +792,7 @@ Item {
             more.push({ id: "diskUsageHere", text: Translation.tr("Disk usage of this directory…"), icon: "pie_chart", disabled: !v.canWrite });
             more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy", disabled: !v.canWrite });
             more.push({ id: "compareHere", text: Translation.tr("Compare with another directory…"), icon: "compare_arrows", disabled: !v.canWrite });
-            more.push({ id: "newWindow", text: Translation.tr("New window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
+            more.push({ id: "newWindow", text: Translation.tr("New window"), icon: "filter_none", shortcut: "Ctrl+Alt+N" });
             more.push(sep);
             if (v.hasOwnView)
                 more.push({ id: "forgetView", text: Translation.tr("Use the default view here"), icon: "restart_alt" });

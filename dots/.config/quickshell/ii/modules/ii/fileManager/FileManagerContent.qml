@@ -1704,7 +1704,7 @@ FocusScope {
             if (single && entry.isDir) {
                 more.push(sep);
                 more.push({ id: "terminal", text: Translation.tr("Open in terminal"), icon: "terminal", shortcut: "F4" });
-                more.push({ id: "newWindow", text: Translation.tr("Open in new window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
+                more.push({ id: "newWindow", text: Translation.tr("Open in new window"), icon: "filter_none", shortcut: "Ctrl+Alt+N" });
                 more.push({ id: "diskUsage", text: Translation.tr("Disk usage…"), icon: "pie_chart" });
                 more.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy" });
             }
@@ -1795,7 +1795,7 @@ FocusScope {
         m.push({ id: "duplicates", text: Translation.tr("Find duplicate files…"), icon: "content_copy", disabled: root.isVirtual || root.isTrash });
         m.push({ id: "folderSizes", text: Translation.tr("Show directory sizes"), icon: "straighten", checked: root.cfg.fmFolderSizes });
         m.push({ id: "terminal", text: Translation.tr("Open terminal here"), icon: "terminal", shortcut: "F4" });
-        m.push({ id: "newWindow", text: Translation.tr("New window"), icon: "open_in_new", shortcut: "Ctrl+Alt+N" });
+        m.push({ id: "newWindow", text: Translation.tr("New window"), icon: "filter_none", shortcut: "Ctrl+Alt+N" });
         m.push({ id: "compareHere", text: Translation.tr("Compare with another directory…"), icon: "compare_arrows", disabled: root.isVirtual || root.isTrash });
         m.push({ separator: true });
         if (root.viewPref)

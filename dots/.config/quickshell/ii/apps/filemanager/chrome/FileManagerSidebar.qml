@@ -373,7 +373,7 @@ Item {
         const music = FileUtils.trimFileProtocol(Directories.music);
         const videos = FileUtils.trimFileProtocol(Directories.videos);
         return [
-            { key: "home-dir", label: Translation.tr("Home directory"), icon: "home", loc: home },
+            { key: "home-dir", label: Translation.tr("Home"), icon: "home", loc: home },
             { key: "desktop", label: Translation.tr("Desktop"), icon: "desktop_windows", loc: desktop },
             { key: "documents", label: Translation.tr("Documents"), icon: "description", loc: docs },
             { key: "downloads", label: Translation.tr("Downloads"), icon: "download", loc: dl },
@@ -622,7 +622,7 @@ Item {
     }
 
     readonly property var quickRows: [
-        { key: "home", label: Translation.tr("Home"), icon: "space_dashboard", loc: "home" },
+        { key: "home", label: Translation.tr("Overview"), icon: "space_dashboard", loc: "home" },
         { key: "recent", label: Translation.tr("Recent"), icon: "schedule", loc: "recent" },
         { key: "starred", label: Translation.tr("Starred"), icon: "star", loc: "starred" }
     ]

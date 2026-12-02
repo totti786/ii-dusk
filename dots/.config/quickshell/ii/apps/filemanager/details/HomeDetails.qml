@@ -258,7 +258,7 @@ ColumnLayout {
                 MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "tune"; iconSize: 18; color: FileManagerStyle.colOnSurface }
                 StyledText {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.store.editHome ? Translation.tr("Finish editing home") : Translation.tr("Customize home")
+                    text: root.store.editHome ? Translation.tr("Finish editing overview") : Translation.tr("Customize overview")
                     font.pixelSize: 13
                     font.weight: Font.Bold
                     color: FileManagerStyle.colOnSurface

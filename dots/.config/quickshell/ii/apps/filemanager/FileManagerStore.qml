@@ -43,8 +43,7 @@ QtObject {
     property bool smoothScroll: true
     property bool searchOnType: false
     signal typeToSearchRequested(string ch)
-    property string startupBehavior: "home"   // "home" | "restore"
-    property bool continueLastLocation: false
+    property string startupBehavior: "overview"   // "overview" | "homeDirectory" | "resume" | "restore"
     property string lastLocation: ""
     property var savedTabs: []                // array of paths for startup restore
     property bool rememberFolderView: true   // per-folder view/sort/dir/tile memory
@@ -70,6 +69,14 @@ QtObject {
     property string repoSel: ""               // selected repo path/id when loc === "repos"
     property string wsSel: ""                 // selected workspace id when loc === "workspaces"
     property string ruleSel: ""               // selected rule id when loc === "rules"
+    property var gameCenter: null
+    property var sharedGames: []
+    readonly property var visibleGames: {
+        const ids = new Set(store.sharedGames.map(game => game.id));
+        const paths = new Set(store.sharedGames.map(game => game.file).filter(Boolean));
+        return store.sharedGames.filter(game => game.installed && !game.hidden)
+            .concat(store.games.filter(game => game && !ids.has(game.id) && !paths.has(game.file)));
+    }
     property string gameSel: ""               // selected game id when loc === "games"
     property var playingGame: null            // { id, title, since, pid } | null
     property string lensRoot: ""              // selected drive mount when loc === "spacelens"
@@ -155,7 +162,7 @@ QtObject {
 
     // ── Virtual location metadata ───────────────────────────────────────
     readonly property var virtualLocations: ({
-        home: { name: "Home", icon: "space_dashboard" },
+        home: { name: "Overview", icon: "space_dashboard" },
         recent: { name: "Recent", icon: "schedule" },
         starred: { name: "Starred", icon: "star" },
         trash: { name: "Trash", icon: "delete" },
@@ -521,7 +528,7 @@ QtObject {
         if (key === "/" || key.length === 0)
             return "/";
         if (key === store.homePath)
-            return "Home directory";
+            return "Home";
         const trimmed = key.replace(/\/+$/, "");
         const slash = trimmed.lastIndexOf("/");
         return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
@@ -1232,12 +1239,16 @@ QtObject {
             store.smoothScroll = parsed.smoothScroll;
         if (typeof parsed.searchOnType === "boolean")
             store.searchOnType = parsed.searchOnType;
-        if (parsed.startupBehavior === "home" || parsed.startupBehavior === "restore")
-            store.startupBehavior = parsed.startupBehavior;
+        const startup = parsed.startupBehavior;
+        if (["overview", "homeDirectory", "resume"].includes(startup))
+            store.startupBehavior = startup;
+        else if (parsed.continueLastLocation === true)
+            store.startupBehavior = parsed.lastLocation && parsed.lastLocation !== "settings" && parsed.savedTabHistory?.length > 0
+                ? "restore" : "resume";
+        else if (startup === "restore")
+            store.startupBehavior = startup;
         if (Array.isArray(parsed.savedTabs))
             store.savedTabs = parsed.savedTabs;
-        if (typeof parsed.continueLastLocation === "boolean")
-            store.continueLastLocation = parsed.continueLastLocation;
         if (typeof parsed.lastLocation === "string")
             store.lastLocation = parsed.lastLocation;
         if (typeof parsed.rememberFolderView === "boolean")
@@ -1279,30 +1290,6 @@ QtObject {
         store.prefsLoaded = true;
         if (!store.onboardingSeen && store.onboardingMode === "")
             store.onboardingMode = "welcome";
-
-        // If Component.onCompleted already mounted the default "home" tab before FileView loaded,
-        // apply continueLastLocation now so the app reopens in the last visited folder/page,
-        // including its previously saved pages (Back/Forward history).
-        const initialEnv = String(Quickshell.env("II_FM_INITIAL_PATH") ?? Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
-        const selectEnv = String(Quickshell.env("II_FM_SELECT_PATH") ?? "").trim();
-        if (initialEnv.length === 0 && selectEnv.length === 0 && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
-            const list = store.tabs ?? [];
-            if (list.length === 1 && list[0].panes && list[0].panes.length === 1) {
-                const p0 = list[0].panes[0];
-                if (p0.history && p0.history.length === 1 && p0.history[0] === "home") {
-                    const entries = (store.savedTabHistory ?? []).length > 0
-                        ? store.savedTabHistory
-                        : [{ history: [store.normalizePath(store.lastLocation)], idx: 0 }];
-                    const restored = store._restoreTabsFromHistory(entries);
-                    if (restored.length > 0) {
-                        store.tabs = restored;
-                        store.activeTabId = restored[0].id;
-                        store.captureOpenTabs();
-        store.navigationChanged();
-                    }
-                }
-            }
-        }
     }
 
     function scheduleSave(): void {
@@ -1335,7 +1322,6 @@ QtObject {
             searchOnType: store.searchOnType,
             startupBehavior: store.startupBehavior,
             savedTabs: store.savedTabs,
-            continueLastLocation: store.continueLastLocation,
             lastLocation: store.lastLocation,
             rememberFolderView: store.rememberFolderView,
             pinnedFolders: store.pinnedFolders,
@@ -1422,6 +1408,8 @@ QtObject {
                 idx: h.length > 0 ? Math.max(0, Math.min(p.idx ?? 0, h.length - 1)) : 0
             });
         }
+        if (store.currentLocation !== "settings")
+            store.lastLocation = store.currentLocation;
         store.savedTabs = locs.slice(0, 12);
         store.savedTabHistory = history.slice(0, 12);
         store.scheduleSave();
@@ -2170,6 +2158,32 @@ QtObject {
     }
 
     // ── Games Hub (Phase 13F) ───────────────────────────────────────────
+    function playGame(game): void {
+        if (!game)
+            return;
+        if (game.shared) {
+            store.gameCenter?.play(game);
+            return;
+        }
+
+        Quickshell.execDetached([
+            "python3", "-c",
+            "import sys,subprocess; subprocess.run(['python3',sys.argv[1],'launch'],input=sys.argv[2],text=True)",
+            `${Directories.scriptPath}/filemanager/games_helper.py`, JSON.stringify(game)
+        ]);
+        store.patchGame(game.id, { last: Date.now() });
+        store.showToast(Translation.tr("Launching %1…").arg(game.title), "sports_esports", "", null);
+    }
+
+    function toggleGameFavourite(game): void {
+        if (!game)
+            return;
+        if (game.shared)
+            store.gameCenter?.setFavourite(game);
+        else
+            store.patchGame(game.id, { fav: !game.fav });
+    }
+
     function selectGame(id: string): void {
         store.gameSel = String(id ?? "");
     }
@@ -2269,50 +2283,44 @@ QtObject {
         onTriggered: store.toast = null
     }
 
-    Component.onCompleted: {
-        const initialEnv = String(Quickshell.env("II_FM_INITIAL_PATH") ?? Quickshell.env("II_FILEMANAGER_INITIAL_PATH") ?? "").trim();
-        const selectEnv = String(Quickshell.env("II_FM_SELECT_PATH") ?? "").trim();
-        const openDetailsEnv = String(Quickshell.env("II_FM_OPEN_DETAILS") ?? "").trim() === "1";
-        const hasHistory = Array.isArray(store.savedTabHistory) && store.savedTabHistory.length > 0;
-        if (selectEnv.length > 0) {
-            const cleanSel = store.normalizePath(selectEnv);
-            const parentDir = store._parentOfPath(cleanSel);
-            store.pendingRevealPath = cleanSel;
-            store.pendingOpenDetails = openDetailsEnv;
-            if (openDetailsEnv)
-                store.detailsMode = "pinned";
-            const firstTab = store._makeTab(parentDir);
-            store.tabs = [firstTab];
-            store.activeTabId = firstTab.id;
-        } else if (initialEnv.length > 0) {
-            if (openDetailsEnv)
-                store.detailsMode = "pinned";
-            const firstTab = store._makeTab(store.normalizePath(initialEnv));
-            store.tabs = [firstTab];
-            store.activeTabId = firstTab.id;
-        } else if (hasHistory && store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
-            const restored = store._restoreTabsFromHistory(store.savedTabHistory);
-            store.tabs = restored;
-            store.activeTabId = restored[0].id;
-        } else if (hasHistory && store.startupBehavior === "restore") {
-            const restored = store._restoreTabsFromHistory(store.savedTabHistory);
-            store.tabs = restored;
-            store.activeTabId = restored[0].id;
-        } else if (store.continueLastLocation && store.lastLocation.length > 0 && store.lastLocation !== "settings") {
-            const firstTab = store._makeTab(store.normalizePath(store.lastLocation));
-            store.tabs = [firstTab];
-            store.activeTabId = firstTab.id;
-        } else if (store.startupBehavior === "restore" && Array.isArray(store.savedTabs) && store.savedTabs.length > 0) {
-            const restored = [];
-            for (let i = 0; i < store.savedTabs.length; i++)
-                restored.push(store._makeTab(store.normalizePath(store.savedTabs[i])));
-            store.tabs = restored;
-            store.activeTabId = restored[0].id;
-        } else {
-            const firstTab = store._makeTab("home");
-            store.tabs = [firstTab];
-            store.activeTabId = firstTab.id;
+    onPrefsLoadedChanged: if (prefsLoaded) store._initializeTabs()
+    Component.onCompleted: if (prefsLoaded) store._initializeTabs()
+
+    function _initializeTabs(): void {
+        if (store.tabs.length > 0)
+            return;
+        const encoded = String(Quickshell.env("II_FILEMANAGER_INITIAL_PATH_URI") ?? "");
+        let initial = String(Quickshell.env("II_FM_INITIAL_PATH") || Quickshell.env("II_FILEMANAGER_INITIAL_PATH") || "");
+        if (encoded) {
+            try {
+                initial = decodeURIComponent(encoded);
+            } catch (error) {
+                initial = encoded;
+            }
         }
+        const selected = String(Quickshell.env("II_FM_SELECT_PATH") ?? "");
+        const openDetails = Quickshell.env("II_FM_OPEN_DETAILS") === "1";
+        const last = store.lastLocation || store.savedTabs.find(loc => loc !== "settings") || "";
+        let tabs = [];
+        if (selected) {
+            const target = store.normalizePath(selected);
+            store.pendingRevealPath = target;
+            store.pendingOpenDetails = openDetails;
+            tabs = [store._makeTab(store._parentOfPath(target))];
+        } else if (initial) {
+            tabs = [store._makeTab(store.normalizePath(initial))];
+        } else if (store.startupBehavior === "restore") {
+            tabs = store.savedTabHistory.length > 0 ? store._restoreTabsFromHistory(store.savedTabHistory)
+                : store.savedTabs.map(loc => store._makeTab(store.normalizePath(loc)));
+        } else if (store.startupBehavior === "resume" && last && last !== "settings") {
+            tabs = [store._makeTab(store.normalizePath(last))];
+        }
+        if (tabs.length === 0)
+            tabs = [store._makeTab(store.startupBehavior === "homeDirectory" ? store.homePath : "home")];
+        if (openDetails && (initial || selected))
+            store.detailsMode = "pinned";
+        store.tabs = tabs;
+        store.activeTabId = tabs[0].id;
     }
 
     // Stars are shared with the shell's Files app. Ones saved only here are handed over first.

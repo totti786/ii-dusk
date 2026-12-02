@@ -156,7 +156,7 @@ Item {
             icon: "folder_special"
             title: Translation.tr("Smart folder not found")
             subtitle: Translation.tr("This smart folder no longer exists.")
-            actionLabel: Translation.tr("Go to Home")
+            actionLabel: Translation.tr("Go to Overview")
             actionIcon: "home"
             onActionTriggered: root.store.navigate("home", root.paneIndex)
         }

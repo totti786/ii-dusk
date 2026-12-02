@@ -281,18 +281,24 @@ Item {
                     Item { Layout.fillWidth: true }
 
                     RippleButton {
+                        id: dismissButton
+                        text: Translation.tr("Dismiss")
                         implicitHeight: 42
-                        implicitWidth: dismissLabel.implicitWidth + 32
+                        horizontalPadding: 16
+                        implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
                         buttonRadius: Appearance.rounding.full
                         colBackground: FileManagerStyle.colSecondaryContainer
                         colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                        colBackgroundActive: Appearance.colors.colSecondaryContainerActive
                         colRipple: Appearance.colors.colSecondaryContainerActive
                         onClicked: root.store.dismissOnboarding(false)
 
                         contentItem: StyledText {
-                            id: dismissLabel
-                            anchors.centerIn: parent
-                            text: Translation.tr("Dismiss")
+                            text: dismissButton.text
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            font.family: Appearance.font.family.main
+                            font.variableAxes: Appearance.font.variableAxes.main
                             font.pixelSize: Appearance.font.pixelSize.small
                             font.weight: Font.DemiBold
                             color: FileManagerStyle.colOnSecondaryContainer

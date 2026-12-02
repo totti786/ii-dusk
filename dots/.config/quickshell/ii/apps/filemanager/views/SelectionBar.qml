@@ -352,7 +352,7 @@ Item {
             extra.push({
                 i: "terminal",
                 l: Translation.tr("Open terminal here"),
-                on: () => FileManagerService.openTerminal(dir)
+                on: () => FileOps.openTerminal(dir)
             });
             if (list.length === 2) {
                 extra.push({
@@ -425,7 +425,7 @@ Item {
             extra.push({
                 i: "terminal",
                 l: Translation.tr("Open in terminal"),
-                on: () => FileManagerService.openTerminal(it ? p : dir)
+                on: () => FileOps.openTerminal(it ? p : dir)
             });
             return {
                 primary: it

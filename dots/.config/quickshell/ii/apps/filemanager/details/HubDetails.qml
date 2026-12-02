@@ -272,7 +272,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 0
 
-        readonly property var games: root.store?.games ?? []
+        readonly property var games: root.store.visibleGames
         readonly property var selGame: {
             const sid = String(root.store?.gameSel ?? "");
             for (let i = 0; i < games.length; i++)
@@ -464,17 +464,7 @@ ColumnLayout {
                 buttonRadius: 25
                 colBackground: FileManagerStyle.colPrimary
                 colBackgroundHover: FileManagerStyle.colPrimaryHover
-                onClicked: {
-                    if (!gamesCol.selGame) return;
-                    const script = `${Directories.scriptPath}/filemanager/games_helper.py`;
-                    Quickshell.execDetached([
-                        "python3", "-c",
-                        "import sys,subprocess; subprocess.run(['python3',sys.argv[1],'launch'],input=sys.argv[2],text=True)",
-                        script, JSON.stringify(gamesCol.selGame)
-                    ]);
-                    root.store.patchGame(gamesCol.selGame.id, { last: Date.now() });
-                    root.store.showToast(Translation.tr("Launching %1…").arg(String(gamesCol.selGame.title || "")), "sports_esports", "", null);
-                }
+                onClicked: root.store.playGame(gamesCol.selGame)
                 contentItem: Item {
                     anchors.fill: parent
                     Row {
@@ -577,7 +567,7 @@ ColumnLayout {
                     buttonRadius: 20
                     colBackground: FileManagerStyle.colSecondaryContainer
                     colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
-                    onClicked: if (gamesCol.selGame) root.store.patchGame(gamesCol.selGame.id, { fav: !gamesCol.selGame.fav })
+                    onClicked: root.store.toggleGameFavourite(gamesCol.selGame)
                     contentItem: Item {
                         anchors.fill: parent
                         Row {
@@ -616,6 +606,7 @@ ColumnLayout {
                 buttonRadius: 19
                 colBackground: "transparent"
                 colBackgroundHover: FileManagerStyle.colErrorContainer
+                visible: gamesCol.selGame && !gamesCol.selGame.shared
                 onClicked: if (gamesCol.selGame) root.store.removeGame(gamesCol.selGame.id)
                 contentItem: Item {
                     anchors.fill: parent

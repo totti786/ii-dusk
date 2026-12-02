@@ -31,13 +31,15 @@ Item {
         if (src === "heroic") return "shield";
         if (src === "lutris") return "sports_esports";
         if (src === "omikuji") return "auto_awesome";
+        if (src === "epic" || src === "gog" || src === "amazon") return "store";
         if (src === "emu") return "stadia_controller";
         return "terminal";
     }
 
     property string sourceFilter: "all"     // "all" | "steam" | "heroic" | "lutris" | "omikuji" | "exe" | "emu" | "fav"
     property string platformFilter: ""
-    property string steamUser: ""
+    readonly property string steamUser: root.store.gameCenter?.steamUser || importedSteamUser
+    property string importedSteamUser: ""
     property bool scanning: false
     property string sheetKind: ""           // "" | "exe" | "emu"
 
@@ -49,7 +51,7 @@ Item {
     property string draftLaunch: "gamemoderun %command%"
     property string draftHue: "violet"
 
-    readonly property var games: root.store?.games ?? []
+    readonly property var games: root.store.visibleGames
     readonly property var recentGames: {
         const list = (root.games ?? []).slice();
         list.sort((a, b) => Number(b.last || 0) - Number(a.last || 0));
@@ -98,7 +100,7 @@ Item {
         if (!root.menuHost || !anchorItem)
             return;
         const g1 = [
-            { icon: "sync", label: Translation.tr("Import from Steam & ROMs"), onClick: () => root.scanLibrary() }
+            { icon: "sync", label: Translation.tr("Import from Steam & ROMs"), onClick: () => root.scanLibrary(true) }
         ];
         const g2 = [
             {
@@ -160,29 +162,17 @@ Item {
         root.store.showToast(Translation.tr("Added %1 to library").arg(t), "sports_esports", "", null);
     }
 
-    function scanLibrary(): void {
+    function scanLibrary(full: bool): void {
+        root.store.gameCenter?.refresh();
         if (discoverProc.running)
             return;
         root.scanning = true;
         discoverProc._buf = "";
-        discoverProc.command = ["python3", `${Directories.scriptPath}/filemanager/games_helper.py`, "discover"];
+        discoverProc.command = ["python3", `${Directories.scriptPath}/filemanager/games_helper.py`, full ? "discover" : "discover-external"];
         discoverProc.running = true;
     }
 
-    function launchGame(g): void {
-        if (!g) return;
-        const script = `${Directories.scriptPath}/filemanager/games_helper.py`;
-        const payload = JSON.stringify(g);
-        Quickshell.execDetached([
-            "python3", "-c",
-            "import sys,subprocess; subprocess.run(['python3',sys.argv[1],'launch'],input=sys.argv[2],text=True)",
-            script, payload
-        ]);
-        root.store.patchGame(g.id, { last: Date.now() });
-        root.store.showToast(Translation.tr("Launching %1…").arg(String(g.title || "game")), "sports_esports", "", null);
-    }
-
-    Component.onCompleted: root.scanLibrary()
+    Component.onCompleted: root.scanLibrary(false)
 
     Process {
         id: discoverProc
@@ -197,8 +187,9 @@ Item {
             try { parsed = JSON.parse(discoverProc._buf); } catch (e) {}
             discoverProc._buf = "";
             if (parsed && parsed.ok) {
-                root.steamUser = String(parsed.steamUser || "");
-                const added = root.store.mergeImportedGames(parsed.games || []);
+                if (parsed.steamUser)
+                    root.importedSteamUser = String(parsed.steamUser);
+                const added = parsed.games?.length > 0 ? root.store.mergeImportedGames(parsed.games) : 0;
                 if (added > 0)
                     root.store.showToast(Translation.tr("Discovered %1 new %2").arg(added).arg(added === 1 ? Translation.tr("game") : Translation.tr("games")), "sports_esports", "", null);
             }
@@ -248,7 +239,7 @@ Item {
                 id: rawCoverImg
                 anchors.fill: parent
                 visible: cov.coverPath.length > 0
-                source: cov.coverPath.length > 0 ? ("file://" + cov.coverPath) : ""
+                source: cov.coverPath.startsWith("/") ? ("file://" + cov.coverPath) : cov.coverPath
                 fillMode: Image.PreserveAspectCrop
                 sourceSize.width: 320
                 sourceSize.height: 440
@@ -262,7 +253,7 @@ Item {
                 id: blurSourceImg
                 anchors.fill: parent
                 visible: false
-                source: cov.coverPath.length > 0 ? ("file://" + cov.coverPath) : ""
+                source: cov.coverPath.startsWith("/") ? ("file://" + cov.coverPath) : cov.coverPath
                 fillMode: Image.PreserveAspectCrop
                 sourceSize.width: 96
                 sourceSize.height: 128
@@ -528,6 +519,18 @@ Item {
                         }
                     }
 
+                    RippleButtonWithIcon {
+                        implicitHeight: 46
+                        centerContent: true
+                        buttonRadius: 18
+                        materialIcon: "filter_none"
+                        mainText: Translation.tr("Open Games")
+                        colText: FileManagerStyle.colOnSecondaryContainer
+                        colBackground: FileManagerStyle.colSecondaryContainer
+                        colBackgroundHover: Appearance.colors.colSecondaryContainerHover
+                        onClicked: Quickshell.execDetached(["ii-games", "library"])
+                    }
+
                     // "+ Add game ▾" primary button (Games.tsx:150-170)
                     RippleButton {
                         id: addGameBtn
@@ -558,7 +561,7 @@ Item {
 
                 // Empty state when no Steam/ROMs found yet
                 M3EEmptyState {
-                    visible: root.games.length === 0 && !root.scanning
+                    visible: root.games.length === 0 && !root.scanning && !root.store.gameCenter?.loading
                     Layout.fillWidth: true
                     Layout.topMargin: 48
                     shape: MaterialShape.Shape.Cookie6Sided
@@ -567,7 +570,7 @@ Item {
                     subtitle: Translation.tr("Install Steam games, place ROMs in ~/ROMs or ~/Games, or click Add game to register any executable.")
                     actionLabel: Translation.tr("Scan library")
                     actionIcon: "sync"
-                    onActionTriggered: root.scanLibrary()
+                    onActionTriggered: root.scanLibrary(true)
                 }
 
                 // Hero row: Continue playing + Recently played (Games.tsx:200-256)
@@ -600,7 +603,7 @@ Item {
                                 game: root.heroGame
                                 selected: root.store?.gameSel === root.heroGame?.id
                                 onClicked: if (root.heroGame) root.store.selectGame(root.heroGame.id)
-                                onPlayRequested: root.launchGame(root.heroGame)
+                                onPlayRequested: root.store.playGame(root.heroGame)
                             }
 
                             ColumnLayout {
@@ -644,7 +647,7 @@ Item {
                                     padding: 0
                                     colBackground: FileManagerStyle.colPrimary
                                     colBackgroundHover: FileManagerStyle.colPrimaryHover
-                                    onClicked: root.launchGame(root.heroGame)
+                                    onClicked: root.store.playGame(root.heroGame)
                                     contentItem: Item {
                                         anchors.fill: parent
                                         Row {
@@ -760,12 +763,15 @@ Item {
                                 { k: "steam", l: "Steam", i: "cloud" }
                             ];
                             const has = s => (root.games ?? []).some(g => g.source === s);
-                            if (root.tools?.heroic || has("heroic"))
+                            if (has("heroic"))
                                 list.push({ k: "heroic", l: "Heroic", i: "shield" });
-                            if (root.tools?.lutris || has("lutris"))
+                            if (has("lutris"))
                                 list.push({ k: "lutris", l: "Lutris", i: "sports_esports" });
-                            if (root.tools?.omikuji || has("omikuji"))
+                            if (has("omikuji"))
                                 list.push({ k: "omikuji", l: "Omikuji", i: "auto_awesome" });
+                            if (has("epic")) list.push({ k: "epic", l: "Epic", i: "store" });
+                            if (has("gog")) list.push({ k: "gog", l: "GOG", i: "store" });
+                            if (has("amazon")) list.push({ k: "amazon", l: "Amazon", i: "store" });
                             list.push({ k: "exe", l: Translation.tr("Executables"), i: "terminal" });
                             list.push({ k: "emu", l: Translation.tr("Emulators"), i: "stadia_controller" });
                             list.push({ k: "fav", l: Translation.tr("Favorites"), i: "favorite" });
@@ -906,7 +912,7 @@ Item {
                             game: gTile.modelData
                             selected: root.store?.gameSel === gTile.modelData.id
                             onClicked: root.store.selectGame(root.store?.gameSel === gTile.modelData.id ? "" : String(gTile.modelData.id))
-                            onPlayRequested: root.launchGame(gTile.modelData)
+                            onPlayRequested: root.store.playGame(gTile.modelData)
                         }
                     }
                 }

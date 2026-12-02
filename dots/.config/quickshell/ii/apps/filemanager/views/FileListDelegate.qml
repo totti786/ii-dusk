@@ -280,6 +280,22 @@ Item {
                 }
 
                 Loader {
+                    active: !root._pooled && root.isDir && root.item?.isSymlink === true
+                    visible: active
+                    sourceComponent: MaterialSymbol {
+                        text: "link"
+                        iconSize: 16
+                        color: root.selected ? FileManagerStyle.colOnSecondaryContainer : FileManagerStyle.colTertiary
+
+                        HoverHandler { id: linkHover }
+                        StyledToolTip {
+                            text: Translation.tr("Symbolic link")
+                            extraVisibleCondition: linkHover.hovered
+                        }
+                    }
+                }
+
+                Loader {
                     active: root.gitState.length > 0
                     visible: active
                     sourceComponent: GitBadge { state_: root.gitState }
