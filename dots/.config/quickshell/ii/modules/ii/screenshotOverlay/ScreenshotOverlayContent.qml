@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import qs
 import qs.modules.common
 import qs.modules.common.functions
+import qs.modules.common.utils
 import qs.modules.common.widgets
 import qs.services
 import QtQuick
@@ -17,9 +18,120 @@ Item {
 
     // How long the preview stays when left alone.
     readonly property int dismissDelay: 4000
-    readonly property bool isHovered: hover.hovered || swipe.active
+    readonly property bool isHovered: hover.hovered || swipe.active || resultDrag.active || saveResultProc.running || phoneSend.running
 
     property bool _closing: false
+    property string savedPath: ""
+    property string preparedPath: ""
+    property bool draggedResult: false
+
+    function prepareResult() {
+        const source = GlobalStates.screenshotOverlayImagePath;
+        if (!source)
+            return;
+        const serial = ++resultPrep.revision;
+        const previous = root.preparedPath;
+        if (previous)
+            root.releasePreview(previous, root.draggedResult);
+        root.preparedPath = "";
+        root.savedPath = GlobalStates.screenshotOverlaySavedPath || "";
+        root.draggedResult = false;
+        resultPrep.pending = {
+            serial: serial,
+            path: ScreenshotAction.tempPng("result"),
+            source: source,
+            x: GlobalStates.screenshotOverlayRegionX, y: GlobalStates.screenshotOverlayRegionY,
+            w: GlobalStates.screenshotOverlayRegionW, h: GlobalStates.screenshotOverlayRegionH
+        };
+        resultPrep.startNext();
+    }
+
+    Process {
+        id: resultPrep
+        property int revision: 0
+        property var pending: null
+        property var job: null
+
+        function startNext() {
+            if (running || job || !pending)
+                return;
+            job = pending;
+            pending = null;
+            command = ScreenshotAction.pngCommand(job.source, job.path, job.x, job.y, job.w, job.h);
+            running = true;
+        }
+
+        onExited: code => {
+            if (code === 0 && job.serial === revision)
+                root.preparedPath = job.path;
+            else
+                Quickshell.execDetached(["rm", "-f", "--", job.path]);
+            job = null;
+            startNext();
+        }
+    }
+
+    Component.onDestruction: {
+        if (root.preparedPath)
+            root.releasePreview(root.preparedPath, root.draggedResult);
+        if (resultPrep.job?.path)
+            Quickshell.execDetached(["rm", "-f", "--", resultPrep.job.path]);
+    }
+
+    function releasePreview(path: string, dragged: bool) {
+        if (dragged) {
+            Quickshell.execDetached(["bash", "-c", 'sleep 60; rm -f -- "$1"', "screenshot-drag", path]);
+        } else {
+            Quickshell.execDetached(["rm", "--", path]);
+        }
+    }
+
+    function saveResult() {
+        if (!root.preparedPath || saveResultProc.running)
+            return;
+        const dir = String(Config.options.screenSnip.savePath || Directories.home + "/Pictures/Screenshots").replace(/^file:\/\//, "");
+        saveResultProc.revision = resultPrep.revision;
+        saveResultProc.target = dir + "/Screenshot_" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_hh.mm.ss.zzz") + ".png";
+        saveResultProc.command = ["bash", "-c", 'mkdir -p -- "$(dirname -- "$2")" && cp -- "$1" "$2"', "screenshot-save",
+            root.preparedPath, saveResultProc.target];
+        saveResultProc.running = true;
+    }
+
+    Process {
+        id: saveResultProc
+        property string target: ""
+        property int revision: 0
+        onExited: code => {
+            if (code === 0) {
+                if (revision === resultPrep.revision)
+                    root.savedPath = target;
+            } else
+                Quickshell.execDetached(["notify-send", Translation.tr("Could not save screenshot")]);
+        }
+    }
+
+    function copyResult() {
+        if (root.preparedPath)
+            Quickshell.execDetached(["bash", "-c", 'wl-copy --type image/png < "$1"', "screenshot-copy", root.preparedPath]);
+    }
+
+    function openEditor() {
+        if (!root.preparedPath)
+            return;
+        const path = root.preparedPath;
+        root.preparedPath = "";
+        GlobalStates.editScreenshotRequested(path, true);
+        root._startClose();
+    }
+
+    function pinResult() {
+        if (!root.preparedPath)
+            return;
+        const path = root.preparedPath;
+        root.preparedPath = "";
+        GlobalStates.pinScreenshotRequested(path);
+        root._startClose();
+    }
 
     // Horizontal slide. 0 = in place; the hidden position clears the window's
     // left edge, so the card arrives from the screen edge (or the vertical bar).
@@ -93,11 +205,16 @@ Item {
         target: GlobalStates
         function onScreenshotOverlayImagePathChanged() {
             if (GlobalStates.screenshotOverlayImagePath !== "")
-                root._enter();
+                Qt.callLater(root.resetResult);
         }
     }
 
-    Component.onCompleted: root._enter()
+    Component.onCompleted: Qt.callLater(root.resetResult)
+
+    function resetResult() {
+        root.prepareResult();
+        root._enter();
+    }
 
     // ── Entrance: card slides in, toolbar follows a beat later, the photo
     // settles from a slight zoom under a fading flash. Also replayed when a new
@@ -247,25 +364,6 @@ Item {
         }
     }
 
-    // Swipe left to dismiss; a short swipe springs back.
-    DragHandler {
-        id: swipe
-        target: null
-        xAxis.enabled: true
-        yAxis.enabled: false
-        onTranslationChanged: {
-            if (!root._closing)
-                root.swipeOffset = Math.min(0, translation.x) + Math.max(0, translation.x) * 0.15;
-        }
-        onActiveChanged: {
-            if (active || root._closing)
-                return;
-            if (root.swipeOffset < -Math.min(120, root.implicitWidth * 0.3))
-                root._startClose();
-            else
-                swipeBack.restart();
-        }
-    }
 
     NumberAnimation {
         id: swipeBack
@@ -285,6 +383,25 @@ Item {
         opacity: Math.max(0, Math.min(1, 1 + (root.cardOffset + root.swipeOffset) / (root.implicitWidth * 0.8)))
         transform: Translate {
             x: root.cardOffset + root.swipeOffset
+        }
+
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.CopyAction
+        Drag.mimeData: root.preparedPath ? {
+            "text/uri-list": "file://" + root.preparedPath.split("/").map(encodeURIComponent).join("/") + "\r\n"
+        } : ({})
+        DragHandler {
+            id: resultDrag
+            enabled: !!root.preparedPath
+            target: null
+            onActiveChanged: {
+                if (active) {
+                    root.draggedResult = true;
+                    previewWrap.Drag.active = true;
+                } else {
+                    previewWrap.Drag.active = false;
+                }
+            }
         }
 
         ClippingRectangle {
@@ -398,6 +515,26 @@ Item {
             x: root.toolbarOffset + root.swipeOffset
         }
 
+        // Swipe left to dismiss; a short swipe springs back.
+        DragHandler {
+            id: swipe
+            target: null
+            xAxis.enabled: true
+            yAxis.enabled: false
+            onTranslationChanged: {
+                if (!root._closing)
+                    root.swipeOffset = Math.min(0, translation.x) + Math.max(0, translation.x) * 0.15;
+            }
+            onActiveChanged: {
+                if (active || root._closing)
+                    return;
+                if (root.swipeOffset < -Math.min(120, root.implicitWidth * 0.3))
+                    root._startClose();
+                else
+                    swipeBack.restart();
+            }
+        }
+
         Row {
             id: buttonRow
             anchors.centerIn: parent
@@ -411,67 +548,51 @@ Item {
 
             OverlayButton {
                 size: root.toolbarBtnHeight
-                symbol: "save"
-                label: Translation.tr("Save")
+                symbol: root.savedPath ? "folder_open" : "save"
+                label: root.savedPath ? Translation.tr("Show in Files") : Translation.tr("Save")
+                enabled: !!root.savedPath || !!root.preparedPath
                 onClicked: {
-                    var saveDir = (Config.options.screenSnip.savePath || (Directories.home + "/Pictures/Screenshots")).toString().replace(/^file:\/\//, "");
-                    var timestamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd_hh.mm.ss");
-                    var fullPath = saveDir + "/screenshot-" + timestamp + ".png";
-
-                    var hasCrop = GlobalStates.screenshotOverlayRegionW > 0 && GlobalStates.screenshotOverlayRegionH > 0;
-                    var srcPath = GlobalStates.screenshotOverlayImagePath;
-
-                    var esc = function (s) {
-                        return String(s).replace(/'/g, "'\\''");
-                    };
-                    var cmd = "mkdir -p '" + esc(saveDir) + "'";
-
-                    if (hasCrop) {
-                        cmd += " && magick '" + esc(srcPath) + "' -crop " + Math.round(GlobalStates.screenshotOverlayRegionW) + "x" + Math.round(GlobalStates.screenshotOverlayRegionH) + "+" + Math.round(GlobalStates.screenshotOverlayRegionX) + "+" + Math.round(GlobalStates.screenshotOverlayRegionY) + " +repage '" + esc(fullPath) + "'";
-                    } else {
-                        cmd += " && cp '" + esc(srcPath) + "' '" + esc(fullPath) + "'";
+                    if (!root.savedPath) {
+                        root.saveResult();
+                        return;
                     }
-
-                    Quickshell.execDetached(["bash", "-c", cmd]);
-                    root._startClose();
+                    Quickshell.execDetached(["bash", "-c",
+                        'qs -c ii ipc call filemanager openPath "$(dirname -- "$1")" >/dev/null 2>&1 || xdg-open "$(dirname -- "$1")"',
+                        "screenshot-files", root.savedPath]);
                 }
             }
 
-            // Opens Swappy
+            OverlayButton {
+                size: root.toolbarBtnHeight
+                symbol: "content_copy"
+                tip: Translation.tr("Copy image")
+                enabled: !!root.preparedPath
+                onClicked: root.copyResult()
+            }
+
             OverlayButton {
                 size: root.toolbarBtnHeight
                 symbol: "edit"
-                onClicked: {
-                    var esc = function (s) {
-                        return String(s).replace(/'/g, "'\\''");
-                    };
-                    var hasCrop = GlobalStates.screenshotOverlayRegionW > 0 && GlobalStates.screenshotOverlayRegionH > 0;
-                    var targetPath = GlobalStates.screenshotOverlayImagePath;
-                    var cmd = "";
-                    if (hasCrop) {
-                        var tempCrop = "/tmp/quickshell-snip-crop-" + Date.now() + ".png";
-                        cmd = "magick '" + esc(targetPath) + "' -crop " + Math.round(GlobalStates.screenshotOverlayRegionW) + "x" + Math.round(GlobalStates.screenshotOverlayRegionH) + "+" + Math.round(GlobalStates.screenshotOverlayRegionX) + "+" + Math.round(GlobalStates.screenshotOverlayRegionY) + " +repage '" + esc(tempCrop) + "' && swappy -f '" + esc(tempCrop) + "'";
-                    } else {
-                        cmd = "swappy -f '" + esc(targetPath) + "'";
-                    }
-                    Quickshell.execDetached(["bash", "-c", cmd]);
-                    root._startClose();
-                }
+                tip: Translation.tr("Edit screenshot")
+                enabled: !!root.preparedPath
+                onClicked: root.openEditor()
             }
 
             OverlayButton {
                 size: root.toolbarBtnHeight
+                symbol: "push_pin"
+                tip: Translation.tr("Pin to desktop")
+                enabled: !!root.preparedPath
+                onClicked: root.pinResult()
+            }
+
+            OverlayButton {
+                size: root.toolbarBtnHeight
+                objectName: "discardPreviewButton"
                 symbol: "delete"
+                tip: Translation.tr("Discard preview")
                 danger: true
-                onClicked: {
-                    // Clear active Wayland clipboard
-                    Quickshell.execDetached(["bash", "-c", "wl-copy --clear"]);
-                    // Delete from Cliphist service if available
-                    if (typeof Cliphist !== "undefined" && Cliphist.entries && Cliphist.entries.length > 0) {
-                        Cliphist.deleteEntry(Cliphist.entries[0]);
-                    }
-                    root._startClose();
-                }
+                onClicked: root._startClose()
             }
 
             // ii tools: straight into the phone's gallery (instead of KDE Connect's copy
@@ -512,6 +633,9 @@ Item {
         property real size: 48
         property string symbol: ""
         property string label: ""
+        property string tip: ""
+        Accessible.name: label || tip
+        opacity: enabled ? 1 : 0.45
         property bool danger: false
         readonly property bool hot: btnHover.hovered
         readonly property bool sharp: Appearance.rounding.scale === 0
@@ -560,6 +684,12 @@ Item {
                 font.weight: Font.Medium
                 color: btn.colContent
             }
+        }
+
+        StyledToolTip {
+            text: btn.tip
+            requireOverlay: false
+            extraVisibleCondition: btn.tip.length > 0 && btn.hot
         }
 
         HoverHandler {

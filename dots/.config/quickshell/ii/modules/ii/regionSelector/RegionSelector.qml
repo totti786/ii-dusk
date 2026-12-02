@@ -21,8 +21,55 @@ Scope {
     // Bumped on every open so grim starts before (or while) the overlay tree
     // is created, instead of waiting for RegionSelection to finish loading.
     property int captureToken: 0
+    property string importedPath: ""
+    property bool importedTemporary: false
+    property string importedMonitor: ""
+    property var pins: []
+
+    function openImage(path: string, temporary: bool): void {
+        if (!path.startsWith("/"))
+            return;
+        root.dismiss();
+        root.action = RegionSelection.SnipAction.Edit;
+        root.selectionMode = RegionSelection.SelectionMode.RectCorners;
+        root.importedPath = path;
+        root.importedTemporary = temporary && path.startsWith(Directories.screenshotTemp + "/snip-");
+        root.importedMonitor = Hyprland.focusedMonitor?.name || Quickshell.screens[0]?.name || "";
+        root.captureToken += 1;
+        GlobalStates.regionSelectorOpen = true;
+    }
+
+    Instantiator {
+        model: ScriptModel { values: root.pins; objectProp: "path" }
+        delegate: ScreenshotPin {
+            required property var modelData
+            screen: Quickshell.screens.find(screen => screen.name === modelData.monitor) ?? Quickshell.screens[0]
+            imagePath: modelData.path
+            onPinClosed: {
+                const path = modelData.path;
+                root.pins = root.pins.filter(pin => pin.path !== path);
+                Quickshell.execDetached(["rm", "--", path]);
+            }
+        }
+    }
+
+    property var scrollingSession: null
+
+    Loader {
+        active: root.scrollingSession !== null
+        sourceComponent: ScrollingScreenshot {
+            screen: root.scrollingSession?.screen ?? null
+            geometry: root.scrollingSession?.geometry ?? ""
+            onCancelled: root.scrollingSession = null
+            onFinished: path => {
+                root.scrollingSession = null;
+                root.openImage(path, true);
+            }
+        }
+    }
 
     function beginCapture() {
+        root.importedPath = "";
         // Before the selector takes focus: focus-grabbed overlays (cheatsheet,
         // popups) close right after, but they are still in the screenshot.
         ShellRegions.freeze()
@@ -43,7 +90,9 @@ Scope {
 
             readonly property HyprlandMonitor monitor: Hyprland.monitorFor(monitorScope.modelData)
             property bool monitorIsFocused: (Hyprland.focusedMonitor?.id == monitor?.id)
-            readonly property bool monitorWantsSelector: !Config.options.regionSelector.showOnlyOnFocusedMonitor || monitorIsFocused
+            readonly property bool monitorWantsSelector: root.importedPath
+                ? monitorScope.modelData.name === root.importedMonitor
+                : !Config.options.regionSelector.showOnlyOnFocusedMonitor || monitorIsFocused
             // Keep the overlay tree after the first open so later screenshots
             // only wait on grim, not on rebuilding ~2k lines of QML.
             property bool stickyLoaded: false
@@ -63,15 +112,18 @@ Scope {
                 screen: monitorScope.modelData
                 screenshotDir: Directories.screenshotTemp
                 format: "ppm"
-                screenshotPath: `${Directories.screenshotTemp}/image-${monitorScope.modelData.name}.ppm`
+                screenshotPath: `${Directories.screenshotTemp}/image-${monitorScope.modelData.name}-${startedToken}.ppm`
             }
 
             Connections {
                 target: root
                 function onCaptureTokenChanged() {
-                    if (!monitorScope.monitorWantsSelector)
-                        return
-                    captureProc.recapture(root.captureToken)
+                    if (!monitorScope.monitorWantsSelector || root.importedPath)
+                        return;
+                    const previous = captureProc.screenshotPath;
+                    captureProc.recapture(root.captureToken);
+                    if (previous && previous !== GlobalStates.screenshotOverlayImagePath)
+                        Quickshell.execDetached(["bash", "-c", 'sleep 2; rm -f -- "$1"', "screenshot", previous]);
                 }
             }
 
@@ -83,10 +135,15 @@ Scope {
 
                 sourceComponent: RegionSelection {
                     screen: monitorScope.modelData
-                    screenshotPath: captureProc.screenshotPath
-                    captureReady: captureProc.completed && captureProc.startedToken === root.captureToken
+                    importedImage: root.importedPath.length > 0 && monitorScope.monitorWantsSelector
+                    screenshotPath: importedImage ? root.importedPath : captureProc.screenshotPath
+                    captureReady: importedImage || (captureProc.completed && captureProc.startedToken === root.captureToken)
                     captureToken: root.captureToken
                     onDismiss: root.dismiss()
+                    onScrollRequested: geometry => {
+                        root.dismiss();
+                        root.scrollingSession = { screen: monitorScope.modelData, geometry: geometry };
+                    }
                     action: root.action
                     selectionMode: root.selectionMode
                 }
@@ -102,7 +159,7 @@ Scope {
 
     // Whole focused monitor, no selector: grim -> save + clipboard, then the
     // same preview overlay the region path raises.
-    readonly property string fullShotPath: `${Directories.screenshotTemp}/full-shot.png`
+    property string fullShotPath: ""
     property string fullShotMonitor: ""
 
     function fullscreen() {
@@ -111,13 +168,12 @@ Scope {
         const name = Hyprland.focusedMonitor?.name ?? Quickshell.screens[0]?.name ?? ""
         if (name === "")
             return
-        const q = StringUtils.shellSingleQuoteEscape
-        // The preview card that follows already shows it was saved.
-        const overlayOn = Config.options.regionSelector.enableOverlay ?? true
         const saveDir = (Config.options.screenSnip.savePath !== "" ? Config.options.screenSnip.savePath : (Directories.home + "/Pictures/Screenshots")).toString().replace(/^file:\/\//, "")
-        root.fullShotMonitor = name
-        ShellRegions.freeze()
-        fullShotProc.command = ["bash", "-c", `mkdir -p '${q(Directories.screenshotTemp)}' '${q(saveDir)}' && grim -t png -o '${q(name)}' '${q(root.fullShotPath)}' && f='${q(saveDir)}'/Screenshot_$(date +%Y-%m-%d-%H-%M-%S).png && cp '${q(root.fullShotPath)}' "$f" && wl-copy < "$f"${overlayOn ? "" : ` && notify-send -i camera-photo -t 4000 --hint=boolean:suppress-sound:true 'Screenshot saved' "Saved to: $f"`}`]
+        root.fullShotMonitor = name;
+        root.fullShotPath = saveDir + "/Screenshot_" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_hh.mm.ss.zzz") + ".png";
+        ShellRegions.freeze();
+        fullShotProc.command = ["bash", "-c", 'mkdir -p -- "$1" && grim -t png -o "$2" "$3" && wl-copy --type image/png < "$3"',
+            "screenshot", saveDir, name, root.fullShotPath];
         fullShotProc.running = true
     }
 
@@ -129,12 +185,15 @@ Scope {
             ScreenshotAction.playShutterSound(ScreenshotAction.Action.Copy)
             if (Config.options.regionSelector.enableOverlay ?? true) {
                 GlobalStates.screenshotOverlayMonitor = root.fullShotMonitor
+                GlobalStates.screenshotOverlaySavedPath = root.fullShotPath
                 GlobalStates.screenshotOverlayImagePath = root.fullShotPath
                 GlobalStates.screenshotOverlayRegionX = 0
                 GlobalStates.screenshotOverlayRegionY = 0
                 GlobalStates.screenshotOverlayRegionW = 0
                 GlobalStates.screenshotOverlayRegionH = 0
                 GlobalStates.screenshotOverlayOpen = true
+            } else {
+                Quickshell.execDetached(["notify-send", Translation.tr("Screenshot saved"), root.fullShotPath]);
             }
         }
     }
@@ -193,18 +252,38 @@ Scope {
     function askAi() {
         root.action = RegionSelection.SnipAction.AskAI
         root.selectionMode = RegionSelection.SelectionMode.RectCorners
-        GlobalStates.regionSelectorOpen = true
+        root.openSelector()
     }
 
     Connections {
         target: GlobalStates
+        function onEditScreenshotRequested(path, temporary) {
+            root.openImage(path, temporary);
+        }
+        function onPinScreenshotRequested(path) {
+            if (path.startsWith(Directories.screenshotTemp + "/") || path.startsWith("/tmp/quickshell-snip-"))
+                root.pins = root.pins.concat([{ path: path, monitor: Hyprland.focusedMonitor?.name || "" }]);
+        }
         function onSnipForAiRequested() {
             root.askAi();
         }
         // Cancelling the selection drops a pending toolbar recording.
         function onRegionSelectorOpenChanged() {
-            if (!GlobalStates.regionSelectorOpen)
-                GlobalStates.recordFromToolbar = false;
+            if (GlobalStates.regionSelectorOpen)
+                return;
+            GlobalStates.recordFromToolbar = false;
+            const path = root.importedPath;
+            const remove = root.importedTemporary;
+            Qt.callLater(() => {
+                if (remove && path !== root.importedPath)
+                    Quickshell.execDetached(["rm", "--", path]);
+                if (GlobalStates.regionSelectorOpen || root.importedPath !== path)
+                    return;
+                root.importedPath = "";
+                root.importedTemporary = false;
+                if (remove)
+                    Quickshell.execDetached(["rm", "--", path]);
+            });
         }
         function onRecordRegionRequested(sound) {
             if (sound) {
@@ -227,6 +306,14 @@ Scope {
         }
         function fullscreen() {
             root.fullscreen()
+        }
+        function window(): void {
+            root.action = RegionSelection.SnipAction.Edit;
+            root.selectionMode = RegionSelection.SelectionMode.Window;
+            root.openSelector();
+        }
+        function editImage(path: string, temporary: bool): void {
+            root.openImage(path, temporary);
         }
         function edit() {
             root.edit()

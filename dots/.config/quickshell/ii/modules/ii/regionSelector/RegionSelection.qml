@@ -44,7 +44,8 @@ PanelWindow {
     }
     enum SelectionMode {
         RectCorners,
-        Circle
+        Circle,
+        Window
     }
     enum Phase {
         Select,
@@ -54,9 +55,21 @@ PanelWindow {
     property var selectionMode: RegionSelection.SelectionMode.RectCorners
     property var phase: RegionSelection.Phase.Select
     signal dismiss
+    signal scrollRequested(string geometry)
 
     // Inline editor state
     property bool inlineEditorActive: false
+    property bool importedImage: false
+    property bool ocrVisible: false
+    property string ocrText: ""
+    property string ocrError: ""
+    readonly property real importedScale: Math.max(0.01, Math.min(1,
+        (root.screen.width - 32) / Math.max(1, freezeFrame.implicitWidth),
+        (root.screen.height - 168) / Math.max(1, freezeFrame.implicitHeight)))
+    readonly property real fittedImageWidth: root.importedImage ? freezeFrame.implicitWidth * root.importedScale : root.screen.width
+    readonly property real fittedImageHeight: root.importedImage ? freezeFrame.implicitHeight * root.importedScale : root.screen.height
+    readonly property real fittedImageX: (root.screen.width - root.fittedImageWidth) / 2
+    readonly property real fittedImageY: (root.screen.height - root.fittedImageHeight) / 2
     property list<var> annotations: []
     property list<var> undoStack: []
     property list<var> redoStack: []
@@ -86,7 +99,9 @@ PanelWindow {
     // coords (== display scale). Derived from the actual captured file so
     // exports stay full-resolution even if HyprlandMonitor.scale is unreliable.
     // Falls back to monitorScale until the probe loads.
-    readonly property real captureScale: (captureProbe.implicitWidth > 0 && root.screen.width > 0) ? (captureProbe.implicitWidth / root.screen.width) : (root.monitorScale > 0 ? root.monitorScale : 1)
+    readonly property real captureScale: root.importedImage && root.fittedImageWidth > 0
+        ? freezeFrame.implicitWidth / root.fittedImageWidth
+        : (captureProbe.implicitWidth > 0 && root.screen.width > 0 ? captureProbe.implicitWidth / root.screen.width : Math.max(1, root.monitorScale))
     Image {
         id: captureProbe
         source: root.inlineEditorActive ? `file://${root.screenshotPath}` : ""
@@ -331,10 +346,10 @@ PanelWindow {
             y1 = Math.min(startY + dy, y2 - 20);
         if (flags.b)
             y2 = Math.max(startY + startH + dy, y1 + 20);
-        x1 = Math.max(0, x1);
-        y1 = Math.max(0, y1);
-        x2 = Math.min(root.screen.width, x2);
-        y2 = Math.min(root.screen.height, y2);
+        x1 = Math.max(root.fittedImageX, x1);
+        y1 = Math.max(root.fittedImageY, y1);
+        x2 = Math.min(root.fittedImageX + root.fittedImageWidth, x2);
+        y2 = Math.min(root.fittedImageY + root.fittedImageHeight, y2);
         root.shiftScene(root.editorRegionX - x1, root.editorRegionY - y1);
         root.editorRegionX = x1;
         root.editorRegionY = y1;
@@ -393,6 +408,9 @@ PanelWindow {
         root.selectedId = null;
         root.hoveredId = null;
         root.editingTextId = null;
+        root.ocrVisible = false;
+        root.ocrText = "";
+        root.ocrError = "";
         root.fillEnabled = false;
         root.nextBadgeNumber = Config.options.regionSelector.annotation.badgeStartNumber;
         root.currentTool = "none";
@@ -416,12 +434,15 @@ PanelWindow {
         root.targetedRegionY = -1;
         root.targetedRegionWidth = 0;
         root.targetedRegionHeight = 0;
+        root.windowChoice = 0;
     }
 
     // Grab the annotated selection to a temp PNG at the capture's native
     // resolution (e.g. 2880x1800 on a 1.5x display), hiding editor chrome for
     // the single frame of the grab, then hand the path to cb.
-    function grabAnnotated(cb) {
+    function grabAnnotated(cb, keepOpen = false) {
+        if (root.exporting || exportEncodeProcess.running || exportEncodeTimer.pendingResult)
+            return;
         const target = editorOverlayLoader.item?.grabTarget ?? null;
         if (!target) {
             console.warn("[Region Selector] No editor content to grab.");
@@ -440,7 +461,9 @@ PanelWindow {
             // native resolution. Close the overlay now and defer the encode
             // to the next tick so the compositor gets a frame to unmap it in,
             // instead of blocking the GUI thread first and closing late.
-            root.dismiss();
+            exportEncodeTimer.keepAlpha = root.importedImage;
+            if (!keepOpen)
+                root.dismiss();
             exportEncodeTimer.pendingResult = result;
             exportEncodeTimer.pendingCb = cb;
             exportEncodeTimer.start();
@@ -457,6 +480,7 @@ PanelWindow {
         repeat: false
         property var pendingResult: null
         property var pendingCb: null
+        property bool keepAlpha: false
         onTriggered: {
             // Qt's own PNG writer (QImage::save) has no adaptive filtering and
             // compresses noticeably worse than magick on photo-like content —
@@ -464,13 +488,20 @@ PanelWindow {
             // undocumented ~5MB store cutoff. Dump the grab as PPM (trivial,
             // uncompressed write) and let magick do the actual PNG encode,
             // matching what the non-annotated crop path already uses.
-            const base = "/tmp/quickshell-snip-" + Date.now();
-            const ppmPath = base + ".ppm";
-            const pngPath = base + ".png";
+            const pngPath = ScreenshotAction.tempPng("export");
+            const ppmPath = pngPath + ".ppm";
             const cb = exportEncodeTimer.pendingCb;
-            exportEncodeTimer.pendingResult.saveToFile(ppmPath);
+            const saved = exportEncodeTimer.pendingResult.saveToFile(keepAlpha ? pngPath : ppmPath);
             exportEncodeTimer.pendingResult = null;
             exportEncodeTimer.pendingCb = null;
+            if (!saved) {
+                console.warn("[Region Selector] Could not write the screenshot");
+                return;
+            }
+            if (keepAlpha) {
+                cb?.(pngPath);
+                return;
+            }
             const esc = StringUtils.shellSingleQuoteEscape;
             exportEncodeProcess.pendingCb = cb;
             exportEncodeProcess.pngPath = pngPath;
@@ -487,9 +518,11 @@ PanelWindow {
         onExited: (exitCode, exitStatus) => {
             const cb = exportEncodeProcess.pendingCb;
             exportEncodeProcess.pendingCb = null;
-            if (exitCode !== 0)
+            if (exitCode !== 0) {
                 console.warn("[Region Selector] magick re-encode failed, exit code", exitCode);
-            cb(exportEncodeProcess.pngPath);
+                return;
+            }
+            cb?.(exportEncodeProcess.pngPath);
         }
     }
 
@@ -502,39 +535,24 @@ PanelWindow {
 
     function finalizeScreenshot(saveToFile) {
         ScreenshotAction.playShutterSound(ScreenshotAction.Action.Copy);
-        // No annotations means the composited grab is pixel-identical to a
-        // plain crop of the raw capture, so skip the QQuickItem render +
-        // synchronous PNG encode (seconds on a full-monitor grab) and go
-        // through the same fast native crop the non-editor Copy path uses.
         if (root.annotations.length === 0) {
-            const screenshotDir = saveToFile ? root.defaultSaveDir() : "";
-            const command = ScreenshotAction.getCommand(root.editorRegionX * root.monitorScale //
-            , root.editorRegionY * root.monitorScale //
-            , root.editorRegionW * root.monitorScale //
-            , root.editorRegionH * root.monitorScale //
-            , root.screenshotPath //
-            , ScreenshotAction.Action.Copy //
-            , screenshotDir);
-            Quickshell.execDetached(command);
-            if (Config.options.regionSelector.enableOverlay ?? true) {
-                GlobalStates.screenshotOverlayMonitor = root.screen?.name ?? ""
-                GlobalStates.screenshotOverlayImagePath = root.screenshotPath;
-                GlobalStates.screenshotOverlayRegionX = root.editorRegionX * root.monitorScale;
-                GlobalStates.screenshotOverlayRegionY = root.editorRegionY * root.monitorScale;
-                GlobalStates.screenshotOverlayRegionW = root.editorRegionW * root.monitorScale;
-                GlobalStates.screenshotOverlayRegionH = root.editorRegionH * root.monitorScale;
-                GlobalStates.screenshotOverlayOpen = true;
-            }
-            root.dismiss();
+            const x = Math.max(0, root.editorRegionX - root.fittedImageX) * root.captureScale;
+            const y = Math.max(0, root.editorRegionY - root.fittedImageY) * root.captureScale;
+            root.copyRegion(x, y, root.editorRegionW * root.captureScale, root.editorRegionH * root.captureScale,
+                saveToFile ? root.defaultSaveDir() : "");
             return;
         }
         root.grabAnnotated(function (tempPath) {
             var esc = StringUtils.shellSingleQuoteEscape;
             var overlayEnabled = Config.options.regionSelector.enableOverlay ?? true;
             if (saveToFile) {
-                var saveDir = root.defaultSaveDir();
-                var fullPath = saveDir + "/" + root.timestampedName();
-                Quickshell.execDetached(["bash", "-c", "mkdir -p '" + esc(saveDir) + "' && mv '" + esc(tempPath) + "' '" + esc(fullPath) + "'" + (overlayEnabled ? "" : " && notify-send -i camera-photo -t 4000 --hint=boolean:suppress-sound:true 'Screenshot saved' 'Saved to: " + esc(fullPath) + "'")]);
+                const dir = root.defaultSaveDir();
+                editorSaveProc.target = dir + "/" + root.timestampedName();
+                editorSaveProc.preview = overlayEnabled;
+                editorSaveProc.command = ["bash", "-c", 'mkdir -p -- "$2" && mv -- "$1" "$3"',
+                    "screenshot-save", tempPath, dir, editorSaveProc.target];
+                editorSaveProc.running = true;
+                return;
             } else {
                 var cleanCmd = overlayEnabled ? ":" : "rm '" + esc(tempPath) + "'";
                 var copyNotifyCmd = (!overlayEnabled && (Config.options.regionSelector.copyNotification ?? false))
@@ -543,17 +561,69 @@ PanelWindow {
                 Quickshell.execDetached(["bash", "-c", "wl-copy < '" + esc(tempPath) + "' && " + cleanCmd + copyNotifyCmd]);
             }
             // Trigger screenshot overlay
-            if (overlayEnabled) {
-                GlobalStates.screenshotOverlayMonitor = root.screen?.name ?? ""
-                GlobalStates.screenshotOverlayImagePath = tempPath;
-                GlobalStates.screenshotOverlayRegionX = 0;
-                GlobalStates.screenshotOverlayRegionY = 0;
-                GlobalStates.screenshotOverlayRegionW = 0;
-                GlobalStates.screenshotOverlayRegionH = 0;
-                GlobalStates.screenshotOverlayOpen = true;
-            }
-            root.dismiss();
+            if (overlayEnabled)
+                root.presentResult(tempPath);
         });
+    }
+
+    function copyRegion(x: real, y: real, w: real, h: real, saveDir: string) {
+        if (regionCopyProc.running)
+            return;
+        regionCopyProc.token = root.captureToken;
+        regionCopyProc.saved = !!saveDir;
+        regionCopyProc.path = regionCopyProc.saved
+            ? saveDir.replace(/^file:\/\//, "") + "/" + root.timestampedName()
+            : ScreenshotAction.tempPng("copy");
+        regionCopyProc.command = ScreenshotAction.pngCommand(root.screenshotPath, regionCopyProc.path, x, y, w, h);
+        regionCopyProc.running = true;
+    }
+
+    Process {
+        id: regionCopyProc
+        property string path: ""
+        property int token: 0
+        property bool saved: false
+        onExited: code => {
+            if (code !== 0) {
+                Quickshell.execDetached(["notify-send", Translation.tr("Could not prepare screenshot")]);
+                return;
+            }
+            if (token === root.captureToken)
+                root.dismiss();
+            const preview = (Config.options.regionSelector.enableOverlay ?? true) && token === root.captureToken;
+            Quickshell.execDetached(["bash", "-c",
+                'wl-copy --type image/png < "$1"; if [ "$2" = "true" ]; then rm -f -- "$1"; fi',
+                "screenshot-copy", path, String(!preview && !saved)]);
+            if (preview)
+                root.presentResult(path, saved);
+            else if (saved || (Config.options.regionSelector.copyNotification ?? false))
+                Quickshell.execDetached(["notify-send", saved ? Translation.tr("Screenshot saved") : Translation.tr("Screenshot copied")]);
+        }
+    }
+
+    function presentResult(path: string, saved = false) {
+        GlobalStates.screenshotOverlayMonitor = root.screen?.name ?? "";
+        GlobalStates.screenshotOverlayRegionX = 0;
+        GlobalStates.screenshotOverlayRegionY = 0;
+        GlobalStates.screenshotOverlayRegionW = 0;
+        GlobalStates.screenshotOverlayRegionH = 0;
+        GlobalStates.screenshotOverlaySavedPath = saved ? path : "";
+        GlobalStates.screenshotOverlayImagePath = path;
+        GlobalStates.screenshotOverlayOpen = true;
+    }
+
+    Process {
+        id: editorSaveProc
+        property string target: ""
+        property bool preview: false
+        onExited: code => {
+            if (code === 0 && preview)
+                root.presentResult(target, true);
+            else if (code === 0)
+                Quickshell.execDetached(["notify-send", Translation.tr("Screenshot saved"), target]);
+            else
+                Quickshell.execDetached(["notify-send", Translation.tr("Could not save screenshot")]);
+        }
     }
 
     // Save As... - grab, then pick a path with a zenity dialog.
@@ -565,18 +635,37 @@ PanelWindow {
             var suggested = saveDir + "/" + root.timestampedName();
             var cmd = "mkdir -p '" + esc(saveDir) + "'; dest=$(zenity --file-selection --save --confirm-overwrite --filename='" + esc(suggested) + "' 2>/dev/null); if [ -n " + '"$dest"' + " ]; then mv '" + esc(tempPath) + "' " + '"$dest"' + " && notify-send -i camera-photo -t 4000 --hint=boolean:suppress-sound:true 'Screenshot saved' " + '"Saved to: $dest"' + "; else rm -f '" + esc(tempPath) + "'; fi";
             Quickshell.execDetached(["bash", "-c", cmd]);
-            root.dismiss();
         });
     }
 
-    // Extract Text - OCR the grab and copy the recognised text.
     function extractText() {
-        root.grabAnnotated(function (tempPath) {
-            var esc = StringUtils.shellSingleQuoteEscape;
-            var cmd = "langs=$(tesseract --list-langs 2>/dev/null | sed 1d | paste -sd+ -); tesseract '" + esc(tempPath) + "' stdout -l " + '"${langs:-eng}"' + " 2>/dev/null | wl-copy && rm -f '" + esc(tempPath) + "' && notify-send -i camera-photo -t 4000 --hint=boolean:suppress-sound:true 'Text extracted' 'Copied to clipboard'";
-            Quickshell.execDetached(["bash", "-c", cmd]);
-            root.dismiss();
-        });
+        if (ocrProcess.running || root.exporting)
+            return;
+        root.ocrText = "";
+        root.ocrError = "";
+        root.ocrVisible = true;
+        root.grabAnnotated(path => {
+            ocrProcess.command = ["bash", "-c",
+                'langs=$(tesseract --list-langs 2>/dev/null | sed 1d | paste -sd+ -); tesseract "$1" stdout -l "${langs:-eng}"; status=$?; rm -f -- "$1"; exit "$status"',
+                "screenshot-ocr", path];
+            ocrProcess.running = true;
+        }, true);
+    }
+
+    Process {
+        id: ocrProcess
+        stdout: StdioCollector { id: ocrOutput }
+        onExited: code => {
+            if (!root.ocrVisible)
+                return;
+            root.ocrText = code === 0 ? ocrOutput.text.trim() : "";
+            root.ocrError = code !== 0 ? Translation.tr("Could not read text. Check that Tesseract is installed.")
+                : root.ocrText ? "" : Translation.tr("No text found");
+        }
+    }
+
+    function pinScreenshot() {
+        root.grabAnnotated(path => GlobalStates.pinScreenshotRequested(path));
     }
 
     // Export - open the grab in the default image application.
@@ -584,7 +673,6 @@ PanelWindow {
         root.grabAnnotated(function (tempPath) {
             var esc = StringUtils.shellSingleQuoteEscape;
             Quickshell.execDetached(["bash", "-c", "xdg-open '" + esc(tempPath) + "'"]);
-            root.dismiss();
         });
     }
 
@@ -595,7 +683,6 @@ PanelWindow {
             var base = ScreenshotAction.imageSearchEngineBaseUrl;
             var cmd = "url=$(curl -sF files[]=@'" + esc(tempPath) + "' https://uguu.se/upload | jq -r '.files[0].url'); [ -n " + '"$url"' + " ] && xdg-open '" + esc(base) + "'" + '"$url"' + "; rm -f '" + esc(tempPath) + "'";
             Quickshell.execDetached(["bash", "-c", cmd]);
-            root.dismiss();
         });
     }
 
@@ -606,7 +693,6 @@ PanelWindow {
             var saveDir = root.defaultSaveDir();
             var fullPath = saveDir + "/" + root.timestampedName();
             Quickshell.execDetached(["bash", "-c", "mkdir -p '" + esc(saveDir) + "' && mv '" + esc(tempPath) + "' '" + esc(fullPath) + "' && printf %s '" + esc(fullPath) + "' | wl-copy && notify-send -i camera-photo -t 4000 --hint=boolean:suppress-sound:true 'Path copied' '" + esc(fullPath) + "'"]);
-            root.dismiss();
         });
     }
 
@@ -665,6 +751,7 @@ PanelWindow {
             size: [window.size[0], window.size[1]],
             class: window.class,
             title: window.title,
+            address: window.address,
             special: window.workspace.id === root.specialWorkspaceId
         };
     }), root.layerRegions).sort((a, b) => {
@@ -744,9 +831,80 @@ PanelWindow {
         root.setRegion(root.targetedRegionX - padding, root.targetedRegionY - padding, root.targetedRegionWidth + padding * 2, root.targetedRegionHeight + padding * 2);
     }
 
+    property int windowChoice: 0
+
+    function windowsAt(x: real, y: real): var {
+        return root.windowRegions.filter(region => region.at[0] <= x && x <= region.at[0] + region.size[0]
+            && region.at[1] <= y && y <= region.at[1] + region.size[1]);
+    }
+
+    function windowAt(x: real, y: real): var {
+        const targets = root.windowsAt(x, y);
+        return targets[Math.min(root.windowChoice, targets.length - 1)];
+    }
+
+    function captureWindow(region): void {
+        if (!region)
+            return;
+        const address = String(region.address || "").replace(/^0x/, "");
+        const toplevel = ToplevelManager.toplevels.values.find(item =>
+            String(item.HyprlandToplevel?.address ?? "").replace(/^0x/, "") === address);
+        if (!toplevel) {
+            Quickshell.execDetached(["notify-send", Translation.tr("Window is unavailable for capture")]);
+            return;
+        }
+        windowCapture.target = toplevel;
+        windowCaptureTimeout.restart();
+    }
+
+    Item {
+        id: windowCapture
+        property var target: null
+        z: -1
+        width: 32
+        height: 32
+
+        Loader {
+            anchors.fill: parent
+            active: !!windowCapture.target
+            sourceComponent: ScreencopyView {
+                id: windowSource
+                captureSource: windowCapture.target
+                live: false
+                onHasContentChanged: {
+                    if (!hasContent)
+                        return;
+                    windowCaptureTimeout.stop();
+                    const path = ScreenshotAction.tempPng("window");
+                    if (!grabToImage(result => {
+                        windowCapture.target = null;
+                        if (!result.saveToFile(path)) {
+                            Quickshell.execDetached(["notify-send", Translation.tr("Could not capture this window")]);
+                            return;
+                        }
+                        root.dismiss();
+                        Qt.callLater(() => GlobalStates.editScreenshotRequested(path, true));
+                    }, sourceSize)) {
+                        windowCapture.target = null;
+                        Quickshell.execDetached(["notify-send", Translation.tr("Could not capture this window")]);
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: windowCaptureTimeout
+        interval: 1800
+        onTriggered: {
+            windowCapture.target = null;
+            Quickshell.execDetached(["notify-send", Translation.tr("Could not capture this window")]);
+        }
+    }
+
     function updateTargetedRegion(x, y) {
         // Image regions
-        const clickedRegion = root.imageRegions.find(region => {
+        const clickedRegion = root.selectionMode !== RegionSelection.SelectionMode.Window && root.imageRegions.find(region => {
             return region.at[0] <= x && x <= region.at[0] + region.size[0] && region.at[1] <= y && y <= region.at[1] + region.size[1];
         });
         if (clickedRegion) {
@@ -758,7 +916,7 @@ PanelWindow {
         }
 
         // Layer regions
-        const clickedLayer = root.layerRegions.find(region => {
+        const clickedLayer = root.selectionMode !== RegionSelection.SelectionMode.Window && root.layerRegions.find(region => {
             return region.at[0] <= x && x <= region.at[0] + region.size[0] && region.at[1] <= y && y <= region.at[1] + region.size[1];
         });
         if (clickedLayer) {
@@ -770,9 +928,7 @@ PanelWindow {
         }
 
         // Window regions
-        const clickedWindow = root.windowRegions.find(region => {
-            return region.at[0] <= x && x <= region.at[0] + region.size[0] && region.at[1] <= y && y <= region.at[1] + region.size[1];
-        });
+        const clickedWindow = root.windowAt(x, y);
         if (clickedWindow) {
             root.targetedRegionX = clickedWindow.at[0];
             root.targetedRegionY = clickedWindow.at[1];
@@ -809,7 +965,7 @@ PanelWindow {
             root.dismiss();
             return;
         }
-        if (root.enableContentRegions) {
+        if (!root.importedImage && root.enableContentRegions) {
             imageDetectionProcess.running = false;
             imageDetectionProcess.running = true;
         }
@@ -830,6 +986,17 @@ PanelWindow {
         // An unreadable capture maps anyway: a stuck, invisible selector is worse
         if (freezeFrame.status === Image.Ready || freezeFrame.status === Image.Error) {
             root.awaitingFrame = false;
+            if (root.importedImage) {
+                if (freezeFrame.status === Image.Error) {
+                    root.dismiss();
+                    return;
+                }
+                root.editorRegionX = root.fittedImageX;
+                root.editorRegionY = root.fittedImageY;
+                root.editorRegionW = root.fittedImageWidth;
+                root.editorRegionH = root.fittedImageHeight;
+                root.inlineEditorActive = true;
+            }
             root.preparationDone = true;
         }
     }
@@ -837,6 +1004,8 @@ PanelWindow {
     onCaptureReadyChanged: root.tryFinishPreparation()
 
     onCaptureTokenChanged: {
+        windowCaptureTimeout.stop();
+        windowCapture.target = null;
         freezeFrame.source = "";
         root.awaitingFrame = false;
         root.preparationDone = false;
@@ -878,6 +1047,8 @@ PanelWindow {
         function onRegionSelectorOpenChanged() {
             if (GlobalStates.regionSelectorOpen)
                 return;
+            windowCaptureTimeout.stop();
+            windowCapture.target = null;
             root.awaitingFrame = false;
             root.preparationDone = false;
             freezeFrame.source = "";
@@ -956,6 +1127,11 @@ PanelWindow {
 
         const screenshotDir = Config.options.screenSnip.savePath !== "" ? //
         Config.options.screenSnip.savePath : "";
+        if (snipAction === RegionSelection.SnipAction.Copy) {
+            ScreenshotAction.playShutterSound(ScreenshotAction.Action.Copy);
+            root.copyRegion(rx * root.monitorScale, ry * root.monitorScale, rw * root.monitorScale, rh * root.monitorScale, screenshotDir);
+            return;
+        }
         var screenshotAction = root.actionToScreenshotAction(snipAction);
         // The assistant is handed a file of its own rather than the clipboard:
         // see ScreenshotAction.getCommand.
@@ -995,19 +1171,6 @@ PanelWindow {
                 "attachmentPath": aiPath
             });
         }
-        // Trigger screenshot overlay
-        // Lens and text recognition hand the shot off to another tool; a
-        // screenshot preview on top of that is noise.
-        const isHandoff = snipAction === RegionSelection.SnipAction.Search || snipAction === RegionSelection.SnipAction.CharRecognition;
-        if (!isRecording && !isHandoff && (Config.options.regionSelector.enableOverlay ?? true)) {
-            GlobalStates.screenshotOverlayMonitor = root.screen?.name ?? ""
-            GlobalStates.screenshotOverlayImagePath = root.screenshotPath;
-            GlobalStates.screenshotOverlayRegionX = rx * root.monitorScale;
-            GlobalStates.screenshotOverlayRegionY = ry * root.monitorScale;
-            GlobalStates.screenshotOverlayRegionW = rw * root.monitorScale;
-            GlobalStates.screenshotOverlayRegionH = rh * root.monitorScale;
-            GlobalStates.screenshotOverlayOpen = true;
-        }
         root.dismiss();
     }
 
@@ -1024,10 +1187,17 @@ PanelWindow {
     // into the "frozen" screen.
     // cache: false because screenshotPath is a constant path reused on every
     // activation, so a cached pixmap would serve the previous frame.
+    Rectangle {
+        anchors.fill: parent
+        color: "#b0000000"
+        visible: root.importedImage
+    }
+
     Image {
         id: freezeFrame
+        opacity: root.importedImage ? 0 : 1
         anchors.fill: parent
-        fillMode: Image.Stretch
+        fillMode: root.importedImage ? Image.PreserveAspectFit : Image.Stretch
         cache: false
         asynchronous: true
         onStatusChanged: root.frameMaybeReady()
@@ -1068,6 +1238,11 @@ PanelWindow {
             root.mouseButton = mouse.button;
         }
         onReleased: mouse => {
+            if (root.selectionMode === RegionSelection.SelectionMode.Window) {
+                root.dragging = false;
+                root.captureWindow(root.windowAt(mouse.x, mouse.y));
+                return;
+            }
             // Detect if it was a click -> Try to select targeted region
             if (root.draggingX === root.dragStartX && root.draggingY === root.dragStartY) {
                 if (root.targetedRegionValid()) {
@@ -1094,7 +1269,9 @@ PanelWindow {
                 root.setRegion(minX - padding, minY - padding, maxX - minX + padding * 2, maxY - minY + padding * 2);
             }
             // Inline editor intercept (right-click only, when editor enabled)
-            if (root.mouseButton === Qt.RightButton && Config.options.regionSelector.annotation.enableInlineEditor && root.selectionMode !== RegionSelection.SelectionMode.Circle && root.regionWidth > 0 && root.regionHeight > 0) {
+            if ((root.action === RegionSelection.SnipAction.Edit
+                    || (root.action === RegionSelection.SnipAction.Copy && root.mouseButton === Qt.RightButton))
+                    && root.selectionMode !== RegionSelection.SelectionMode.Circle && root.regionWidth > 0 && root.regionHeight > 0) {
                 root.editorRegionX = root.regionX;
                 root.editorRegionY = root.regionY;
                 root.editorRegionW = root.regionWidth;
@@ -1105,7 +1282,16 @@ PanelWindow {
             }
             root.snip();
         }
+        onWheel: wheel => {
+            if (root.selectionMode !== RegionSelection.SelectionMode.Window || !wheel.angleDelta.y)
+                return;
+            const targets = root.windowsAt(wheel.x, wheel.y);
+            root.windowChoice = Math.max(0, Math.min(targets.length - 1, root.windowChoice + (wheel.angleDelta.y < 0 ? 1 : -1)));
+            root.updateTargetedRegion(wheel.x, wheel.y);
+            wheel.accepted = true;
+        }
         onPositionChanged: mouse => {
+            root.windowChoice = 0;
             root.updateTargetedRegion(mouse.x, mouse.y);
             if (!root.dragging)
                 return;
@@ -1162,7 +1348,7 @@ PanelWindow {
         Repeater {
             model: ScriptModel {
                 values: {
-                    if (root.phase === RegionSelection.Phase.Select && root.enableWindowRegions) {
+                    if (root.phase === RegionSelection.Phase.Select && (root.enableWindowRegions || root.selectionMode === RegionSelection.SelectionMode.Window)) {
                         return root.windowRegions;
                     } else {
                         return [];
@@ -1360,10 +1546,10 @@ PanelWindow {
             Image {
                 id: editorImage
                 source: root.inlineEditorActive ? `file://${root.screenshotPath}` : ""
-                width: root.screen.width
-                height: root.screen.height
-                x: -root.editorRegionX
-                y: -root.editorRegionY
+                width: root.fittedImageWidth
+                height: root.fittedImageHeight
+                x: root.fittedImageX - root.editorRegionX
+                y: root.fittedImageY - root.editorRegionY
                 cache: false
             }
 
@@ -1555,7 +1741,7 @@ PanelWindow {
                     // Downscaled screenshot region, shared by both groups.
                     var smallCtx = smallCanvas.getContext("2d");
                     smallCtx.clearRect(0, 0, smallCanvas.width, smallCanvas.height);
-                    smallCtx.drawImage(editorImage, root.editorRegionX, root.editorRegionY, width, height, 0, 0, smallCanvas.width, smallCanvas.height);
+                    smallCtx.drawImage(editorImage, root.editorRegionX - root.fittedImageX, root.editorRegionY - root.fittedImageY, width, height, 0, 0, smallCanvas.width, smallCanvas.height);
 
                     paintMaskedGroup(pixelateAnns, false);
                 }
@@ -1643,7 +1829,7 @@ PanelWindow {
                         width: blurMask.width
                         height: blurMask.height
                         sourceItem: editorImage
-                        sourceRect: Qt.rect(root.editorRegionX - parent.pad, root.editorRegionY - parent.pad,
+                        sourceRect: Qt.rect(root.editorRegionX - root.fittedImageX - parent.pad, root.editorRegionY - root.fittedImageY - parent.pad,
                                             blurMask.width, blurMask.height)
                         visible: false
                     }
@@ -2133,8 +2319,8 @@ PanelWindow {
                     var newX = root.editorRegionX + deltaX;
                     var newY = root.editorRegionY + deltaY;
 
-                    newX = Math.max(0, Math.min(newX, root.screen.width - root.editorRegionW));
-                    newY = Math.max(0, Math.min(newY, root.screen.height - root.editorRegionH));
+                    newX = Math.max(root.fittedImageX, Math.min(newX, root.fittedImageX + root.fittedImageWidth - root.editorRegionW));
+                    newY = Math.max(root.fittedImageY, Math.min(newY, root.fittedImageY + root.fittedImageHeight - root.editorRegionH));
 
                     root.shiftScene(root.editorRegionX - newX, root.editorRegionY - newY);
                     root.editorRegionX = newX;
@@ -2671,10 +2857,62 @@ PanelWindow {
             onSaveRequested: root.finalizeScreenshot(true)
             onSaveAsRequested: root.finalizeScreenshotAs()
             onExtractTextRequested: root.extractText()
+            onPinRequested: root.pinScreenshot()
+            canScroll: !root.importedImage && root.annotations.length === 0
+            onScrollRequested: root.scrollRequested(`${Math.round(root.editorRegionX + root.monitorOffsetX)},${Math.round(root.editorRegionY + root.monitorOffsetY)} ${Math.round(root.editorRegionW)}x${Math.round(root.editorRegionH)}`)
             onOpenWithRequested: root.exportOpenWith()
             onSearchRequested: root.exportSearch()
             onCopyPathRequested: root.exportCopyPath()
             onCancelRequested: root.dismiss()
+        }
+
+        Dialog {
+            id: ocrDialog
+            parent: editorOverlay
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 32, 520)
+            height: Math.min(parent.height - 32, 440)
+            modal: true
+            visible: root.ocrVisible
+            title: Translation.tr("Screenshot text")
+            onClosed: root.ocrVisible = false
+            contentItem: ColumnLayout {
+                StyledText {
+                    Layout.fillWidth: true
+                    visible: !root.ocrText
+                    wrapMode: Text.WordWrap
+                    text: root.ocrError || Translation.tr("Reading text…")
+                    color: Appearance.colors.colOnSurface
+                }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: !!root.ocrText
+                    TextArea {
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.Wrap
+                        text: root.ocrText
+                        color: Appearance.colors.colOnSurface
+                        selectionColor: Appearance.colors.colPrimary
+                        selectedTextColor: Appearance.colors.colOnPrimary
+                    }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignRight
+                    RippleButton {
+                        text: Translation.tr("Copy all")
+                        buttonText: text
+                        enabled: !!root.ocrText
+                        onClicked: Quickshell.execDetached(["bash", "-c", 'printf %s "$1" | wl-copy', "screenshot-ocr", root.ocrText])
+                    }
+                    RippleButton {
+                        text: Translation.tr("Close")
+                        buttonText: text
+                        onClicked: ocrDialog.close()
+                    }
+                }
+            }
         }
 
         // Click-away catcher that closes the Export menu.
@@ -2702,8 +2940,8 @@ PanelWindow {
             property bool active: false
 
             onPressed: mouse => {
-                sx = mouse.x;
-                sy = mouse.y;
+                sx = Math.max(root.fittedImageX, Math.min(root.fittedImageX + root.fittedImageWidth, mouse.x));
+                sy = Math.max(root.fittedImageY, Math.min(root.fittedImageY + root.fittedImageHeight, mouse.y));
                 active = true;
                 recropRect.x = sx;
                 recropRect.y = sy;
@@ -2713,10 +2951,12 @@ PanelWindow {
             onPositionChanged: mouse => {
                 if (!active)
                     return;
-                recropRect.x = Math.min(sx, mouse.x);
-                recropRect.y = Math.min(sy, mouse.y);
-                recropRect.width = Math.abs(mouse.x - sx);
-                recropRect.height = Math.abs(mouse.y - sy);
+                const x = Math.max(root.fittedImageX, Math.min(root.fittedImageX + root.fittedImageWidth, mouse.x));
+                const y = Math.max(root.fittedImageY, Math.min(root.fittedImageY + root.fittedImageHeight, mouse.y));
+                recropRect.x = Math.min(sx, x);
+                recropRect.y = Math.min(sy, y);
+                recropRect.width = Math.abs(x - sx);
+                recropRect.height = Math.abs(y - sy);
             }
             onReleased: mouse => {
                 active = false;

@@ -33,6 +33,9 @@ Toolbar {
     signal saveRequested()
     signal saveAsRequested()
     signal extractTextRequested()
+    signal pinRequested()
+    signal scrollRequested()
+    property bool canScroll: false
     signal openWithRequested()
     signal searchRequested()
     signal copyPathRequested()
@@ -263,6 +266,23 @@ Toolbar {
                 anchors.centerIn: parent
                 spacing: 2
 
+                MenuItem {
+                    visible: actionBar.canScroll
+                    symbolName: "view_day"
+                    labelText: Translation.tr("Scrolling screenshot")
+                    onClicked: {
+                        actionBar.exportMenuOpen = false;
+                        actionBar.scrollRequested();
+                    }
+                }
+                MenuItem {
+                    symbolName: "push_pin"
+                    labelText: Translation.tr("Pin to desktop")
+                    onClicked: {
+                        actionBar.exportMenuOpen = false;
+                        actionBar.pinRequested();
+                    }
+                }
                 MenuItem {
                     symbolName: "open_in_new"
                     labelText: Translation.tr("Open with default app")

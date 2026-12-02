@@ -63,6 +63,10 @@ TestCase {
         // The toolbar slides in from off-window; a click before it lands misses.
         tryCompare(content, "toolbarOffset", 0);
         dismissed.target = content;
+        tryVerify(() => Harness.started.length > 0);
+        const prep = Harness.started.shift();
+        compare(prep.command[0], "prepare-preview");
+        prep.finish(0);
         return content;
     }
 
@@ -121,7 +125,7 @@ TestCase {
         mouseClick(phoneButton(content));
 
         const cmd = lastCommand();
-        verify(cmd.indexOf("magick '" + sourcePath + "' -crop 320x180+40+30 +repage '" + shareDir + "/screenshot-") >= 0, cmd);
+        verify(cmd.indexOf("magick '" + sourcePath + "' -crop 320x180+40+30 +repage '" + shareDir + "/Screenshot_") >= 0, cmd);
         verify(cmd.endsWith(".png'"), cmd);
 
         // The copy is still running: nothing is shared and the overlay stays up.
@@ -131,7 +135,7 @@ TestCase {
         Harness.started[0].finish(0);
         compare(Harness.shares.length, 1);
         compare(Harness.shares[0].devId, "dev-s23");
-        verify(Harness.shares[0].url.indexOf("file://" + shareDir + "/screenshot-") === 0, Harness.shares[0].url);
+        verify(Harness.shares[0].url.indexOf("file://" + shareDir + "/Screenshot_") === 0, Harness.shares[0].url);
         tryCompare(dismissed, "count", 1);
     }
 
@@ -140,7 +144,7 @@ TestCase {
         mouseClick(phoneButton(content));
 
         const cmd = lastCommand();
-        verify(cmd.indexOf(" && cp '" + sourcePath + "' '" + shareDir + "/screenshot-") >= 0, cmd);
+        verify(cmd.indexOf(" && cp '" + sourcePath + "' '" + shareDir + "/Screenshot_") >= 0, cmd);
         verify(cmd.indexOf("magick") < 0, cmd);
     }
 
@@ -149,6 +153,15 @@ TestCase {
         mouseClick(phoneButton(content));
         mouseClick(phoneButton(content));
         compare(Harness.started.length, 1);
+    }
+
+    function test_discardLeavesClipboardAlone() {
+        const content = open(0, 0, 0, 0);
+        const discard = findNamed(content, "discardPreviewButton");
+        verify(discard !== null);
+        mouseClick(discard);
+        tryCompare(dismissed, "count", 1);
+        verify(!Harness.execs.some(cmd => cmd.join(" ").includes("wl-copy")));
     }
 
     function test_failedCopyShowsErrorAndSharesNothing() {

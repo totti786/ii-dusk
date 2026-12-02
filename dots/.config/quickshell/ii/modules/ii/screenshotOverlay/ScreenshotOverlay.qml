@@ -11,6 +11,17 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
+    function dismissResult() {
+        const path = GlobalStates.screenshotOverlayImagePath;
+        const saved = GlobalStates.screenshotOverlaySavedPath === path;
+        GlobalStates.screenshotOverlayOpen = false;
+        GlobalStates.screenshotOverlayImagePath = "";
+        GlobalStates.screenshotOverlaySavedPath = "";
+        GlobalStates.screenshotOverlayMonitor = "";
+        if (!saved && (path.startsWith(Directories.screenshotTemp + "/snip-") || path.startsWith("/tmp/quickshell-snip-")))
+            Quickshell.execDetached(["rm", "-f", "--", path]);
+    }
+
     LazyLoader {
         id: popupLoader
         active: GlobalStates.screenshotOverlayOpen
@@ -57,15 +68,7 @@ Scope {
 
             ScreenshotOverlayContent {
                 id: popupContent
-                onDismissed: {
-                    var path = GlobalStates.screenshotOverlayImagePath;
-                    if (path.startsWith("/tmp/quickshell-snip-")) {
-                        Quickshell.execDetached(["rm", "-f", path]);
-                    }
-                    GlobalStates.screenshotOverlayOpen = false
-                    GlobalStates.screenshotOverlayImagePath = ""
-                    GlobalStates.screenshotOverlayMonitor = ""
-                }
+                onDismissed: root.dismissResult()
             }
         }
     }
@@ -79,10 +82,8 @@ Scope {
             }
         }
         function onPoliciesPanelOpenChanged() {
-            if (GlobalStates.policiesPanelOpen) {
-                GlobalStates.screenshotOverlayOpen = false;
-                GlobalStates.screenshotOverlayImagePath = "";
-            }
+            if (GlobalStates.policiesPanelOpen)
+                root.dismissResult();
         }
     }
 }

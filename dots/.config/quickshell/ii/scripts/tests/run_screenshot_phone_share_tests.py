@@ -74,6 +74,9 @@ QtObject {
 
         module('qs', {'GlobalStates': singleton('''property bool screenshotOverlayOpen: true
 property string screenshotOverlayImagePath: ""
+property string screenshotOverlaySavedPath: ""
+signal editScreenshotRequested(string path, bool temporary)
+signal pinScreenshotRequested(string path)
 property string screenshotOverlayMonitor: ""
 property real screenshotOverlayRegionX: 0
 property real screenshotOverlayRegionY: 0
@@ -103,11 +106,15 @@ property Component colorAnim: Component {{
             'Directories': singleton(f'''property string home: "/home/test"
 property string phoneShare: "/home/test/.cache/quickshell/phone-share"
 property string assetsPath: "{ROOT}/assets"''')})
+        module('qs.modules.common.utils', {
+            'ScreenshotAction': singleton('''function tempPng(label) { return "/tmp/screenshot-" + label + ".png" }
+function pngCommand(source, target, x, y, w, h) { return ["prepare-preview", source, target] }''')})
         module('qs.modules.common.functions', {
             'ColorUtils': singleton('function transparentize(color, amount) { return color }')})
         module('qs.modules.common.widgets', {
             'MaterialSymbol': 'import QtQuick\nText {\n    property real iconSize: 16\n    property real fill: 0\n}',
-            'StyledText': 'import QtQuick\nText {}'})
+            'StyledText': 'import QtQuick\nText {}',
+            'StyledToolTip': 'import QtQuick\nItem { property string text; property bool requireOverlay; property bool extraVisibleCondition }'})
         module('qs.services', {
             'KdeConnectService': singleton('''property bool serviceEnabled: true
 property bool activeReachable: true
@@ -116,6 +123,7 @@ property string activeDeviceId: ""
 property string activeDeviceDisplayName: ""
 function shareUrl(devId, url) { Harness.shares.push({devId: devId, url: url}) }''', ('QtQuick', 'Harness')),
             'Translation': singleton('function tr(text) { return text }'),
+            'IiLinkService': singleton('property bool canSaveShotToPhone: false'),
             'Cliphist': singleton('property var entries: []\nfunction deleteEntry(entry) {}')})
 
         # The real overlay, untouched, next to the test that imports it.

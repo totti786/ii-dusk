@@ -201,18 +201,6 @@ Item {
                 spacing: Appearance.sizes.elevationMargin / 2
 
                 ConfigSwitch {
-                    buttonIcon: "edit"
-                    text: Translation.tr("Enable built-in right click screenshot editor")
-                    checked: Config.options.regionSelector.annotation.enableInlineEditor
-                    onCheckedChanged: {
-                        Config.options.regionSelector.annotation.enableInlineEditor = checked;
-                    }
-                    StyledToolTip {
-                        text: Translation.tr("Enable this if you want to use the built-in screenshot editor when using right click to select area, replacing swappy.")
-                    }
-                }
-
-                ConfigSwitch {
                     buttonIcon: "photo_library"
                     text: Translation.tr("Show screenshot preview overlay")
                     checked: Config.options.regionSelector.enableOverlay

@@ -38,13 +38,14 @@ Toolbar {
         id: tabBar
         tabButtonList: [
             {"icon": "activity_zone", "name": Translation.tr("Rect")},
-            {"icon": "gesture", "name": Translation.tr("Circle")}
+            {"icon": "gesture", "name": Translation.tr("Circle")},
+            {"icon": "select_window", "name": Translation.tr("Window")}
         ]
         Component.onCompleted: {
-            currentIndex = root.selectionMode === RegionSelection.SelectionMode.RectCorners ? 0 : 1;
+            currentIndex = root.selectionMode;
         }
         onCurrentIndexChanged: {
-            const targetMode = currentIndex === 0 ? RegionSelection.SelectionMode.RectCorners : RegionSelection.SelectionMode.Circle;
+            const targetMode = currentIndex;
             if (root.selectionMode !== targetMode) {
                 root.selectionMode = targetMode;
             }
@@ -55,7 +56,7 @@ Toolbar {
         target: root
         ignoreUnknownSignals: true
         function onSelectionModeChanged() {
-            const targetIndex = root.selectionMode === RegionSelection.SelectionMode.RectCorners ? 0 : 1;
+            const targetIndex = root.selectionMode;
             if (tabBar.currentIndex !== targetIndex) {
                 tabBar.currentIndex = targetIndex;
             }
