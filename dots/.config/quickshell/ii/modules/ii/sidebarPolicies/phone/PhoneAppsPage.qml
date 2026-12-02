@@ -587,7 +587,7 @@ Rectangle {
                             // Launch / Focus Action Icon
                             MaterialSymbol {
                                 Layout.alignment: Qt.AlignVCenter
-                                text: appItem.isRunning ? "open_in_new" : "play_arrow"
+                                text: appItem.isRunning ? "filter_none" : "play_arrow"
                                 iconSize: 20
                                 color: appItem.isRunning ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
                             }

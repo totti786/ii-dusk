@@ -532,7 +532,7 @@ FocusScope {
 
             DiwanButton { icon: "close"; tip: "إغلاق"; onClicked: root.closeRequested() }
             DiwanButton {
-                icon: root.windowed ? "fullscreen" : "open_in_new"
+                icon: root.windowed ? "fullscreen" : "filter_none"
                 tip: root.windowed ? "ملء الشاشة" : "في نافذة"
                 onClicked: root.windowed ? root.overlayRequested() : root.windowRequested()
             }

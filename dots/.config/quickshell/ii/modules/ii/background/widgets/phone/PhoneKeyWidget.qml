@@ -103,7 +103,7 @@ ExpressiveCardWidget {
 
         MaterialSymbol {
             anchors.centerIn: parent
-            text: phone.mirrorRunning ? "open_in_new" : (phone.hasDevice ? "cast" : "phonelink_off")
+            text: phone.mirrorRunning ? "filter_none" : (phone.hasDevice ? "cast" : "phonelink_off")
             iconSize: 40
             fill: 1
             color: phone.mirrorRunning ? root.cardScheme.onAccentColor

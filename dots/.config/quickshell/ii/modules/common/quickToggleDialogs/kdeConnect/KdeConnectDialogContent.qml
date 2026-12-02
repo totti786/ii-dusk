@@ -572,7 +572,7 @@ StyledFlickable {
                     spacing: 12
 
                     MaterialSymbol {
-                        text: mirrorRow.running ? "open_in_new" : "mobile_screen_share"
+                        text: mirrorRow.running ? "filter_none" : "mobile_screen_share"
                         iconSize: 22
                         color: Appearance.colors.colOnSurface
                     }

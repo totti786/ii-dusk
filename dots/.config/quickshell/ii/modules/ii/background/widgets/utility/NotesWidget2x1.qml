@@ -176,7 +176,7 @@ AbstractBackgroundWidget {
 
                         MaterialSymbol {
                             anchors.centerIn: parent
-                            text: "open_in_new"
+                            text: "filter_none"
                             iconSize: 18
                             color: root.accentColor
                         }
@@ -248,7 +248,7 @@ AbstractBackgroundWidget {
 
                                     MaterialSymbol {
                                         anchors.centerIn: parent
-                                        text: "open_in_new"
+                                        text: "filter_none"
                                         iconSize: 16
                                         color: root.accentColor
                                     }

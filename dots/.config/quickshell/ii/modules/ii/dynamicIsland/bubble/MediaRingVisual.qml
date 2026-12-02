@@ -19,7 +19,7 @@ Item {
     // is important: the progress mask is a wedge, not a complete badge.
     property string artSource: ""
     property string icon: "movie"
-    // Work in progress with no position yet (finding or opening a stream): the glyph spins
+    // Opening or buffering uses an indeterminate sweep in the progress rim.
     property bool loading: false
     property color primaryColor: Appearance.colors.colPrimary
     property color iconColor: Appearance.colors.colOnPrimaryContainer
@@ -31,6 +31,15 @@ Item {
     readonly property real sweepProgress: root.sweepStep > 0
         ? Math.min(1, Math.round(root.progress / root.sweepStep) * root.sweepStep)
         : root.progress
+    property real loadingAngle: 0
+
+    NumberAnimation on loadingAngle {
+        from: 0
+        to: 360
+        duration: 1150
+        loops: Animation.Infinite
+        running: root.loading && root.visible && root.chromeOpacity > 0 && !Appearance.reducedMotion
+    }
 
     implicitWidth: root.diameter
     implicitHeight: root.diameter
@@ -68,7 +77,27 @@ Item {
             Loader {
                 anchors.fill: parent
                 active: Boolean(sweepMask.Window.window)
-                sourceComponent: ConicalGradient {
+                sourceComponent: root.loading ? loadingSweep : playbackSweep
+            }
+
+            Component {
+                id: loadingSweep
+                ConicalGradient {
+                    angle: 270 - (Appearance.reducedMotion ? 0 : root.loadingAngle)
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "transparent" }
+                        GradientStop { position: 0.07; color: Qt.alpha("white", 0.45) }
+                        GradientStop { position: 0.22; color: "white" }
+                        GradientStop { position: 0.28; color: "white" }
+                        GradientStop { position: 0.31; color: "transparent" }
+                        GradientStop { position: 1; color: "transparent" }
+                    }
+                }
+            }
+
+            Component {
+                id: playbackSweep
+                ConicalGradient {
                     angle: 270
                     gradient: Gradient {
                         GradientStop { position: 0; color: "white" }
@@ -129,30 +158,13 @@ Item {
                 }
             }
 
-            // Over a poster the spinner rides on a scrim so it still reads
-            Rectangle {
-                anchors.fill: parent
-                radius: width / 2
-                color: Qt.alpha("black", 0.45)
-                visible: root.loading && artImage.visible
-            }
-
             MaterialSymbol {
-                id: glyph
                 anchors.centerIn: parent
-                visible: !artImage.visible || root.loading
-                text: root.loading ? "progress_activity" : root.icon
+                visible: !artImage.visible
+                text: root.icon
                 fill: 1
                 iconSize: Math.round(root.diameter * 0.36)
-                color: root.loading && artImage.visible ? "white" : root.iconColor
-                RotationAnimator on rotation {
-                    from: 0
-                    to: 360
-                    duration: 1100
-                    loops: Animation.Infinite
-                    running: root.loading && !Appearance.reducedMotion && root.visible
-                }
-                onVisibleChanged: if (!visible) rotation = 0
+                color: root.iconColor
             }
         }
     }

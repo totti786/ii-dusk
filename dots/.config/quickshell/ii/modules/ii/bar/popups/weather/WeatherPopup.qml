@@ -317,7 +317,7 @@ StyledPopup {
                 spacing: 8
                 Item { Layout.fillWidth: true }
                 MaterialSymbol {
-                    text: "open_in_new"
+                    text: "filter_none"
                     iconSize: 18
                     color: Appearance.colors.colOnPrimaryContainer
                 }

@@ -16,7 +16,8 @@ Item {
     readonly property var orbCenter: Placement.bubbleAnchor(root.bubbleSide, root.width, root.bubbleDiameter, 6)
     readonly property real preferredExpandedHeight: 156
     readonly property var heroItems: [voiceOrb]
-    readonly property bool holdsOpen: AiCompanionUi.fileHover || headerGrip.pressed || (AiCompanionUi.dragging && AiCompanionUi.dragFromIsland)
+    readonly property bool holdsOpen: (root.isExpanded && AiCompanionUi.voice.actionOutcomeExpanded)
+        || AiCompanionUi.fileHover || headerGrip.pressed || (AiCompanionUi.dragging && AiCompanionUi.dragFromIsland)
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: root.isExpanded ? 12 : 4
@@ -37,7 +38,7 @@ Item {
                 spacing: 3
                 StyledText {
                     Layout.fillWidth: true
-                    text: AiCompanionUi.label
+                    text: AiCompanionUi.voice.actionOutcomeVisible ? AiCompanionUi.voice.actionOutcome.note : AiCompanionUi.label
                     elide: Text.ElideRight
                     font.weight: Font.DemiBold
                     color: Appearance.colors.colOnSurface
@@ -45,7 +46,8 @@ Item {
                 StyledText {
                     Layout.fillWidth: true
                     visible: root.isExpanded
-                    text: Ai.currentModelEntry?.title ?? Translation.tr("Voice companion")
+                    text: AiCompanionUi.voice.actionOutcomeExpanded ? AiCompanionUi.outcomeSource
+                        : Ai.currentModelEntry?.title ?? Translation.tr("Voice companion")
                     elide: Text.ElideRight
                     font.pixelSize: Appearance.font.pixelSize.small
                     color: Appearance.colors.colSubtext
@@ -70,6 +72,12 @@ Item {
                 tip: AiCompanionUi.voice.active ? Translation.tr("Stop voice conversation") : Translation.tr("Open conversation")
                 onClicked: AiCompanionUi.voice.active ? AiCompanionUi.voice.stop() : AiCompanionUi.transcript()
             }
+            Action {
+                text: "receipt_long"
+                visible: AiCompanionUi.voice.actionOutcome !== null
+                tip: Translation.tr("Show last action details")
+                onClicked: AiCompanionUi.voice.toggleOutcome()
+            }
             Action { text: "chat_bubble"; visible: AiCompanionUi.voice.active; tip: Translation.tr("Open conversation"); onClicked: AiCompanionUi.transcript() }
             Action {
                 text: "screenshot_region"
@@ -77,7 +85,7 @@ Item {
                 tip: Translation.tr("Attach screen region")
                 onClicked: AiCompanionUi.attachScreen()
             }
-            Action { text: "open_in_new"; tip: Translation.tr("Float on desktop"); onClicked: AiCompanionUi.undock() }
+            Action { text: "filter_none"; tip: Translation.tr("Float on desktop"); onClicked: AiCompanionUi.undock() }
             Action { text: "close"; tip: Translation.tr("Hide companion"); onClicked: AiCompanionUi.hide() }
         }
         StyledText {

@@ -343,7 +343,7 @@ FocusScope {
             }
 
             ClockIconButton {
-                symbol: "open_in_new"
+                symbol: "filter_none"
                 tooltip: Translation.tr("Open in Anki")
                 onClicked: root.openInAnki()
             }
@@ -431,7 +431,7 @@ FocusScope {
 
                         ClockButton {
                             label: Translation.tr("Open in Anki")
-                            symbol: "open_in_new"
+                            symbol: "filter_none"
                             variant: "text"
                             onClicked: root.openInAnki()
                         }
@@ -500,7 +500,7 @@ FocusScope {
 
                         ClockButton {
                             label: Translation.tr("Open in Anki")
-                            symbol: "open_in_new"
+                            symbol: "filter_none"
                             variant: "text"
                             onClicked: root.openInAnki()
                         }

@@ -93,7 +93,7 @@ Item {
                 contentItem: MaterialSymbol {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
-                    text: "open_in_new"
+                    text: "filter_none"
                     iconSize: Appearance.font.pixelSize.normal
                     color: Appearance.colors.colSubtext
                 }

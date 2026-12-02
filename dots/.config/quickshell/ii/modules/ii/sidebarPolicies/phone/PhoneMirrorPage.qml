@@ -532,7 +532,7 @@ Item {
                     onClicked: PhoneMirrorService.togglePower()
                 }
                 KeyButton {
-                    keyIcon: "open_in_new"
+                    keyIcon: "filter_none"
                     keyTip: Translation.tr("Open in a window")
                     onClicked: {
                         PhoneMirrorService.detachToWindow();

@@ -151,7 +151,7 @@ Item {
                 onClicked: SoundscapesService.surprise()
             }
             CornerButton {
-                glyph: "open_in_new"
+                glyph: "filter_none"
                 tip: Translation.tr("Open Soundscapes")
                 onClicked: GlobalStates.openSoundscapesApp("")
             }

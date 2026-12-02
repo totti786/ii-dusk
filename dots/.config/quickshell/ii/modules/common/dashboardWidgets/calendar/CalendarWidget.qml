@@ -1134,7 +1134,7 @@ Item {
                         onClicked: root.openCalendar()
                         contentItem: MaterialSymbol {
                             anchors.centerIn: parent
-                            text: "open_in_new"
+                            text: PanelFamily.nativeAppWindows ? "filter_none" : "open_in_new"
                             iconSize: 12
                             color: Appearance.colors.colSubtext
                         }

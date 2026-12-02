@@ -170,7 +170,7 @@ EasyEffectsSheet {
         }
 
         EasyEffectsButton {
-            symbol: "open_in_new"
+            symbol: "filter_none"
             label: Translation.tr("Open EasyEffects")
             onClicked: EasyEffects.openNativeWindow()
         }

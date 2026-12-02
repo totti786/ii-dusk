@@ -133,7 +133,7 @@ ExpressiveCardWidget {
 
         ActionRow {
             index: 0
-            symbol: phone.mirrorRunning ? "open_in_new" : "cast"
+            symbol: phone.mirrorRunning ? "filter_none" : "cast"
             shape: MaterialShape.Shape.Cookie9Sided
             label: phone.mirrorRunning ? Translation.tr("Show mirror") : (phone.mirrorLaunching ? Translation.tr("Starting mirror…") : Translation.tr("Mirror screen"))
             active: phone.mirrorRunning

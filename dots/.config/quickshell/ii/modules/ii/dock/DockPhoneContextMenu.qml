@@ -34,7 +34,7 @@ DockContextMenuBase {
         [
             {
                 id: "mirror",
-                icon: root.isRunning ? "open_in_new" : "cast",
+                icon: root.isRunning ? "filter_none" : "cast",
                 text: root.isRunning ? Translation.tr("Focus mirror") : Translation.tr("Open mirror"),
                 enabled: root.hasDevice
             },

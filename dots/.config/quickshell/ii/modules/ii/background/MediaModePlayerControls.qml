@@ -149,7 +149,7 @@ ColumnLayout {
         visible: !root.localSource
         Action {
             visible: root.player?.canRaise ?? false
-            symbol: "open_in_new"; label: Translation.tr("Show player")
+            symbol: "filter_none"; label: Translation.tr("Show player")
             onClicked: root.player.raise()
         }
         Action {

@@ -372,10 +372,12 @@ Item {
 
             readonly property bool active: MediatorService.nativeActive
                 && !MediatorService.nativePaused
-            // No play button while a stream is opening, so the spinner reads as loading, nor while a torrent
+            readonly property bool opening: MediatorService.streamResolving || MediatorService.nativeLoading
+                || (MediatorService.streamBusy && !MediatorService.nativeActive)
+            // No play button while a stream is opening, nor while a torrent
             // is being offered: it would start the last thing that did play
             readonly property bool paused: MediatorService.displayHasState && !MediatorService.directFailedStart
-                && !MediatorService.streamResolving
+                && !mediator.opening
                 && (!MediatorService.nativeActive || MediatorService.nativePaused)
             readonly property real buttonWidth: Math.round(root.diameter * 1.3)
             readonly property real progress: Math.max(0, Math.min(1,
@@ -409,7 +411,8 @@ Item {
                     progress: MediatorService.directFailedStart ? 0 : mediator.progress
                     chromeOpacity: 1 - Math.min(1, root.handOff / 0.2)
                     artSource: mediator.posterSource
-                    loading: MediatorService.streamResolving && !MediatorService.directFailedStart
+                    loading: !MediatorService.directFailedStart
+                        && (mediator.opening || (mediator.active && MediatorService.nativeBuffering))
                     icon: MediatorService.directFailedStart ? "error"
                         : (mediator.active ? "play_circle" : "movie")
                     primaryColor: Appearance.colors.colPrimary
@@ -425,8 +428,6 @@ Item {
                 width: mediator.buttonWidth
                 height: root.diameter - 8
                 enabled: root.interactive && mediator.paused && !root.glanceOnly
-                    && !MediatorService.streamResolving
-                    && !(MediatorService.streamBusy && !MediatorService.nativeActive)
                 readonly property real revealed: Math.max(0, Math.min(1,
                     (root.revealedWidth - playButton.x - playButton.width * 0.3)
                         / (playButton.width * 0.7)))

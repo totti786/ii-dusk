@@ -343,7 +343,7 @@ FocusScope {
                     EasyEffectsButton {
                         visible: EasyEffects.available
                         iconOnly: true
-                        symbol: "open_in_new"
+                        symbol: "filter_none"
                         label: Translation.tr("Open EasyEffects' own window")
                         onClicked: EasyEffects.openNativeWindow()
                     }

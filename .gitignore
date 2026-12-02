@@ -129,3 +129,8 @@ qmldir
 /dots/.config/quickshell/ii/scripts/gallery/gallery_helper
 /dots/.config/quickshell/ii/scripts/filemanager/fs_helper
 dots/.config/quickshell/ii/scripts/filemanager/fs_helper
+
+# Compiled binary — build it from ii-tilawa_src/ (see docs/tilawa-recite-handover.md)
+/dots/.config/quickshell/ii/scripts/quran/ii-tilawa
+/dots/.config/quickshell/ii/scripts/quran/.ii-tilawa.stamp
+/dots/.config/quickshell/ii/scripts/quran/ii-tilawa_src/target/

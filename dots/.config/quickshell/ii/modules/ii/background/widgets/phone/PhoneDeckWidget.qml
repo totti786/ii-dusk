@@ -160,7 +160,7 @@ ExpressiveCardWidget {
             width: group.mirrorWidth
             first: true
             enabled: phone.canMirror
-            symbol: phone.mirrorRunning ? "open_in_new" : "cast"
+            symbol: phone.mirrorRunning ? "filter_none" : "cast"
             label: phone.mirrorRunning ? Translation.tr("Focus") : (phone.mirrorLaunching ? Translation.tr("Starting") : Translation.tr("Mirror"))
             colFill: phone.mirrorRunning ? root.cardScheme.accentColor : root.cardScheme.pillFillColor
             colContent: phone.mirrorRunning ? root.cardScheme.onAccentColor : root.cardScheme.textColorOnPillFill

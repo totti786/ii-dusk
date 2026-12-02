@@ -216,7 +216,7 @@ MouseArea {
                             spacing: 8
 
                             MaterialSymbol {
-                                text: "open_in_new"
+                                text: "filter_none"
                                 iconSize: 18
                                 color: Appearance.colors.colOnPrimary
                             }

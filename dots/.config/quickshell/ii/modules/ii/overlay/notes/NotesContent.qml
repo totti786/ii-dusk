@@ -377,7 +377,7 @@ OverlayBackground {
             }
 
             HeaderButton {
-                symbol: "open_in_new"
+                symbol: "filter_none"
                 tooltip: Translation.tr("Open in Notes")
                 onClicked: root.openInApp(root.currentNoteId)
             }

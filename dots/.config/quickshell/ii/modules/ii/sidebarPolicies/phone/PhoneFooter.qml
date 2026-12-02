@@ -418,7 +418,7 @@ Rectangle {
                 : root.mirrorRunning ? Translation.tr("Stop") : Translation.tr("Open window")
             mainSymbol: !root._scrcpyPresent ? "download"
                 : root.embedEnabled ? "view_sidebar"
-                : root.mirrorRunning ? "stop" : "open_in_new"
+                : root.mirrorRunning ? "stop" : "filter_none"
             mainEnabled: !root._scrcpyPresent || root._deviceOnline
             showStop: root.mirrorEmbedded || (root.embedEnabled && root.mirrorRunning)
             settingsPage: "PhoneScrcpyPage.qml"
@@ -459,7 +459,7 @@ Rectangle {
                 { icon: "circle", label: Translation.tr("Home"), run: () => PhoneMirrorService.goHome() },
                 { icon: "crop_square", label: Translation.tr("Recent apps"), run: () => PhoneMirrorService.goRecents() }
             ] : []).concat([
-                { icon: "open_in_new", label: KdeConnectService.scrcpyRunning ? Translation.tr("Focus window") : Translation.tr("Window"),
+                { icon: "filter_none", label: KdeConnectService.scrcpyRunning ? Translation.tr("Focus window") : Translation.tr("Window"),
                   run: () => KdeConnectService.scrcpyRunning ? KdeConnectService.focusScrcpyWindow() : PhoneScrcpyService.openMirrorWindow() },
                 { icon: "keyboard", label: Translation.tr("Type"),
                   run: () => root.requestOpenSubPage(Qt.resolvedUrl("PhoneKeyboardPage.qml")) },

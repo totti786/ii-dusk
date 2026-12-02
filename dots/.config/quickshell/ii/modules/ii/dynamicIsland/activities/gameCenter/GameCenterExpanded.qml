@@ -101,7 +101,7 @@ Item {
         }
 
         CornerButton {
-            glyph: "open_in_new"
+            glyph: "filter_none"
             tip: Translation.tr("Open in Games")
             onClicked: GameCenterSession.openInGameCenter()
         }
