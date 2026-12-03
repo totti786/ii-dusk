@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Services.UPower
 import qs
@@ -132,6 +133,32 @@ QtObject {
         return "your pipeline: ears = " + ears + ", then whisper.cpp (" + (stt === "auto" ? "best installed model" : stt + " model")
             + ") transcribes it on this computer; you = Claude " + String(voice.fastModel ?? "haiku") + " for quick answers and instant commands, "
             + task + " for desktop tasks; voice = local Kokoro at " + Number(voice.speechSpeed ?? 1.25).toFixed(2) + "x speed (a cloud voice for non-Latin scripts)";
+    }
+
+    // ── Helpers that answer after the turn has ───────────────────────────────────
+    // The session helper says whether it worked; a refusal ("it is showing a permission prompt") is
+    // passed on to whoever asked instead of being lost.
+    property Component sessionRunner: Component {
+        Process {
+            id: runner
+            property var asker: null
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    let outcome = null;
+                    try { outcome = JSON.parse(text); } catch (e) {}
+                    if (!outcome || outcome.ok !== true)
+                        root.mediatorReported(root.clip(outcome?.error ?? "The coding session command failed.", 220), runner.asker, false);
+                }
+            }
+            onExited: Qt.callLater(() => runner.destroy())
+        }
+    }
+    function sessionCommand(args): void {
+        root.sessionRunner.createObject(root, {
+            asker: root.actionAsker,
+            command: ["python3", Quickshell.shellPath("scripts/ai/agent_sessions.py")].concat(args),
+            running: true
+        });
     }
 
     // ── Actions ──────────────────────────────────────────────────────────────────
@@ -359,17 +386,22 @@ QtObject {
             const op = String(args[0] ?? "");
             const tool = String(args[1] ?? "");
             const id = String(args[2] ?? "");
-            if (!["send", "stop", "focus"].includes(op)) return root.no("unknown session action");
+            if (!["send", "stop", "focus", "start"].includes(op)) return root.no("unknown session action");
             if (!["claude", "codex", "opencode"].includes(tool)) return root.no("unknown coding tool");
-            const script = Quickshell.shellPath("scripts/ai/agent_sessions.py");
+            const text = args.slice(3).join(" ").trim();
             if (op === "send") {
-                const text = args.slice(3).join(" ").trim();
                 if (text.length === 0) return root.no("nothing to send");
-                Quickshell.execDetached(["python3", script, "send", tool, id, text]);
-                return root.ok("Sent to " + tool);
+                root.sessionCommand(["send", tool, id, text]);
+                return root.ok("Sending to " + tool);
             }
-            Quickshell.execDetached(["python3", script, op === "stop" ? "interrupt" : "focus", tool, id]);
-            return root.ok((op === "stop" ? "Stopped " : "Showing ") + tool);
+            if (op === "start") {
+                // `id` is the directory here; the helper checks that it exists.
+                if (!id.startsWith("/")) return root.no("which directory?");
+                root.sessionCommand(text.length > 0 ? ["start", tool, id, text] : ["start", tool, id]);
+                return root.ok("Starting " + tool);
+            }
+            root.sessionCommand([op === "stop" ? "interrupt" : "focus", tool, id]);
+            return root.ok((op === "stop" ? "Stopping " : "Showing ") + tool);
         },
         // The shell's own apps. One table (AiCompanionApps) also serves the assistant's
         // `app_open` tool, so a spoken name and a model's choice take the same route.
@@ -499,7 +531,7 @@ QtObject {
         const name = String(verb);
         if (root.settings.actions === false) return root.no("actions are off");
         if (!Object.prototype.hasOwnProperty.call(root.table, name)) return root.no("unknown action " + root.clip(name, 20));
-        const mustConfirm = root.needsConfirm.includes(name) || (name === "session" && ["send", "stop"].includes(String(args?.[0])));
+        const mustConfirm = root.needsConfirm.includes(name) || (name === "session" && ["send", "stop", "start"].includes(String(args?.[0])));
         if (mustConfirm && confirmed !== true) return root.no(name + " needs the user's confirmation");
         try {
             root.actionAsker = asker;

@@ -49,6 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import voice_rules  # noqa: E402
+import voice_sessions  # noqa: E402
 
 MODEL = os.environ.get("II_VOICE_MODEL", "haiku")
 IDLE_EXIT = float(os.environ.get("II_VOICE_IDLE", "900"))
@@ -184,6 +185,8 @@ class Model:
         self.language = os.environ.get("II_VOICE_LANGUAGE", "en")
         self.rules_enabled = os.environ.get("II_VOICE_RULES", "1") != "0"
         self.screen = False   # automatic screen capture: off until the shell's config op allows it
+        self.talk = voice_sessions.Memory()   # which coding session "it" means, and an open "which one?"
+        self.proposed = None  # a session request the model asked for in this turn
 
     def scope(self, session):
         if self.session != session:
@@ -192,6 +195,7 @@ class Model:
 
     def reset(self):
         self.pending = None
+        self.talk = voice_sessions.Memory()
         self.stop()
 
     def configure(self, command):
@@ -258,33 +262,58 @@ class Model:
         self.process.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
         self.process.stdin.flush()
 
-    def prepare_session(self, hit):
-        """A command for a coding session names a tool, not a session: find the session now, so what the user
-        is asked to confirm, and what then runs, is one concrete session. `refused` is what to say when
-        there is nothing to do."""
-        import agent_sessions
-        op, tool = hit["actions"][0][1][0], hit["actions"][0][1][1]
-        label = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode"}.get(tool, tool)
+    def finish(self, ident, outcome, began, via="", target=""):
+        """Emit what a rule or a session request came to: actions now, or a question that waits for yes."""
+        elapsed = int((time.monotonic() - began) * 1000)
+        if outcome.get("confirm"):
+            # The yes is waited for after the question has been heard, and a message read back can be long.
+            wait = CONFIRM_SECONDS + (0 if via == "typed" else len(outcome["say"]) / 14.0)
+            self.pending = {"actions": outcome["actions"], "until": time.monotonic() + wait,
+                            "done": outcome.get("done") or voice_rules.CONFIRMED_DONE.get(outcome["actions"][0][0], "Done."),
+                            "via": via, "target": target if outcome["actions"][0][0] == "close" else ""}
+            emit({"event": "done", "id": ident, "text": outcome["say"], "firstTokenMs": 0, "rule": True,
+                  "confirm": True, "totalMs": elapsed})
+            return
+        for verb, args in outcome["actions"]:
+            emit({"event": "action", "id": ident, "verb": verb, "args": args})
+        # No delta: the shell chimes or speaks `text` itself once the actions ran.
+        emit({"event": "done", "id": ident, "text": outcome["say"], "firstTokenMs": 0, "rule": True,
+              "totalMs": elapsed})
+
+    def ask_sessions(self, ident, text, hit, context, via, target, began):
+        """Sentences about one coding session. A plain command (`hit`) keeps its meaning unless the sentence
+        names a session outright. True when it was answered."""
+        if "sessions" in RULES_OFF:
+            return False
+        chosen = self.talk.answer_choice(text)
+        if chosen:
+            request, session = chosen
+            self.finish(ident, voice_sessions.act(request["op"], session, request, self.talk), began, via, target)
+            return True
+        if hit is not None and hit["actions"] and hit["actions"][0][0] == "session":
+            # "show claude", "stop codex": a tool and no name.
+            args = hit["actions"][0][1]
+            request = voice_sessions.parse(text) or {
+                "op": args[0], "tool": args[1], "hint": "", "strength": "strong",
+                "text": args[3] if len(args) > 3 else ""}
+        elif hit is not None and hit.get("info", "").startswith("sessions"):
+            return False
+        else:
+            request = voice_sessions.parse(text)
+            if request is None:
+                return False
+            # Another rule understood the sentence: only words that plainly say "session" override it.
+            if hit is not None and request["strength"] not in ("strong", "pronoun"):
+                return False
         try:
-            session = agent_sessions.resolve(tool)
-        except Exception:
-            session = None
-        if not session:
-            return {**hit, "refused": f"No {label} session is running."}
-        name = agent_sessions.clip(session["name"], 50)
-        can_send = tool in ("claude", "opencode")
-        if op == "focus":
-            if not session.get("pid"):
-                return {**hit, "refused": f"The {label} session \"{name}\" has no window to show."}
-            return {**hit, "actions": [("session", ["focus", tool, session["id"]])], "say": f"Showing {name}."}
-        if not can_send:
-            return {**hit, "refused": f"I can read {label} sessions but cannot send to them yet."}
-        if op == "send":
-            text = hit["actions"][0][1][3]
-            return {**hit, "actions": [("session", ["send", tool, session["id"], text])],
-                    "say": f"Send that to your {label} session \"{name}\"? Say yes to confirm.", "done": "Sent."}
-        return {**hit, "actions": [("session", ["stop", tool, session["id"]])],
-                "say": f"Stop your {label} session \"{name}\"? Say yes to confirm.", "done": "Stopped."}
+            outcome = voice_sessions.respond(request, self.talk, context)
+        except Exception as error:
+            emit({"event": "error", "id": ident, "message": "Could not read the coding sessions: " + str(error)[:160]})
+            return True
+        if outcome is None:
+            return False
+        self.finish(ident, outcome, began, via, target)
+        return True
 
     def ask_rules(self, ident, text, context="", via="", target=""):
         """The commonest commands never reach the model. True when one was answered."""
@@ -308,14 +337,12 @@ class Model:
                       "totalMs": int((time.monotonic() - began) * 1000)})
                 return True
         hit = voice_rules.match(text, RULES_OFF, RULES_CUSTOM, RULES_LEARNED)
+        if self.ask_sessions(ident, text, hit, context, via, target, began):
+            return True
         if hit is None:
             return False
         if hit["actions"] and hit["actions"][0][0] == "session":
-            hit = self.prepare_session(hit)
-            if "refused" in hit:
-                emit({"event": "done", "id": ident, "text": hit["refused"], "firstTokenMs": 0, "rule": True,
-                      "totalMs": int((time.monotonic() - began) * 1000)})
-                return True
+            return False
         if hit.get("info"):
             answer = voice_rules.answer_info(hit["info"], context)
             if not answer:
@@ -323,18 +350,7 @@ class Model:
             emit({"event": "done", "id": ident, "text": answer, "firstTokenMs": 0, "rule": True,
                   "totalMs": int((time.monotonic() - began) * 1000)})
             return True
-        if hit.get("confirm"):
-            self.pending = {"actions": hit["actions"], "until": time.monotonic() + CONFIRM_SECONDS,
-                            "done": hit.get("done") or voice_rules.CONFIRMED_DONE.get(hit["actions"][0][0], "Done."),
-                            "via": via, "target": target if hit["actions"][0][0] == "close" else ""}
-            emit({"event": "done", "id": ident, "text": hit["say"], "firstTokenMs": 0, "rule": True, "confirm": True,
-                  "totalMs": int((time.monotonic() - began) * 1000)})
-            return True
-        for verb, args in hit["actions"]:
-            emit({"event": "action", "id": ident, "verb": verb, "args": args})
-        # No delta: the shell chimes or speaks `text` itself once the actions ran.
-        emit({"event": "done", "id": ident, "text": hit["say"], "firstTokenMs": 0, "rule": True,
-              "totalMs": int((time.monotonic() - began) * 1000)})
+        self.finish(ident, hit, began, via, target)
         return True
 
     def ask(self, ident, text, cancelled, context="", quick=True, via="", session="", target="", remote_context="",
@@ -349,8 +365,24 @@ class Model:
             return
         self.start()
         began = time.monotonic()
+        if "sessions" not in RULES_OFF:
+            try:
+                lines = voice_sessions.remote_lines(text)
+            except Exception:
+                lines = ""
+            if lines:
+                remote_context = (str(remote_context or "") + "\n" + lines).strip()
         self.send(compose(text, remote_context, via))
-        if self.turn(ident, began, cancelled) != "look":
+        outcome = self.turn(ident, began, cancelled)
+        if outcome == "session":
+            request, self.proposed = self.proposed, None
+            answer = None
+            if request and "sessions" not in RULES_OFF:
+                answer = voice_sessions.respond(request, self.talk, context)
+            self.finish(ident, answer or voice_sessions.say("I couldn't work out which session you mean."),
+                        began, via, target)
+            return
+        if outcome != "look":
             return
         # Both the setting and this turn must allow it: the shell withholds the latter on the lock screen.
         if not (self.screen and screen):
@@ -375,6 +407,7 @@ class Model:
     def turn(self, ident, began, cancelled):
         """Read one bounded model response. Returns "look" when it asks to see the screen."""
         answer, first, settled, escalating, looking = "", None, False, False, False
+        self.proposed = None
         last_progress = began
         spoken = 0
 
@@ -391,9 +424,13 @@ class Model:
                     escalating = True
                 elif name == "LOOK":
                     looking = True
+                elif name == "DO" and args and args[0].lower() == "session":
+                    # Never run from the model directly: it goes through the same checks and the same
+                    # spoken yes as the user's own words.
+                    self.proposed = voice_sessions.proposal(args[1:])
                 elif name == "DO" and args:
                     emit({"event": "action", "id": ident, "verb": args[0].lower(), "args": args[1:], "source": "model"})
-            if rest and not escalating and not looking:
+            if rest and not escalating and not looking and not self.proposed:
                 spoken += 1
                 emit({"event": "delta", "id": ident, "text": clean(rest)})
 
@@ -434,7 +471,7 @@ class Model:
                     answer += piece
                     if not settled:
                         settle(False)
-                    elif not escalating and not looking:
+                    elif not escalating and not looking and not self.proposed:
                         spoken += 1
                         emit({"event": "delta", "id": ident, "text": clean(piece)})
             elif kind == "result":
@@ -453,6 +490,8 @@ class Model:
                     return None
                 if looking:
                     return "look"
+                if self.proposed:
+                    return "session"
                 _, rest, _ = parse_head(answer)
                 final = clean(rest if rest else answer if not answer.lstrip().startswith("[[") else "").strip()
                 emit({"event": "done", "id": ident, "text": final, "firstTokenMs": first,

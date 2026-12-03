@@ -1016,11 +1016,26 @@ Scope {
         }
     }
     function toolLabel(tool) { return ({claude: "Claude", codex: "Codex", opencode: "OpenCode"})[tool] ?? tool; }
+    // One reminder for a session that has been waiting this long.
+    readonly property int sessionNudgeMs: 10 * 60 * 1000
+    property var sessionWaiting: ({})
     function noteSessions(list) {
         const next = {};
+        const waiting = {};
         for (const item of list) {
             const key = item.tool + ":" + item.id;
             next[key] = item.status;
+            if (item.status === "waiting") {
+                // Sessions already waiting when the shell started are not nagged about.
+                const entry = root.sessionWaiting[key] ?? {since: Date.now(), nudged: !root.sessionBaseline};
+                if (!entry.nudged && Date.now() - entry.since >= root.sessionNudgeMs) {
+                    entry.nudged = true;
+                    const title = String(item.name).slice(0, 50);
+                    root.raiseSessionAlert("question", root.toolLabel(item.tool) + " \"" + title + "\" has been waiting for ten minutes.",
+                        Translation.tr("%1 \"%2\" has been waiting for ten minutes.").arg(root.toolLabel(item.tool)).arg(title));
+                }
+                waiting[key] = entry;
+            }
             const before = root.sessionStates[key];
             if (!root.sessionBaseline || before === undefined || before === item.status) continue;
             const name = String(item.name).slice(0, 50);
@@ -1033,6 +1048,7 @@ Scope {
                     Translation.tr("%1 \"%2\" finished.").arg(root.toolLabel(item.tool)).arg(name));
         }
         root.sessionStates = next;
+        root.sessionWaiting = waiting;
         root.sessionBaseline = true;
     }
     // `why` comes from agent_sessions.py as an English phrase.

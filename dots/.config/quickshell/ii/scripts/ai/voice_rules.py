@@ -144,7 +144,7 @@ ACTION_HELP = (
     ("panel settings open", "settings, sidebar, cheatsheet, apps, power, clipboard, mixer; then open or close"),
     ("window fullscreen", "also float, pin, move 3, focus firefox"),
     ("kitten play", "also pet, come, hop, trick, sleep, yawn, hide, laser, stop"),
-    ("session focus claude", "bring a coding session's terminal forward: claude, codex or opencode; sending text to one or stopping it needs the user's spoken yes, so use the rules for that"),
+    ("session focus claude", "a coding session, by tool or by name from the coding sessions list: session focus <name>, session read <name>, session send <name> :: <message>, session stop <name>, session start <claude|codex|opencode> <directory> :: <first message>. Reply with the marker alone: the shell reads send, stop and start back and waits for the user's yes. Only when the user's own words ask for it"),
     ("app music", "the shell's own apps: music, files, camera, calendar, mediator, books, notes, anki, youtube, wikipedia, settings, torrents, downloads, health, usage, clock, weather, monitor, mixer, games; an optional tab, path or query follows"),
     ("files ~/Downloads", "the file manager at a folder"),
     ("music play lofi beats", "also search, open, next, previous, toggle"),
