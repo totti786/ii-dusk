@@ -28,6 +28,26 @@ Item {
         return (s / 1073741824).toFixed(2) + " GiB";
     }
 
+    function duration(seconds: real): string {
+        if (seconds < 60)
+            return Translation.tr("%1 s").arg(Math.max(1, Math.round(seconds)));
+        if (seconds < 3600)
+            return Translation.tr("%1 min").arg(Math.round(seconds / 60));
+        return Translation.tr("%1 h").arg((seconds / 3600).toFixed(1));
+    }
+
+    function progressLine(job: var): string {
+        if (job.total <= 1)
+            return job.current;
+        let line = root.bytes(job.done) + " / " + root.bytes(job.total);
+        if (job.speed > 0) {
+            line += "  ·  " + root.bytes(job.speed) + "/s";
+            if (job.total > job.done)
+                line += "  ·  " + Translation.tr("%1 left").arg(root.duration((job.total - job.done) / job.speed));
+        }
+        return line;
+    }
+
     Column {
         id: col
         width: parent.width
@@ -91,7 +111,7 @@ Item {
                         Layout.fillWidth: true
                         text: job.modelData.state === "error" ? job.modelData.message
                             : job.finished ? job.modelData.message
-                            : (job.modelData.total > 1 ? root.bytes(job.modelData.done) + " / " + root.bytes(job.modelData.total) + (job.modelData.speed > 0 ? "  ·  " + root.bytes(job.modelData.speed) + "/s" : "") : job.modelData.current)
+                            : root.progressLine(job.modelData)
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         color: ClockStyle.colSubtext
                         elide: Text.ElideMiddle
