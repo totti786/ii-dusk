@@ -29,8 +29,9 @@ ApplicationWindow {
     visible: true
     width: Math.min(1600, Math.round((Screen.width || 1920) * 0.88))
     height: Math.min(900, Math.round((Screen.height || 1080) * 0.84))
-    minimumWidth: 880
-    minimumHeight: 560
+    // Never larger than a small screen can show
+    minimumWidth: Math.min(880, Math.round((Screen.width || 1920) * 0.65))
+    minimumHeight: Math.min(560, Math.round((Screen.height || 1080) * 0.65))
     title: "File Manager"
     // Mirror the whole window for right-to-left languages
     contentItem.LayoutMirroring.enabled: Translation.isRtl

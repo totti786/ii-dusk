@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import qs.modules.common
 import qs.modules.common.functions
 import qs.services
+import qs.services.notes
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -126,9 +127,37 @@ Singleton {
     /// is closed is not lost.
     property string notesAppPendingNote: ""
 
-    function openNotes(noteId = "") {
-        root.notesAppPendingNote = String(noteId ?? "");
-        root.notesAppOpen = true;
+    /// Standalone Notes app (apps/notes.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS while NotesService stays active in the shell
+    /// for desktop widgets, overlay, search, reminders, IPC capture/trash/list, and AI.
+    function openNotes(noteId = ""): void {
+        if (!(Config.options?.notes?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/notes.qml");
+        // The id goes into a command string, so nothing a shell could read as syntax gets through
+        const cleanNote = String(noteId ?? "").replace(/[^A-Za-z0-9_.-]/g, "");
+        const floating = Config.options?.notes?.openFloating ?? true;
+        const launchScript = root._appLaunchScript("II_NOTES_INITIAL_NOTE=$NOTE", floating, "[float; center]");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; NOTE=\"$2\"; qs -p \"$ENTRY\" ipc call notes open \"$NOTE\" >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, cleanNote
+        ]);
+    }
+
+    function closeNotesApp(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/notes.qml"), "ipc", "call", "notes", "quit"]);
+    }
+
+    function toggleNotesApp(): void {
+        if (!(Config.options?.notes?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/notes.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call notes quit >/dev/null 2>&1 || qs -c ii ipc call notes open >/dev/null 2>&1",
+            "--", entry
+        ]);
     }
 
     /// The clock app window. Built on demand and destroyed on close, like the notes app.
@@ -576,7 +605,7 @@ Singleton {
         // Only encoded values go into a command string: a file or folder name must never be
         // read as shell syntax
         const env = "II_GALLERY_INITIAL_TAB=" + root._launchArg(cleanTab) + " II_GALLERY_INITIAL_PATH_URI=" + root._launchArg(cleanPath);
-        const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1240 780]");
+        const launchScript = root._appLaunchScript(env, floating, "[float; center]");
         // A window that is already open may be on another workspace: bring it forward
         const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(Gallery)$\" })' >/dev/null 2>&1";
         if (cleanPath.length > 0) {
@@ -657,7 +686,7 @@ Singleton {
         const cleanPath = String(path ?? "").trim();
         const floating = Config.options?.fileManagerApp?.openFloating ?? false;
         const env = "II_FILEMANAGER_INITIAL_PATH_URI=" + root._launchArg(cleanPath);
-        const launchScript = root._appLaunchScript(env, floating, "[float; center; size 1440 860]");
+        const launchScript = root._appLaunchScript(env, floating, "[float; center]");
         const ipcMethod = newTab ? "openTab" : "open";
         // A window that is already open may be on another workspace: bring it forward
         const focus = "hyprctl dispatch 'hl.dsp.focus({ window = \"title:^(File Manager)$\" })' >/dev/null 2>&1";
@@ -671,7 +700,7 @@ Singleton {
     /// Super+E: closes the standalone app if it is running, else opens it
     function toggleStandaloneFileManagerApp(): void {
         const floating = Config.options?.fileManagerApp?.openFloating ?? false;
-        const launchScript = root._appLaunchScript("II_FILEMANAGER_INITIAL_PATH_URI=", floating, "[float; center; size 1440 860]");
+        const launchScript = root._appLaunchScript("II_FILEMANAGER_INITIAL_PATH_URI=", floating, "[float; center]");
         Quickshell.execDetached([
             "bash", "-c",
             "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call filemanager quit >/dev/null 2>&1 || { " + launchScript + "; }",
@@ -2891,6 +2920,101 @@ Singleton {
         name: "clockClose"
         description: "Closes the standalone Clock app"
         onPressed: root.closeClockApp()
+    }
+
+    IpcHandler {
+        target: "notes"
+
+        function open(): void {
+            root.openNotes("");
+        }
+
+        function openNote(noteId: string): void {
+            root.openNotes(String(noteId ?? ""));
+        }
+
+        function close(): void {
+            root.closeNotesApp();
+        }
+
+        function quit(): void {
+            root.closeNotesApp();
+        }
+
+        function toggle(): void {
+            root.toggleNotesApp();
+        }
+
+        function capture(text: string): string {
+            const result = NotesService.create("", String(text ?? ""), null);
+            return result.ok ? "ok" : String(result.error ?? "failed");
+        }
+
+        function trash(noteId: string): string {
+            return NotesService.deleteNote(String(noteId ?? "")) ? "ok" : "unknownNote";
+        }
+
+        function list(): string {
+            return NotesService.notes
+                .map(note => `${note.id}\t${note.title}`)
+                .join("\n");
+        }
+
+        function setState(key: string, valueJson: string): void {
+            const clean = String(key ?? "").trim();
+            if (!clean || !Persistent.ready || !Persistent.states.notes)
+                return;
+            let val;
+            try {
+                val = JSON.parse(valueJson);
+            } catch (e) {
+                return;
+            }
+            if (Persistent.states.notes[clean] !== undefined)
+                Persistent.states.notes[clean] = val;
+        }
+
+        function toggleDriveBackup(): void {
+            NotesSync.toggleDriveBackup();
+        }
+
+        function toggleDictation(): void {
+            DictationService.toggle();
+        }
+    }
+
+    IpcHandler {
+        target: "aiTask"
+
+        function info(): string {
+            return Ai.aiTaskInfo();
+        }
+
+        function start(taskId: string, specPath: string): string {
+            return Ai.startBridgeTask(String(taskId ?? ""), String(specPath ?? ""));
+        }
+
+        function cancel(taskId: string): string {
+            return Ai.cancelBridgeTask(String(taskId ?? ""));
+        }
+    }
+
+    GlobalShortcut {
+        name: "notesOpen"
+        description: "Opens the standalone Notes app"
+        onPressed: root.openNotes("")
+    }
+
+    GlobalShortcut {
+        name: "notesToggle"
+        description: "Toggles the standalone Notes app"
+        onPressed: root.toggleNotesApp()
+    }
+
+    GlobalShortcut {
+        name: "notesClose"
+        description: "Closes the standalone Notes app"
+        onPressed: root.closeNotesApp()
     }
 
     IpcHandler {

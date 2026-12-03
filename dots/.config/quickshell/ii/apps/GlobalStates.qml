@@ -22,6 +22,7 @@ Singleton {
     property bool islandDashboardOpen: false
     property bool modesOpen: false
     property bool notesAppOpen: false
+    property string notesAppPendingNote: ""
     property bool notesOpen: false
     property string timetableRequestedDate: ""
     property int timetableNavigationRequest: 0

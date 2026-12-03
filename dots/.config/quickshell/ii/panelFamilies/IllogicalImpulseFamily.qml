@@ -99,12 +99,6 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/cheatsheet/Cheatsheet.qml")
     }
     PanelUrlLoader {
-        // The Scope stays loaded so the keybind and the IPC target exist; the window
-        // itself is built by the loader inside, when somebody asks for it.
-        extraCondition: Config.options.notes.enable
-        panelUrl: Qt.resolvedUrl("../modules/ii/notes/NotesApp.qml")
-    }
-    PanelUrlLoader {
         // Multi-provider weather window; the Scope holds the keybind and IPC target.
         extraCondition: Config.options.weatherApp?.enable ?? true
         panelUrl: Qt.resolvedUrl("../modules/ii/weather/WeatherApp.qml")

@@ -7741,6 +7741,7 @@ Singleton {
 
             property JsonObject media: JsonObject {
                 property bool filterDuplicatePlayers: true
+                property bool showUntaggedMedia: true
                 property string priorityPlayer: ""
                 property bool preferMusicPlayers: false
                 property bool dynamicAlbumColors: true
@@ -7892,6 +7893,7 @@ Singleton {
              */
             property JsonObject notes: JsonObject {
                 property bool enable: true
+                property bool openFloating: true
                 /**
                  * The defaults a new note starts from, and the one timing the editor has.
                  *

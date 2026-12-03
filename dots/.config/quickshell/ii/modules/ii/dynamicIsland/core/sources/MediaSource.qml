@@ -16,19 +16,12 @@ ContinuousSource {
     activityId: "media"
 
     condition: {
-        // The raw fields, not the translated fallback in activeTrack: with a non-English
-        // locale "Unknown Title"/"Unknown Artist" never match the English literals, and a
-        // placeholder is exactly what must not count as a track.
         const player = MprisController.activePlayer;
-        if (player === null)
-            return false;
         // Mediator's own playback has its own bubble; a second one for the same player is a duplicate
         const own = MediatorService.nativeMprisPlayer;
-        if (own && MediatorService.nativePillVisible && String(own.dbusName ?? "") === String(player.dbusName ?? ""))
+        if (player !== null && own && MediatorService.nativePillVisible && String(own.dbusName ?? "") === String(player.dbusName ?? ""))
             return false;
-        const title = player.trackTitle ?? "";
-        const artist = player.trackArtist ?? "";
-        return title !== "" || artist !== "";
+        return MprisController.hasRecognizedTrack(player);
     }
 
     // A track change is an accent on an activity that is already present, not a new
