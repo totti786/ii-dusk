@@ -1786,10 +1786,19 @@ plan_helper_rebuild() {
     return 0
 }
 
+qt_hook_stamp() {
+    cat "$1/scripts/quickshell-guard/ii-quickshell-qt.hook" \
+        "$1/scripts/quickshell-guard/quickshell-qt-check.sh" 2>/dev/null | sha256sum | cut -c1-16
+}
+
+decline_qt_hook() {
+    mkdir -p "$SETUP_STATE_DIR" && printf '%s\n' "$1" >"$SETUP_STATE_DIR/qt-hook-declined"
+}
+
 # offer_qt_hook <target_dir> — offer the pacman hook that says, during the update
 # itself, when a Qt update leaves Quickshell needing a rebuild: the running shell
 # keeps working until it restarts, so that is the moment to rebuild (the shell
-# offers it). Default yes (it only reads and warns), asked once: a "no" is remembered, and Settings can
+# offers it). Default yes (it only reads and warns), asked once: a "no" is remembered until the hook changes, and Settings can
 # install it later. An installed hook from an older ii is updated after asking.
 offer_qt_hook() {
     local script="$1/scripts/quickshell-guard/install-hook.sh" status
@@ -1798,19 +1807,25 @@ offer_qt_hook() {
     status="$(bash "$script" status 2>/dev/null)"
     case "$status" in
     installed | unsupported | "") return 0 ;;
-    missing) [[ -f "$declined" ]] && return 0 ;;
     esac
+    # A "no" holds until the hook this version ships is a different one.
+    local shipped
+    shipped="$(qt_hook_stamp "$1")"
+    [[ -f "$declined" && "$(<"$declined")" == "$shipped" ]] && return 0
     [[ "$OPT_ASSUME_YES" == true || ! -t 0 ]] && {
         ui_note "Recommended: Settings > System Health can install a pacman hook that warns when Quickshell needs a rebuild for a new Qt."
         return 0
     }
     if [[ "$status" == outdated ]]; then
-        ui_confirm "Update the pacman hook that checks Quickshell after Qt updates?" yes || return 0
+        if ! ui_confirm "Update the pacman hook that checks Quickshell after Qt updates?" yes; then
+            decline_qt_hook "$shipped"
+            return 0
+        fi
     else
         ui_note "After a Qt update, Quickshell needs a rebuild or the shell may not start."
         ui_note "A pacman hook can say so during the update, and the running shell then offers the rebuild."
         if ! ui_confirm "Install it? Recommended (Settings can remove it)" yes; then
-            mkdir -p "$SETUP_STATE_DIR" && : >"$declined"
+            decline_qt_hook "$shipped"
             return 0
         fi
     fi

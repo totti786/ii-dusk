@@ -116,6 +116,17 @@ plan_helper_rebuild "$HOME/stage"; echo "FETCH=${HELPERS_TO_FETCH[*]}" """
         self.assertNotIn("ASKED", out)
         self.assertIn("FETCH=sni_watcher", out)
 
+    def test_a_declined_hook_stays_declined_until_it_changes(self):
+        body = """g="$HOME/ii/scripts/quickshell-guard"; mkdir -p "$g"
+echo 'echo outdated' >"$g/install-hook.sh"; echo one >"$g/ii-quickshell-qt.hook"; : >"$g/quickshell-qt-check.sh"
+offer() { OPT_ASSUME_YES=false; offer_qt_hook "$HOME/ii" </dev/ptmx; }
+offer; echo SECOND; offer; echo CHANGED; echo two >"$g/ii-quickshell-qt.hook"; offer"""
+        first, rest = self.run_script(body).split("SECOND")
+        second, changed = rest.split("CHANGED")
+        self.assertIn("ASKED", first)
+        self.assertNotIn("ASKED", second)
+        self.assertIn("ASKED", changed)
+
     def test_preferences_keep_false_apart_from_unset(self):
         out = self.run_script('echo "[$(read_pref replaceHyprConfig)][$(read_pref missing)]"',
                               update={"replaceHyprConfig": False})
