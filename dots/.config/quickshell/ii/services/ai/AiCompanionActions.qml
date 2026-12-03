@@ -603,13 +603,18 @@ QtObject {
             const op = String(args[0] ?? "");
             const tool = String(args[1] ?? "");
             const id = String(args[2] ?? "");
-            if (!["send", "stop", "focus", "start"].includes(op)) return root.no("unknown session action");
+            if (!["send", "stop", "focus", "start", "answer"].includes(op)) return root.no("unknown session action");
             if (!["claude", "codex", "opencode"].includes(tool)) return root.no("unknown coding tool");
             const text = args.slice(3).join(" ").trim();
             if (op === "send") {
                 if (text.length === 0) return root.no("nothing to send");
                 root.sessionCommand(["send", tool, id, text]);
                 return root.ok("Sending to " + tool);
+            }
+            if (op === "answer") {
+                if (!/^[1-9]$/.test(String(args[3] ?? ""))) return root.no("which option?");
+                root.sessionCommand(["answer", tool, id, String(args[3]), args.slice(4).join(" ")]);
+                return root.ok("Answering " + tool);
             }
             if (op === "start") {
                 // `id` is the directory here; the helper checks that it exists.
@@ -748,7 +753,7 @@ QtObject {
         const name = String(verb);
         if (root.settings.actions === false) return root.no("actions are off");
         if (!Object.prototype.hasOwnProperty.call(root.table, name)) return root.no("unknown action " + root.clip(name, 20));
-        const mustConfirm = root.needsConfirm.includes(name) || (name === "session" && ["send", "stop", "start"].includes(String(args?.[0])));
+        const mustConfirm = root.needsConfirm.includes(name) || (name === "session" && ["send", "stop", "start", "answer"].includes(String(args?.[0])));
         if (mustConfirm && confirmed !== true) return root.no(name + " needs the user's confirmation");
         try {
             root.actionAsker = asker;

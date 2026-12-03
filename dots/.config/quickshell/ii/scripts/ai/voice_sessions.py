@@ -87,6 +87,11 @@ def parse(raw):
                     r"|(?:does )?(?:any|anyone|anything|any of them|any agent|any session) (?:need|waiting for|want)s? me", t):
         return {"op": "waiting", "strength": "strong"}
 
+    # Picking an option of the question just read out.
+    if re.fullmatch(r"(?:pick|choose|select|go with|answer(?: with)?) (?:the )?(?:(?:option|number|choice) )?.{1,60}", t):
+        return {"op": "choose", "tool": "", "hint": "", "strength": "pronoun",
+                "text": re.sub(r"^answer(?: with)? ", "", t)}
+
     found = parse_start(said)
     if found:
         return found
@@ -195,12 +200,42 @@ def called(session):
     return f"{agent_sessions.LABELS.get(session['tool'], session['tool'])} session \"{agent_sessions.short_name(session)}\""
 
 
+def chosen_option(session, spoken):
+    """The option number the words name ("2", "the second one", "green"), or None."""
+    options = session.get("options") or []
+    if not options or not session.get("simple"):
+        return None
+    t = voice_rules.normalise(spoken)
+    t = re.sub(r"^(?:(?:pick|choose|select|take|go with|use|answer) )?(?:(?:the )?(?:option|number|choice) )?(?:the )?", "", t)
+    t = re.sub(r" (?:option|1|one|please)$", "", t) if len(t.split()) > 1 else t
+    order = {"first": 1, "second": 2, "third": 3, "fourth": 4, "last": len(options)}
+    number = int(t) if t.isdigit() else order.get(t)
+    if number is None:
+        said = voice_rules.normalise(spoken)
+        said = re.sub(r"^(?:pick|choose|select|take|go with|use|answer) (?:the )?", "", said)
+        named = [i for i, label in enumerate(options, 1) if voice_rules.normalise(label) in (said, t)]
+        number = named[0] if len(named) == 1 else None
+    return number if number and 1 <= number <= len(options) else None
+
+
+def answer(session, number):
+    label = session["options"][number - 1]
+    return confirmation([("session", ["answer", session["tool"], session["id"], str(number), label])],
+                        f"Answer your {called(session)} with option {number}, \"{label}\"? Say yes to confirm.", "Answered.")
+
+
 def act(op, session, req, memory):
     """The outcome of `op` on one settled session."""
     memory.remember(session)
     tool, ident = session["tool"], session["id"]
     if op == "read":
         return say(agent_sessions.spoken_detail(session))
+    if op in ("send", "choose"):
+        number = chosen_option(session, req.get("text", ""))
+        if number:
+            return answer(session, number)
+        if op == "choose":
+            return say("That is not one of its options. " + agent_sessions.spoken_detail(session))
     if op == "focus":
         if not session.get("pid"):
             return say(f"I cannot tell which window the {called(session)} is in.")
@@ -293,6 +328,11 @@ def respond(req, memory, context="", sessions=None):
         return start(req, found[0])
     if strength == "pronoun":
         session = memory.recalled(sessions)
+        if op == "choose" and not (session and session.get("options")):
+            # Nothing was read out: if exactly one session is asking, that is the one. Otherwise the
+            # sentence was about something else ("choose a wallpaper").
+            asking = [s for s in sessions if s.get("options") and s.get("simple")]
+            session = asking[0] if len(asking) == 1 and chosen_option(asking[0], req.get("text", "")) else None
         if not session:
             return None
         return act(op, session, req, memory)

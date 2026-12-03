@@ -9,6 +9,7 @@ records and calls the local server OpenCode already runs.
     agent_sessions.py detail <tool> <id>      JSON: the same plus the last few messages
     agent_sessions.py send <tool> <id> <text> steer a session (OpenCode's server; a tmux pane; else typing into its terminal)
     agent_sessions.py interrupt <tool> <id>   stop what it is doing
+    agent_sessions.py answer <tool> <id> <n>  pick option n of the question a Claude session is showing
     agent_sessions.py focus <tool> <id>       bring its terminal window to the front
     agent_sessions.py resolve <tool> [hint]   which session a request means
     agent_sessions.py match <hint>            the sessions a spoken name could mean, any tool
@@ -130,12 +131,14 @@ def hook_state(session_id, pid):
 
 
 def asked_question(tool_input):
-    """The question an AskUserQuestion call is showing, with its option labels."""
+    """The question an AskUserQuestion call is showing: its text, its option labels, and whether picking
+    one number answers the whole call (one question, one choice)."""
     questions = (tool_input or {}).get("questions") or []
     if not questions or not isinstance(questions[0], dict):
-        return "", []
+        return "", [], False
     options = [clip(o.get("label"), 60) for o in questions[0].get("options") or [] if isinstance(o, dict)]
-    return clip(questions[0].get("question"), 300), options
+    simple = len(questions) == 1 and not questions[0].get("multiSelect") and 0 < len(options) <= 9
+    return clip(questions[0].get("question"), 300), options, simple
 
 
 def claude_sessions(include_all=False):
@@ -157,7 +160,7 @@ def claude_sessions(include_all=False):
         title, prompt, answer = "", "", ""
         pending_tool, pending_at = "", 0.0
         asked_in_text = False
-        question_text, options = "", []
+        question_text, options, simple = "", [], False
         transcript = claude_transcript(session_id, cwd)
         for entry in tail_lines(transcript, 2 * 1024 * 1024) if transcript else []:
             kind = entry.get("type")
@@ -177,8 +180,8 @@ def claude_sessions(include_all=False):
                 if tools:
                     pending_tool = str(tools[-1].get("name", ""))
                     pending_at = entry_time(entry)
-                    question_text, options = (asked_question(tools[-1].get("input"))
-                                              if pending_tool == "AskUserQuestion" else ("", []))
+                    question_text, options, simple = (asked_question(tools[-1].get("input"))
+                                                      if pending_tool == "AskUserQuestion" else ("", [], False))
                 else:
                     pending_tool = ""
             if kind == "user" and any(isinstance(b, dict) and b.get("type") == "tool_result"
@@ -186,11 +189,11 @@ def claude_sessions(include_all=False):
                 pending_tool = ""
         status = {"busy": "working", "idle": "idle"}.get(str(record.get("status")), "idle")
         question = ""
-        if record.get("status") in ("waiting", "needs_input", "needsAction"):
-            status, question = "waiting", "needs you"
-        elif pending_tool in ("AskUserQuestion", "ExitPlanMode") and time.time() - pending_at > 2:
+        if pending_tool in ("AskUserQuestion", "ExitPlanMode") and time.time() - pending_at > 2:
             status = "waiting"
             question = "has a question" if pending_tool == "AskUserQuestion" else "has a plan for you to approve"
+        elif record.get("status") in ("waiting", "needs_input", "needsAction"):
+            status, question = "waiting", "needs you"
         elif status == "idle" and asked_in_text:
             # It finished its turn on a question: it is waiting for an answer, not done.
             status, question = "waiting", "asked a question"
@@ -206,12 +209,12 @@ def claude_sessions(include_all=False):
         if status == "working" and (hooked.get("state") == "tool" or pending_tool):
             activity = str(hooked.get("tool") or pending_tool)
         if status != "waiting" or pending_tool != "AskUserQuestion":
-            question_text, options = "", []
+            question_text, options, simple = "", [], False
         updated = int(record.get("statusUpdatedAt") or record.get("updatedAt") or 0)
         out.append({"tool": "claude", "id": session_id, "name": title or record.get("name") or session_id[:8],
                     "cwd": cwd, "status": status, "updatedAt": updated, "pid": pid,
                     "prompt": clip(prompt), "last": clip(answer, 400), "why": question,
-                    "activity": activity, "question": question_text, "options": options})
+                    "activity": activity, "question": question_text, "options": options, "simple": simple})
     return out
 
 
@@ -759,6 +762,24 @@ def interrupt(tool, session_id):
     return {"ok": not problem, "note": f"Stopped {session['name']}.", "error": problem}
 
 
+def answer(tool, session_id, number, expected=""):
+    """Choose option `number` of the question on screen. Pressing the digit selects and submits it.
+    `expected` is the label the user agreed to: if the question has changed since, nothing is pressed."""
+    session = find(tool, session_id)
+    if not session:
+        return {"ok": False, "error": "No such session."}
+    if tool != "claude" or not session.get("pid") or session.get("why") != "has a question" or not session.get("simple"):
+        return {"ok": False, "error": "That session is not showing a question I can answer. Show it and answer there."}
+    options = session.get("options") or []
+    if not str(number).isdigit() or not 1 <= int(number) <= len(options):
+        return {"ok": False, "error": "There is no such option."}
+    label = options[int(number) - 1]
+    if expected and label != expected:
+        return {"ok": False, "error": "The question changed, so nothing was chosen."}
+    problem = type_into(session["pid"], [("text", str(int(number)))])
+    return {"ok": not problem, "note": f"Chose {label}.", "error": problem}
+
+
 def start(tool, directory, prompt=""):
     """A new session in its own tmux session, shown in a terminal. It gets the tool's normal permissions:
     nothing here turns approval prompts off."""
@@ -824,6 +845,8 @@ def main(argv):
         print(json.dumps(match(" ".join(argv[2:]))))
     elif verb == "start" and len(argv) >= 4:
         print(json.dumps(start(argv[2], argv[3], " ".join(argv[4:]))))
+    elif verb == "answer" and len(argv) >= 5:
+        print(json.dumps(answer(argv[2], argv[3], argv[4], " ".join(argv[5:]))))
     elif verb == "interrupt" and len(argv) >= 4:
         print(json.dumps(interrupt(argv[2], argv[3])))
     else:

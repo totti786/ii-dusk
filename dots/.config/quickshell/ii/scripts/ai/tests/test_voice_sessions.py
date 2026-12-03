@@ -95,6 +95,18 @@ class Talk(unittest.TestCase):
         self.assertEqual(actions[0][0][0], "focus")
         self.assertIsNone(self.model.pending)
 
+    def test_an_option_is_picked_by_number_or_name_after_a_yes(self):
+        asking = [one("claude", "q", "paint job", HOME, "waiting", "has a question",
+                      question="Which colour?", options=["Red", "Green"], simple=True)]
+        with mock.patch.object(agent_sessions, "list_sessions", lambda include_all=False: asking):
+            for text in ("choose option 2", "pick green", "answer with the second one"):
+                _, actions, said = self.ask(text)
+                self.assertEqual(actions, [], text)
+                self.assertIn("Green", said, text)
+                _, actions, _ = self.ask("yes")
+                self.assertEqual(actions, [(["answer", "claude", "q", "2", "Green"], True)], text)
+            self.assertFalse(self.ask("choose a nice restaurant")[0])
+
     def test_start_waits_for_yes(self):
         _, actions, said = self.ask("start a claude session in masar and ask it to run the tests")
         self.assertEqual(actions, [])

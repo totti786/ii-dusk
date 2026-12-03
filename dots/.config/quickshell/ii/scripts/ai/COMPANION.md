@@ -464,7 +464,9 @@ fix the build", "give what damarkets found to the file manager one", "which one 
 - Sending, stopping, starting and handing over wait for a spoken yes; the message is read back as it
   will be typed. A model marker (`[[DO session ...]]`) goes the same way and never runs directly.
 - Nothing is typed into a session showing a permission prompt, a question with options or a plan:
-  Return would answer it. The orb reads the question and shows the window instead.
+  Return would answer it. The orb reads the question and shows the window instead. A single
+  one-choice question from Claude can be answered ("choose option 2", "pick green"), after a yes;
+  permission prompts and plans are never answered by voice.
 - Claude's exact state needs the status hook (`install_claude_status_hook.py`); sessions started
   before it was installed are judged from their transcript. A Codex window is known only when one
   Codex CLI runs in that directory. Sessions started from the orb run in tmux and are written to
