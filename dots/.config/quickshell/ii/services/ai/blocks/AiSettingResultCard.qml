@@ -65,7 +65,8 @@ Rectangle {
     readonly property bool isAboveSelected: root.listIndex >= 0 && root.listCurrentIndex === root.listIndex + 1
     readonly property bool isBelowSelected: root.listIndex >= 0 && root.listCurrentIndex === root.listIndex - 1
     readonly property real pillRadius: Math.min(root.height / 2, Appearance.rounding.large)
-    readonly property bool canEditInline: root.setting?.hasUi === true
+    // A control that does more than store its value is only reached through its page.
+    readonly property bool canEditInline: root.setting?.hasUi === true && root.setting?.directWrite !== false
     readonly property bool supportsHorizontalNavigation: root.canEditInline && (root.settingType === "bool"
         || root.settingType === "int"
         || root.settingType === "real"

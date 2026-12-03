@@ -283,10 +283,12 @@ def shape(block, key, kind):
     stored as disableSomething are), or "computed" (scaled, combined with other keys, or anything else)."""
     if kind not in SHOWN_BY:
         return "computed"
-    found = re.search(r"^\s*%s\s*:\s*([^;\n]+)" % SHOWN_BY[kind][0], block, re.M)
-    if not found:
+    # Compact pages put several properties on one line, so read it the way the rest of the index does. A whole
+    # component is read from inside its braces, where its first property starts a line.
+    wrapped = re.match(r"\s*[A-Z]\w*\s*\{", block)
+    expression = property_expression(block[wrapped.end():] if wrapped else block, SHOWN_BY[kind][0])
+    if not expression:
         return "computed"
-    expression = found.group(1).strip()
     path = r"[\w.?]*\b" + re.escape(key.rsplit(".", 1)[-1])
     default = r"(?:\s*(?:\?\?|\|\|)\s*(?:true|false|-?[\d.]+|\"[^\"]*\"))?"
     if re.fullmatch(path + default, expression):

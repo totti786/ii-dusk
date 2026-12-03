@@ -158,6 +158,10 @@ class PageOnlySettingsTests(unittest.TestCase):
         verdict = body_between(self.ADAPTER, "function validate(key: string, value: var)", "function reasonText")
         self.assertIn('reason: "setOnPage"', verdict)
 
+    def test_the_result_card_draws_no_control_it_cannot_apply(self):
+        card = (ROOT / "services" / "ai" / "blocks" / "AiSettingResultCard.qml").read_text(encoding="utf-8")
+        self.assertIn("root.setting?.directWrite !== false", card)
+
     def test_the_unvalidated_writer_checks_too(self):
         writer = body_between(AI_QML, "function applyConfigChangesNow(", "function applySettingsChanges")
         self.assertLess(writer.index("root.directWriteRefusal(change.key)"), writer.index("Config.setNestedValue("))

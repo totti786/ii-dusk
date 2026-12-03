@@ -365,6 +365,11 @@ class DirectWriteTests(unittest.TestCase):
         self.assertTrue(self.write("value: Config.options.dock.height\nonValueChanged: Config.options.dock.height = value", "dock.height", "int"))
         self.assertTrue(self.write("checked: !Config.options.a.disableX\nonCheckedChanged: { if (checked === x) return; Config.options.a.disableX = !checked }", "a.disableX", "bool"))
 
+    def test_a_switch_written_on_one_line_is_writable(self):
+        self.assertTrue(self.write('ConfigSwitch { text: "Math"; checked: Config.options.search.modules.math; '
+                                   'onCheckedChanged: Config.options.search.modules.math = checked }', "search.modules.math", "bool"))
+        self.assertTrue(self.write("ConfigSwitch { checked: Config.options.a.x; onCheckedChanged: Config.options.a.x = checked }", "a.x", "bool"))
+
     def test_scaled_combined_and_linked_controls_are_not(self):
         self.assertFalse(self.write("value: Config.options.overview.scale * 100\nonValueChanged: Config.options.overview.scale = value / 100", "overview.scale", "int"))
         self.assertFalse(self.write("currentValue: (Config.options.bar.bottom ? 1 : 0) | 2\nonSelected: v => { Config.options.bar.bottom = v }", "bar.bottom", "enum"))
