@@ -972,7 +972,8 @@ Scope {
                 if (event.event === "delta") {
                     root.fastBuffer += String(event.text);
                     root.drainSpeech(false);
-                } else if (event.event === "done") root.fastDone(event);
+                } else if (event.event === "shared") root.sharedContextFields = root.sharedContextFields.concat([String(event.field)]);
+                else if (event.event === "done") root.fastDone(event);
                 else if (event.event === "action") root.fastAction(event);
                 else if (event.event === "looking") {
                     root.fastLooked = true;

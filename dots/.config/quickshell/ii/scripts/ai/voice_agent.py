@@ -20,6 +20,7 @@ Protocol (JSON lines):
           {"event":"delta","id":"..","text":".."}
           {"event":"done","id":"..","text":"..","firstTokenMs":n,"totalMs":n}
           {"event":"action","id":"..","verb":"volume","args":["set","30"]}   a desktop action to run
+          {"event":"shared","id":"..","field":".."}  context the agent added to what the model is sent
           {"event":"looking","id":".."}         the model asked to see the screen; a capture was sent to it
           {"event":"look-required","id":".."}   it asked, and automatic capture is not allowed
           {"event":"escalate","id":".."}        needs desktop tools: use the full agent
@@ -400,6 +401,8 @@ class Model:
                 lines = ""
             if lines:
                 remote_context = (str(remote_context or "") + "\n" + lines).strip()
+                # The shell lists what left the computer with this turn.
+                emit({"event": "shared", "id": ident, "field": "coding sessions"})
         self.send(compose(text, remote_context, via))
         outcome = self.turn(ident, began, cancelled)
         if outcome == "session":

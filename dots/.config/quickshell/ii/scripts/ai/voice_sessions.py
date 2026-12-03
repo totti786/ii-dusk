@@ -7,6 +7,7 @@ yes is exactly what will be sent.
 """
 import os
 import re
+import threading
 import time
 
 import agent_sessions
@@ -374,13 +375,35 @@ def respond(req, memory, context="", sessions=None):
 MENTION = re.compile(r"\b(?:sessions?|agents?|claude|codex|open ?code|terminals?)\b", re.I)
 
 
+LISTING_SECONDS = 10.0
+_listing = {"at": 0.0, "sessions": [], "busy": False}
+
+
+def refresh_listing():
+    try:
+        _listing.update(sessions=agent_sessions.list_sessions(), at=time.monotonic())
+    finally:
+        _listing["busy"] = False
+    return _listing["sessions"]
+
+
+def known_sessions():
+    """The last listing, without waiting: reading it can take seconds when a server is slow, and most
+    sentences are not about sessions at all. An old one is refreshed behind the turn."""
+    if time.monotonic() - _listing["at"] > LISTING_SECONDS and not _listing["busy"]:
+        _listing["busy"] = True
+        threading.Thread(target=refresh_listing, daemon=True).start()
+    return _listing["sessions"]
+
+
 def remote_lines(text, sessions=None):
     """Names and states for the quick model, only when the sentence is about the sessions: their titles and
     projects leave this computer with it, their conversations do not."""
+    mentioned = bool(MENTION.search(text))
     if sessions is None:
-        sessions = agent_sessions.list_sessions()
+        sessions = refresh_listing() if mentioned else known_sessions()
     words = agent_sessions.words_of(text)
-    if not MENTION.search(text) and not any(agent_sessions.score(s, words) >= 1.6 for s in sessions):
+    if not mentioned and not any(agent_sessions.score(s, words) >= 1.6 for s in sessions):
         return ""
     if not sessions:
         return "coding sessions: none running"

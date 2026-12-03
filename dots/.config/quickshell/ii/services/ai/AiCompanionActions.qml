@@ -56,7 +56,8 @@ QtObject {
         return String(ToplevelManager.activeToplevel?.HyprlandToplevel?.address ?? "");
     }
 
-    // This is the only automatically attached context the cloud quick model receives.
+    // The automatically attached context the cloud quick model receives, besides the coding sessions'
+    // names and states that voice_agent.py adds when a sentence is about them (and reports as shared).
     // Local rules can still answer from the richer desktop snapshot below.
     function contextForModel(text): string {
         const facts = [];
