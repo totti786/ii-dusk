@@ -832,6 +832,26 @@ Item {
                 }
             }
 
+            ContentSubsection {
+                Layout.fillWidth: true
+                title: Translation.tr("Rebuild Quickshell")
+                icon: "build"
+                tooltip: Translation.tr("On Arch, an update can rebuild the quickshell-dusk-git package when a newer build is out or Qt has changed. It takes a few minutes and your password.")
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.update.quickshellRebuild
+                    onSelected: newValue => {
+                        if (Config.ready)
+                            Config.options.update.quickshellRebuild = newValue;
+                    }
+                    options: [
+                        { value: "ask", icon: "help", displayName: Translation.tr("Ask") },
+                        { value: "auto", icon: "autorenew", displayName: Translation.tr("Automatically") },
+                        { value: "never", icon: "block", displayName: Translation.tr("Never") }
+                    ]
+                }
+            }
+
             ConfigSwitch {
                 buttonIcon: "auto_awesome"
                 text: Translation.tr("Summarize new commits with AI")

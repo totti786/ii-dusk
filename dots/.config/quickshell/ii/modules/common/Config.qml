@@ -8539,6 +8539,9 @@ Singleton {
                 // Rust helpers: "download" the published build of their sources when there
                 // is one, or always "build" here. Read by scripts/rust-helpers.sh.
                 property string helperSource: "download"
+                // Rebuilding quickshell-dusk-git during an update (Arch): "ask", "auto"
+                // or "never". Read by setup-ii-dusk.sh.
+                property string quickshellRebuild: "ask"
                 // How often ShellUpdates probes the fork's remote for new
                 // commits: "disabled" | "10min" | "hourly" | "daily" | "weekly".
                 property string autoCheckInterval: "daily"
