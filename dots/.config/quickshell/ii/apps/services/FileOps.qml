@@ -239,6 +239,12 @@ Singleton {
         }
     }
 
+    /// A paused job stays "running", so closing the window and unmounting still wait for it
+    function pauseJob(id: int, paused: bool): void {
+        backend.pause(id, paused);
+        root._patchJob(id, { paused: paused, speed: 0 });
+    }
+
     property var _doneJobs: []
 
     function _finishJob(id: int, ok: bool, message: string): void {
@@ -339,7 +345,7 @@ Singleton {
                     done({ ok: false, error: msg, count: 0, destPaths: [] });
             }
         });
-        root._addJob({ id: ticket.id, title: title, state: "running", done: 0, total: 0, speed: 0, current: "", icon: mode === "copy" ? "content_copy" : "drive_file_move", paths: [dest].concat(list) });
+        root._addJob({ id: ticket.id, title: title, state: "running", done: 0, total: 0, speed: 0, current: "", icon: mode === "copy" ? "content_copy" : "drive_file_move", paths: [dest].concat(list), pausable: true, paused: false });
     }
 
     /// Files for other apps to paste, and for the next paste here

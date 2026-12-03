@@ -425,6 +425,7 @@ class Job:
     def __init__(self, jid: int):
         self.id = jid
         self.cancelled = threading.Event()
+        self.paused = threading.Event()  # copies and moves only
         self.resolution: dict | None = None
         self.resolved = threading.Event()
         self.apply_all: str | None = None
@@ -590,6 +591,12 @@ class Transfer:
             return False
 
     def check(self) -> None:
+        if self.job.paused.is_set() and not self.job.cancelled.is_set():
+            self.emit(True)
+            since = time.monotonic()
+            while self.job.paused.is_set() and not self.job.cancelled.wait(0.1):
+                pass
+            self.started += time.monotonic() - since  # a pause does not count against the speed
         if self.job.cancelled.is_set():
             raise Cancelled()
 
@@ -2719,13 +2726,28 @@ def main() -> None:
             if j:
                 j.cancelled.set()
             continue
+        if op in ("pause", "resume"):
+            j = jobs.get(req.get("target"))
+            if j:
+                (j.paused.set if op == "pause" else j.paused.clear)()
+            continue
         if op == "resolve":
             j = jobs.get(req.get("target"))
             if j:
                 j.resolution = {"action": req.get("action"), "all": bool(req.get("all")), "name": req.get("name")}
                 j.resolved.set()
             continue
-        pool.submit(handle, req)
+        if op == "transfer":
+            # Its own thread: paused copies must not use up the workers that list directories
+            threading.Thread(target=handle, args=(req,)).start()
+        else:
+            pool.submit(handle, req)
+    stopping = [j for j in list(jobs.values()) if j.paused.is_set()]
+    for j in stopping:  # nobody is left to resume these: let them remove their part files
+        j.cancelled.set()
+    deadline = time.monotonic() + 5
+    while any(j.id in jobs for j in stopping) and time.monotonic() < deadline:
+        time.sleep(0.05)
     for w in list(watchers):
         unwatch(w)
     os._exit(0)

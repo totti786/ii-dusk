@@ -43,6 +43,10 @@ Item {
         proc.write(JSON.stringify({ op: "cancel", target: id }) + "\n");
     }
 
+    function pause(id: int, paused: bool): void {
+        proc.write(JSON.stringify({ op: paused ? "pause" : "resume", target: id }) + "\n");
+    }
+
     function resolve(id: int, action: string, all: bool, name: string): void {
         proc.write(JSON.stringify({ op: "resolve", target: id, action: action, all: all, name: name }) + "\n");
     }

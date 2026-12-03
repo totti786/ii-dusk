@@ -8,12 +8,15 @@ import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 import qs.services
 
-/// Running and just-finished operations, bottom right, each with progress and a cancel button.
+/// Running and just-finished operations, bottom right, each with progress, cancel and, where
+/// the owner sets canPause, pause for copies and moves.
 Item {
     id: root
 
     property var jobs: []
+    property bool canPause: false
 
+    signal pauseRequested(int id, bool paused)
     signal cancelRequested(int id)
     signal dismissRequested(int id)
 
@@ -37,6 +40,8 @@ Item {
     }
 
     function progressLine(job: var): string {
+        if (job.paused === true)
+            return job.total > 1 ? Translation.tr("Paused") + "  ·  " + root.bytes(job.done) + " / " + root.bytes(job.total) : Translation.tr("Paused");
         if (job.total <= 1)
             return job.current;
         let line = root.bytes(job.done) + " / " + root.bytes(job.total);
@@ -85,6 +90,14 @@ Item {
                             font.weight: Font.DemiBold
                             color: ClockStyle.colOnSurface
                             elide: Text.ElideRight
+                        }
+                        FmIconButton {
+                            visible: root.canPause && job.modelData.pausable === true && !job.finished
+                            size: 26
+                            iconSize: 17
+                            symbol: job.modelData.paused === true ? "play_arrow" : "pause"
+                            tip: job.modelData.paused === true ? Translation.tr("Resume") : Translation.tr("Pause")
+                            onClicked: root.pauseRequested(job.modelData.id, job.modelData.paused !== true)
                         }
                         FmIconButton {
                             size: 26

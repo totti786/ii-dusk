@@ -1289,6 +1289,8 @@ Item {
         anchors.bottomMargin: 96
         width: 340
         jobs: FileOps.jobs
+        canPause: true
+        onPauseRequested: (id, paused) => FileOps.pauseJob(id, paused)
         onCancelRequested: id => FileOps.cancelJob(id)
         onDismissRequested: id => FileOps.dismissJob(id)
     }
