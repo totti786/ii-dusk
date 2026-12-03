@@ -25,6 +25,10 @@ def events(failed=False):
 
 class LearningLoop(unittest.TestCase):
     def setUp(self):
+        # this machine's shared knowledge tool stays out of the tests
+        unshared = mock.patch.object(memory, "shared_search", return_value=[])
+        unshared.start()
+        self.addCleanup(unshared.stop)
         temporary = tempfile.TemporaryDirectory(); self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         for key, value in (("STATE", self.root / "state"), ("FACTS", self.root / "state/memory.json"), ("SKILLS", self.root / "skills")):

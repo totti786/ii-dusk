@@ -15,6 +15,10 @@ import opencode_bridge as bridge
 
 class Knowledge(unittest.TestCase):
     def setUp(self):
+        # this machine's shared knowledge tool stays out of the tests
+        unshared = mock.patch.object(memory, "shared_search", return_value=[])
+        unshared.start()
+        self.addCleanup(unshared.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)

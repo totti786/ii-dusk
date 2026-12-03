@@ -39,6 +39,12 @@ If `~/.config/illogical-impulse/skill-gate` is an executable, skills the agent s
 gate that fails saves nothing. A save the user asked for ("save this as a skill") goes straight through,
 as do the sidebar's native tool calls, which already show an approval card. Without the file, nothing changes.
 
+## Optional shared knowledge
+
+If `~/.config/illogical-impulse/brain` is an executable, desktop tasks also recall notes and skills from
+it (`memory_search`, `skill_search` and the automatic references of each turn). It is read only, honours
+the memory and skills switches, and is not consulted by learning reviews or quick voice replies.
+
 ## Controls and review
 
 Open **AI Assistant → Context & Memory**:

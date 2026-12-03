@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import tempfile
 import time
 import uuid
@@ -342,6 +343,28 @@ def search(query="", kinds=("fact",), limit=6, project="", exclude_session="", f
         return results
 
 
+def shared_search(query, kinds, limit, minimum=1, full=False):
+    """References from an optional shared knowledge tool: an executable at ~/.config/illogical-impulse/brain
+    answering `search --json`. Read only. Without the file, or if it fails, there are none."""
+    tool = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "illogical-impulse/brain"
+    if not str(query).strip() or not os.access(tool, os.X_OK):
+        return []
+    command = [str(tool), "search", "--json", "--agent", "orb", "--kinds", kinds,
+               "--limit", str(max(1, min(20, int(limit)))), "--min", str(minimum)]
+    if full:
+        command.append("--full")
+    try:
+        done = subprocess.run(command + ["--", str(query)[:2000]], capture_output=True, text=True, timeout=5)
+        return [{"id": "shared:" + str(row["id"]), "kind": "shared " + str(row["kind"]), "title": str(row["title"]),
+                 "content": str(row["content"])[:18000 if full else 1800], "source": str(row.get("path", "")),
+                 "metadata": {"author": str(row.get("author", ""))}} for row in json.loads(done.stdout)]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return []
+
+
+SHARED_NOTES = "memory,note,project"
+
+
 def prepare(body):
     try:
         return _prepare(body)
@@ -380,6 +403,12 @@ def _prepare(body):
             if kind == "skill" and not options["skills"] or kind == "conversation" and not options["retrieveHistory"]:
                 continue
             selected.extend(search(recall_query, (kind,), count, project, str(body.get("chatId", ""))))
+        if not body.get("learningReview"):
+            # two shared words at least: these are other agents' notes, offered without being asked for
+            if options["skills"]:
+                selected.extend(shared_search(recall_query, "skill,installed", 2, minimum=2))
+            if int(options["limit"]) > 0:
+                selected.extend(shared_search(recall_query, SHARED_NOTES, 3, minimum=2))
         # Explicitly pinned preferences remain available even when the question
         # does not repeat their wording. Other facts stay query-selected.
         pinned = [r for r in search("", ("fact",), 20, project) if r["metadata"].get("pinned")][:4]
@@ -460,7 +489,15 @@ def call(name, args):
     kinds = {"memory_search": ("fact",), "skill_search": ("skill",), "conversation_search": ("conversation",)}
     if name not in kinds:
         raise ValueError("Unknown knowledge tool.")
-    return {"results": search(str(args.get("query", "")), kinds[name], args.get("limit", 6), project, full=name == "skill_search", include_drafts=args.get("includeDrafts") is True)}
+    query, limit = str(args.get("query", "")), args.get("limit", 6)
+    results = search(query, kinds[name], limit, project, full=name == "skill_search", include_drafts=args.get("includeDrafts") is True)
+    config = policy()
+    if config["enabled"]:
+        if name == "skill_search" and config["skills"]:
+            results += shared_search(query, "skill,installed", min(int(limit), 3), minimum=2, full=True)
+        elif name == "memory_search" and int(config["limit"]) > 0:
+            results += shared_search(query, SHARED_NOTES, limit)
+    return {"results": results}
 
 
 if __name__ == "__main__":
