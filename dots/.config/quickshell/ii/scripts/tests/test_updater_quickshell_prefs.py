@@ -1,0 +1,116 @@
+"""The updater's saved preferences, and when it rebuilds the fork's Quickshell package."""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+SETUP = next((p / "setup-ii-dusk.sh" for p in SCRIPTS.parents if (p / "setup-ii-dusk.sh").is_file()), None)
+
+FAKES = {
+    "pacman": """case "$1" in
+-Qq) [ -n "$DUSK" ] ;;
+-Q) echo "quickshell-dusk-git 0.3.2.r24.g$DUSK-1" ;;
+-Qqo) echo "$OWNER" ;;
+esac""",
+    "quickshell": "exit ${COMPAT:-0}",
+    "git": 'printf "%s\\trefs/heads/dusk\\n" "$REMOTE"',
+    "yay": 'echo "YAY $*"',
+    "sudo": "exit 0",
+}
+
+
+@unittest.skipIf(SETUP is None, "the updater only exists in a checkout")
+class QuickshellPlanTest(unittest.TestCase):
+    def run_script(self, body, *, update=None, answer="", **env):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            bin_dir = home / "bin"
+            bin_dir.mkdir()
+            for name, text in FAKES.items():
+                (bin_dir / name).write_text(f"#!/bin/sh\n{text}\n")
+                (bin_dir / name).chmod(0o755)
+            if update is not None:
+                config = home / ".config/illogical-impulse"
+                config.mkdir(parents=True)
+                (config / "config.json").write_text(json.dumps({"update": update}))
+            library = home / "setup.sh"
+            library.write_text(SETUP.read_text().replace('main "$@"; exit', ""))
+            # A clean environment: inherited XDG_* variables would point at the real home
+            clean = {"HOME": tmp, "PATH": f"{bin_dir}:/usr/bin:/bin", **env}
+            # ui_confirm wants a terminal, so the answer is given by a stand-in
+            stub = f'ui_confirm() {{ echo "ASKED $1"; [ "{answer}" = y ]; }}'
+            done = subprocess.run(
+                ["bash", "-c", f'source "{library}"; trap - EXIT; LOG_FILE=/dev/null; {stub}; {body}'],
+                env=clean, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            return done.stdout
+
+    def plan(self, fork="dusk", setup="", **kwargs):
+        return self.run_script(f'{setup} plan_quickshell {fork}; echo "BUILD=$QS_DUSK_BUILD"', **kwargs)
+
+    def test_nothing_to_do_asks_nothing(self):
+        out = self.plan(DUSK="abc1234", REMOTE="abc1234ffff")
+        self.assertNotIn("ASKED", out)
+        self.assertIn("BUILD=false", out)
+
+    def test_a_newer_build_is_asked_about(self):
+        out = self.plan(DUSK="abc1234", REMOTE="def5678ffff", answer="y")
+        self.assertIn("ASKED", out)
+        self.assertIn("BUILD=true", out)
+
+    def test_never_is_remembered(self):
+        out = self.plan(DUSK="abc1234", REMOTE="def5678ffff", update={"quickshellRebuild": "never"})
+        self.assertNotIn("ASKED", out)
+        self.assertIn("BUILD=false", out)
+
+    def test_auto_does_not_ask(self):
+        out = self.plan(DUSK="abc1234", REMOTE="def5678ffff", update={"quickshellRebuild": "auto"})
+        self.assertNotIn("ASKED", out)
+        self.assertIn("BUILD=true", out)
+
+    def test_unattended_rebuilds_only_for_a_qt_mismatch(self):
+        newer = self.plan(setup="OPT_ASSUME_YES=true;", DUSK="abc1234", REMOTE="def5678ffff")
+        self.assertIn("BUILD=false", newer)
+        broken = self.plan(setup="OPT_ASSUME_YES=true;", DUSK="abc1234", REMOTE="abc1234ffff", COMPAT="1")
+        self.assertIn("BUILD=true", broken)
+
+    def test_another_quickshell_is_offered_for_this_fork_only(self):
+        self.assertIn("ASKED", self.plan(OWNER="quickshell-git"))
+        self.assertNotIn("ASKED", self.plan(fork="end4", OWNER="quickshell-git"))
+        self.assertNotIn("ASKED", self.plan(OWNER="quickshell-ii-git"))
+
+    def test_the_build_is_forced_from_the_aur(self):
+        out = self.run_script("aur_dusk_build", DUSK="abc1234")
+        self.assertIn("YAY -S --rebuild aur/quickshell-dusk-git", out)
+        self.assertNotIn("--needed", out)
+
+    def test_auto_builds_without_the_helpers_questions(self):
+        out = self.run_script("plan_quickshell dusk; run_quickshell_plan",
+                              DUSK="abc1234", REMOTE="def5678ffff", update={"quickshellRebuild": "auto"})
+        self.assertIn("YAY -S --rebuild --noconfirm aur/quickshell-dusk-git", out)
+
+    def test_an_unreachable_remote_is_not_a_failure(self):
+        out = self.run_script('QS_DUSK_REPO=x; git() { return 128; }; plan_quickshell dusk; echo "BUILD=$QS_DUSK_BUILD"',
+                              DUSK="abc1234")
+        self.assertIn("BUILD=false", out)
+
+    def test_published_helpers_download_without_a_question(self):
+        body = """mkdir -p "$HOME/stage/scripts"
+printf '%s\n' 'case "$1" in prebuilt) echo sni_watcher ;; built-here) ;; status) echo "sni_watcher stale" ;; esac' >"$HOME/stage/scripts/rust-helpers.sh"
+plan_helper_rebuild "$HOME/stage"; echo "FETCH=${HELPERS_TO_FETCH[*]}" """
+        out = self.run_script(body)
+        self.assertNotIn("ASKED", out)
+        self.assertIn("FETCH=sni_watcher", out)
+
+    def test_preferences_keep_false_apart_from_unset(self):
+        out = self.run_script('echo "[$(read_pref replaceHyprConfig)][$(read_pref missing)]"',
+                              update={"replaceHyprConfig": False})
+        self.assertIn("[false][]", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

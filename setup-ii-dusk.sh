@@ -82,12 +82,24 @@
 # `install` also makes Alacritty the terminal, in place of the base's kitty: it
 # is one of the core packages, and kitty is the fallback when it is missing.
 #
+# Saved preferences are the `update` keys of config.json, edited in Settings >
+# About; flags win over them, and a missing key or no jq means the default.
+# helperSource "download" (default) fetches published helpers without asking and
+# asks only before compiling; replaceHyprConfig stands in for --hypr/--no-hypr;
+# quickshellRebuild is "ask" (default), "auto" or "never". The script only reads
+# them: a running shell would write over anything put there.
+#
+# apply, update and switch on Arch offer to rebuild quickshell-dusk-git when it
+# is behind its dusk branch or no longer matches the installed Qt, and for this
+# fork when another Quickshell is installed. With -y only a Qt mismatch rebuilds
+# unless the preference is "auto".
+#
 # On Arch, `install` selects the AUR quickshell-dusk-git package: the base
 # installer builds its own pinned quickshell. The Dusk fork adds startup
 # optimizations. Selection happens before config deployment and asks unless -y.
-# The `quickshell` command can also build upstream's patched quickshell-ii-git
-# from scripts/quickshell-build when asked explicitly; the dusk package stays
-# the default.
+# With that package installed, `quickshell install` and `rebuild` rebuild it.
+# Without it, they build upstream's patched quickshell-ii-git from
+# scripts/quickshell-build.
 #
 # Given neither --keep-config nor --reset-config, config.json is kept on
 # updates and branch hops and reset on fork switches, where the schema changes.
@@ -168,6 +180,7 @@ LEGACY_BACKUP_DIR="$XDG_DATA_HOME/ii-backups"
 LEGACY_LOG_FILE="/tmp/ii-vynx-install.log"
 
 BACKUPS_TO_KEEP=3
+QS_DUSK_REPO="https://github.com/totti786/quickshell-dusk"
 
 # ── Fork presets ─────────────────────────────────────────────────────────────
 declare -A PRESET_URLS=(
@@ -282,6 +295,8 @@ SWAP_STATE="none" # none | moved-away | done
 TARGET_SHA=""      # the commit a deployment is about to land, once resolved
 HYPR_CHANGED=false # the Hyprland overlay wrote something, so reload once
 CONFIRMED=false    # the run already asked for and got a yes to redeploy
+QS_DUSK_BUILD=false # this run rebuilds quickshell-dusk-git
+QS_DUSK_QUIET=false # ... without the AUR helper's own questions
 CACHE_LOCK_FD=""
 # Set by an older copy of this script that handed an update over to this one
 # (self_update), after it had asked to redeploy. It holds that run's start time,
@@ -995,6 +1010,12 @@ trap on_signal INT TERM
 #══════════════════════════════════════════════════════════════════════════════
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# read_pref <key> — a saved `update` preference from config.json, empty if unset.
+read_pref() {
+    have jq && [[ -f "$BASE_CONFIG_FILE" ]] || return 0
+    jq -r --arg k "$1" '.update[$k]? | select(. != null)' "$BASE_CONFIG_FILE" 2>/dev/null || true
+}
 
 tilde() { printf '%s' "${1/#$HOME/\~}"; }
 
@@ -1740,24 +1761,25 @@ plan_helper_rebuild() {
         ui_note "Install rust, then run:"
         ui_note "$(tilde "$TARGET_DIR")/scripts/rust-helpers.sh build ${blocked[*]}"
     fi
-    local count=${#ask[@]} question
-    ((count > 0)) || return 0
-    if ((compiles > 0)); then
-        ui_note "Compiled here: an update replaces their sources, not the binary."
-        question="Install $count helper$( ((count == 1)) || printf 's')? About a minute for each one compiled here ($compiles)."
-    else
-        question="Download $count helper$( ((count == 1)) || printf 's')? Built here only if a download fails."
+    # Downloading is the saved default, so only compiling is worth a question.
+    local -a compile=()
+    for name in "${ask[@]}"; do
+        if is_prebuilt "$name"; then
+            HELPERS_TO_FETCH+=("$name")
+        else
+            compile+=("$name")
+        fi
+    done
+    if ((${#HELPERS_TO_FETCH[@]} > 0)); then
+        ui_note "Downloading: ${HELPERS_TO_FETCH[*]}"
     fi
+    local count=${#compile[@]}
+    ((count > 0)) || return 0
+    ui_note "Compiled here: an update replaces their sources, not the binary."
     # Default yes: the reason they are listed is that they are behind or wanted, and
     # saying yes costs little against a helper that stays wrong.
-    if ui_confirm "$question" yes; then
-        for name in "${ask[@]}"; do
-            if is_prebuilt "$name"; then
-                HELPERS_TO_FETCH+=("$name")
-            else
-                HELPERS_TO_BUILD+=("$name")
-            fi
-        done
+    if ui_confirm "Build $count helper$( ((count == 1)) || printf 's') here? About a minute each." yes; then
+        HELPERS_TO_BUILD+=("${compile[@]}")
     else
         ui_note "Left as they are. Settings can install them later."
     fi
@@ -2366,6 +2388,76 @@ local_origin() {
 # Quickshell
 #══════════════════════════════════════════════════════════════════════════════
 
+aur_dusk_installed() { have pacman && pacman -Qq quickshell-dusk-git >/dev/null 2>&1; }
+
+# plan_quickshell <fork> — decide, while the shell is still up, whether this run
+# rebuilds quickshell-dusk-git. Sets QS_DUSK_BUILD; builds nothing.
+plan_quickshell() {
+    local fork="$1" reason="" urgent=false mode
+    QS_DUSK_BUILD=false
+    QS_DUSK_QUIET=false
+    have pacman || return 0
+    if aur_dusk_installed; then
+        local have_sha remote_sha
+        if have quickshell && ! quickshell --private-check-compat >>"$LOG_FILE" 2>&1; then
+            reason="it does not match the installed Qt"
+            urgent=true
+        else
+            have_sha="$(pacman -Q quickshell-dusk-git 2>/dev/null | sed -nE 's/.*\.g([0-9a-f]+)-[0-9.]+$/\1/p')"
+            remote_sha="$(GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote "$QS_DUSK_REPO" refs/heads/dusk 2>>"$LOG_FILE" | cut -f1 || true)"
+            [[ -n "$have_sha" && -n "$remote_sha" && "$remote_sha" != "$have_sha"* ]] &&
+                reason="a newer build is available ($have_sha $G_ARROW ${remote_sha:0:${#have_sha}})"
+        fi
+    elif [[ "$fork" == dusk || "$fork" == local ]]; then
+        local current
+        current="$(pacman -Qqo /usr/bin/quickshell 2>/dev/null || true)"
+        # quickshell-ii-git is only ever there because someone asked for it.
+        [[ -n "$current" && "$current" != quickshell-ii-git ]] && reason="$current is installed instead"
+    fi
+    [[ -n "$reason" ]] || return 0
+
+    mode="$(read_pref quickshellRebuild)"
+    ui_note "quickshell-dusk-git: $reason."
+    case "$mode" in
+    never)
+        ui_note "Not rebuilt (Settings > About). Later: $CLI_NAME quickshell rebuild"
+        return 0
+        ;;
+    auto)
+        # Not when replacing another package: unattended, pacman answers no to
+        # removing the one in the way.
+        aur_dusk_installed && QS_DUSK_QUIET=true
+        ;;
+    *)
+        if [[ "$OPT_ASSUME_YES" == true ]]; then
+            # An unattended run does not start a long sudo build for an optional one.
+            [[ "$urgent" == true ]] || {
+                ui_note "Not rebuilt unattended. Later: $CLI_NAME quickshell rebuild"
+                return 0
+            }
+        elif ! ui_confirm "Rebuild quickshell-dusk-git from the AUR? A few minutes." yes; then
+            ui_note "Later: $CLI_NAME quickshell rebuild"
+            return 0
+        fi
+        ;;
+    esac
+    QS_DUSK_BUILD=true
+}
+
+run_quickshell_plan() {
+    [[ "$QS_DUSK_BUILD" == true ]] || return 0
+    QS_DUSK_BUILD=false
+    aur_dusk_build || true
+}
+
+# The same check for an update with nothing else to do, which stops no shell.
+quickshell_only_step() {
+    plan_quickshell "$1"
+    [[ "$QS_DUSK_BUILD" == true ]] || return 0
+    run_quickshell_plan
+    ui_note "It runs on the next shell restart: $CLI_NAME restart"
+}
+
 # ensure_quickshell_git — put the AUR quickshell-dusk-git back after a base install.
 #
 # The base installer builds its own pinned Quickshell. Use the Dusk fork's
@@ -2391,6 +2483,20 @@ ensure_quickshell_git() {
     ui_note "Quickshell Dusk includes the startup scanner and QML cache optimizations."
     ui_note "It replaces the base installer's pinned Quickshell package."
 
+    if [[ "$OPT_ASSUME_YES" != true ]]; then
+        local q="Install quickshell-dusk-git?"
+        [[ -n "$current" ]] && q="Replace $current with quickshell-dusk-git?"
+        ui_confirm "$q" || {
+            ui_note "Left as is. The shell may not start."
+            return 0
+        }
+    fi
+
+    aur_dusk_build || true
+}
+
+# aur_dusk_build — build and install quickshell-dusk-git from the AUR.
+aur_dusk_build() {
     # yay first because that is what the base installer bootstraps, but paru
     # takes the same flags and plenty of people have only that one.
     local helper="" h
@@ -2402,18 +2508,8 @@ ensure_quickshell_git() {
     done
     [[ -n "$helper" ]] || {
         ui_warn "No AUR helper found — install quickshell-dusk-git with yay or paru yourself."
-        return 0
+        return 1
     }
-
-    if [[ "$OPT_ASSUME_YES" != true ]]; then
-        local q="Install quickshell-dusk-git?"
-        [[ -n "$current" ]] && q="Replace $current with quickshell-dusk-git?"
-        ui_confirm "$q" || {
-            ui_note "Left as is. The shell may not start."
-            return 0
-        }
-    fi
-
     # Swapping the packages orphans every Qt module the meta-package pulled in
     # as a dependency, and a later `yay -Yc` would then sweep away half of what
     # the shell needs at runtime. Diff the orphan list around the swap so the
@@ -2424,15 +2520,17 @@ ensure_quickshell_git() {
     sudo_prime || true
     ui_info "Running $helper -S aur/quickshell-dusk-git — its own output follows."
     printf '\n'
-    local -a flags=(-S --needed)
-    [[ "$OPT_ASSUME_YES" == true ]] && flags+=(--noconfirm)
+    # --rebuild and never --needed: the version in the AUR recipe is older than any
+    # build made from it, and a cached package would be installed again as is.
+    local -a flags=(-S --rebuild)
+    [[ "$OPT_ASSUME_YES" == true || "$QS_DUSK_QUIET" == true ]] && flags+=(--noconfirm)
     local rc=0
     # Select the named AUR recipe explicitly, rather than a repository provider.
     "$helper" "${flags[@]}" aur/quickshell-dusk-git || rc=$?
     printf '\n'
     if ((rc != 0)); then
-        ui_warn "quickshell-dusk-git install failed (exit $rc) — fix it before starting the shell."
-        return 0
+        ui_warn "quickshell-dusk-git build failed (exit $rc) — fix it before starting the shell."
+        return 1
     fi
 
     after="$(pacman -Qdtq 2>/dev/null | sort || true)"
@@ -2636,8 +2734,14 @@ patched_quickshell_step() {
 cmd_quickshell() {
     local action="${QS_ACTION:-install}"
     ui_banner "ii-dusk" "quickshell" "$action"
-    case "$action" in
-        install | rebuild)
+    local dusk=false
+    [[ "$action" == install || "$action" == rebuild ]] && aur_dusk_installed && dusk=true
+    case "$dusk:$action" in
+        true:*)
+            ui_note "Rebuilds the installed quickshell-dusk-git from the AUR. Takes a few minutes."
+            printf '\n'
+            ;;
+        *:install | *:rebuild)
             ui_note "Builds Quickshell with this fork's startup patches as the native"
             ui_note "package quickshell-ii-git, replacing quickshell / quickshell-git."
             ui_note "Takes a few minutes. '$CLI_NAME quickshell restore' undoes it."
@@ -2645,7 +2749,11 @@ cmd_quickshell() {
             ;;
     esac
     local rc=0
-    run_qs_builder "$action" || rc=$?
+    if [[ "$dusk" == true ]]; then
+        aur_dusk_build || rc=$?
+    else
+        run_qs_builder "$action" || rc=$?
+    fi
     if ((rc == 3)); then
         ui_fail "Unsupported" "patched Quickshell packages are built for Arch and Fedora"
         exit 1
@@ -2755,6 +2863,11 @@ qt_mismatch() {
 # rebuild_quickshell — the patched package where it can be built, else the
 # generic cmake build into ~/.local below.
 rebuild_quickshell() {
+    # The upstream builder would put quickshell-ii-git over the fork's package.
+    if aur_dusk_installed; then
+        aur_dusk_build
+        return
+    fi
     local rc=0
     run_qs_builder rebuild || rc=$?
     ((rc == 3)) || return "$rc"
@@ -3191,6 +3304,12 @@ install_hypr_config() {
     local repo_root="${1:-}"
     local dest="$XDG_CONFIG_HOME/hypr"
 
+    if [[ -z "$OPT_HYPR" ]]; then
+        case "$(read_pref replaceHyprConfig)" in
+        true) OPT_HYPR=true ;;
+        false) OPT_HYPR=false ;;
+        esac
+    fi
     [[ "$OPT_HYPR" == false ]] && return 0
 
     local src="$repo_root/dots/.config/hypr"
@@ -3564,12 +3683,14 @@ apply_config() {
             CONFIRMED=true
         elif [[ "$OPT_ASSUME_YES" == true ]]; then
             deps_required_step "$TARGET_DIR"
+            quickshell_only_step "$fork"
             ui_result ok "already up to date $G_SEP $(ui_elapsed)" "Pass --force to redeploy."
             return 0
         elif ui_confirm "Redeploy anyway?"; then
             CONFIRMED=true
         else
             deps_required_step "$TARGET_DIR"
+            quickshell_only_step "$fork"
             ui_result ok "already up to date $G_SEP $(ui_elapsed)" "$(tilde "$TARGET_DIR") left as it was."
             return 0
         fi
@@ -3645,6 +3766,8 @@ apply_config() {
     # acted on after it comes back. The staged tree is the right thing to ask:
     # new sources, and the binaries that were just carried onto them.
     plan_helper_rebuild "$STAGE_DIR"
+    # install chose its Quickshell before getting here.
+    [[ "$verb" == install ]] || plan_quickshell "$fork"
 
     ui_section "Deploy"
 
@@ -3656,6 +3779,7 @@ apply_config() {
     # start guard finds nothing to offer. The old shell keeps running meanwhile:
     # pacman/dnf replace the binary under it.
     patched_quickshell_step "$STAGE_DIR"
+    run_quickshell_plan
 
     # Mirror before the swap, never after. The settings panel runs the mirrored
     # copy, so a fault in swap_in used to be self-perpetuating: the swap failed,
@@ -4451,7 +4575,7 @@ show_help() {
     printf '  %s%-16s%s %s\n' "$C_OK" "restart" "$C_RST" "Restart Quickshell (alias: run)"
     printf '  %s%-16s%s %s\n' "$C_OK" "doctor" "$C_RST" "Report resolved paths, state and tooling"
     printf '  %s%-16s%s %s\n' "$C_OK" "deps" "$C_RST" "Show and install optional feature packages"
-    printf '  %s%-16s%s %s\n' "$C_OK" "quickshell [x]" "$C_RST" "Install only the fast patched Quickshell (install|rebuild|restore|status)"
+    printf '  %s%-16s%s %s\n' "$C_OK" "quickshell [x]" "$C_RST" "Only Quickshell (install|rebuild|restore|status)"
     printf '  %s%-16s%s %s\n' "$C_OK" "helpers build" "$C_RST" "Build the Rust and C++ helpers here (all, or the ones named)"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprset" "$C_RST" "Write a Hyprland key/animation"
     printf '  %s%-16s%s %s\n' "$C_OK" "hyprmerge" "$C_RST" "Merge a Hyprland config into the local one"
@@ -4880,7 +5004,7 @@ main() {
         apply | install | update | switch)
             if [[ "$OPT_REBUILD_QS" == true ]]; then
                 rebuild_quickshell || exit 1
-            elif [[ "$COMMAND" != "install" ]] && qt_mismatch; then
+            elif [[ "$COMMAND" != "install" ]] && ! aur_dusk_installed && qt_mismatch; then
                 if ui_confirm "Rebuild Quickshell from source to match your Qt?"; then
                     rebuild_quickshell || exit 1
                 else
