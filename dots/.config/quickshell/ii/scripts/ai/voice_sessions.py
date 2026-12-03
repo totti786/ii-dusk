@@ -235,6 +235,9 @@ def act(op, session, req, memory):
         if number:
             return answer(session, number)
         if op == "choose":
+            # "choose a nice restaurant" is not about the question; "choose option 7" is.
+            if not re.search(r"\b(?:option|choice|number)\b", req.get("text", "")):
+                return None
             return say("That is not one of its options. " + agent_sessions.spoken_detail(session))
     if op == "focus":
         if not session.get("pid"):
