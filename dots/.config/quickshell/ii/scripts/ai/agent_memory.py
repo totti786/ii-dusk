@@ -492,7 +492,7 @@ def call(name, args):
     query, limit = str(args.get("query", "")), args.get("limit", 6)
     results = search(query, kinds[name], limit, project, full=name == "skill_search", include_drafts=args.get("includeDrafts") is True)
     config = policy()
-    if config["enabled"]:
+    if config["enabled"] and not args.get("learningJob"):
         if name == "skill_search" and config["skills"]:
             results += shared_search(query, "skill,installed", min(int(limit), 3), minimum=2, full=True)
         elif name == "memory_search" and int(config["limit"]) > 0:
