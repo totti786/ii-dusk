@@ -2123,9 +2123,14 @@ static int cmd_archive_list(const std::string &raw_path) {
 static int cmd_mount_iso(const std::string &raw_path) {
     std::string path = expand_path(raw_path);
     std::string out, err;
-    if (run_cmd_ex({"udisksctl", "loop-setup", "-r", "-f", path, "--no-user-interaction"}, "", out, err) != 0) {
-        std::string msg = err.empty() ? "Failed to attach ISO loop device" : err;
+    // Attaching an image may need a password, so the desktop's polkit agent is allowed to ask
+    if (run_cmd_ex({"udisksctl", "loop-setup", "-r", "-f", path}, "", out, err) != 0) {
+        std::string msg = err;
         while (!msg.empty() && (msg.back() == '\n' || msg.back() == '\r')) msg.pop_back();
+        // Without a terminal udisksctl also complains about its own agent; the last line says why
+        const auto nl = msg.rfind('\n');
+        if (nl != std::string::npos) msg = msg.substr(nl + 1);
+        if (msg.empty()) msg = "Failed to attach ISO loop device";
         std::cout << "{\"ok\":false,\"error\":" << jstr(msg) << "}\n";
         return 1;
     }
@@ -2146,7 +2151,7 @@ static int cmd_mount_iso(const std::string &raw_path) {
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
     std::string mout, merr;
     std::string mnt;
-    if (run_cmd_ex({"udisksctl", "mount", "-b", dev, "--no-user-interaction"}, "", mout, merr) == 0) {
+    if (run_cmd_ex({"udisksctl", "mount", "-b", dev}, "", mout, merr) == 0) {
         auto mpos = mout.find(" at ");
         if (mpos != std::string::npos) {
             mnt = mout.substr(mpos + 4);
@@ -2164,6 +2169,17 @@ static int cmd_mount_iso(const std::string &raw_path) {
             }
         }
     }
+    std::string cout_, cerr_;
+    if (mnt.empty()) {
+        // Nothing to browse: do not leave the device attached
+        run_cmd_ex({"udisksctl", "loop-delete", "-b", dev, "--no-user-interaction"}, "", cout_, cerr_);
+        std::cout << "{\"ok\":false,\"error\":\"The image has no file system that can be mounted\"}\n";
+        return 1;
+    }
+    // Detach the device by itself once the image is ejected
+    run_cmd_ex({"gdbus", "call", "--system", "--dest", "org.freedesktop.UDisks2",
+                "--object-path", "/org/freedesktop/UDisks2/block_devices/" + dev.substr(dev.rfind('/') + 1),
+                "--method", "org.freedesktop.UDisks2.Loop.SetAutoclear", "true", "{}"}, "", cout_, cerr_);
     std::cout << "{\"ok\":true,\"backend\":\"cpp\",\"device\":" << jstr(dev)
               << ",\"mount\":" << jstr(mnt) << "}\n";
     return 0;

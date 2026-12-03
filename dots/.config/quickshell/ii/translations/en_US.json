@@ -17681,5 +17681,6 @@
   "Opened with %1 (set as default)": "Opened with %1 (set as default)",
   "Show all applications": "Show all applications",
   "Regular expression": "Regular expression",
-  "That regular expression is not complete.": "That regular expression is not complete."
+  "That regular expression is not complete.": "That regular expression is not complete.",
+  "Another image is still being mounted": "Another image is still being mounted"
 }

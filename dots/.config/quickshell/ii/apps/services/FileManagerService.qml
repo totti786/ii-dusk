@@ -968,13 +968,33 @@ Singleton {
         root._enqueue(["archive-list", "--path", String(path ?? "")], cb, false);
     }
 
+    // Its own process: it may sit at a password prompt, and the shared queue must not wait on that
     function mountIso(path: string, cb): void {
-        root._enqueue(["mount-iso", "--path", String(path ?? "")], res => {
-            if (res && res.ok)
-                root.loadRoots(null);
-            if (cb)
-                cb(res);
-        }, true);
+        if (mountIsoProc.running) {
+            if (cb) cb({ ok: false, error: Translation.tr("Another image is still being mounted") });
+            return;
+        }
+        mountIsoProc.done = cb || null;
+        mountIsoProc.command = (root.helperReady ? [root.helperBinPath] : ["python3", root.helperPyPath])
+            .concat(["mount-iso", "--path", String(path ?? "")]);
+        mountIsoProc.running = true;
+    }
+
+    Process {
+        id: mountIsoProc
+        property var done: null
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let res = null;
+                try { res = JSON.parse(text.trim()); } catch (e) { res = null; }
+                if (res && res.ok)
+                    root.loadRoots(null);
+                const cb = mountIsoProc.done;
+                mountIsoProc.done = null;
+                if (cb)
+                    cb(res ?? { ok: false, error: Translation.tr("Failed to mount ISO") });
+            }
+        }
     }
 
     function unmountIso(device: string, cb): void {
