@@ -127,6 +127,13 @@ offer; echo SECOND; offer; echo CHANGED; echo two >"$g/ii-quickshell-qt.hook"; o
         self.assertNotIn("ASKED", second)
         self.assertIn("ASKED", changed)
 
+    def test_backups_share_identical_files(self):
+        body = """b="$XDG_STATE_HOME/ii-dusk/backups"; for n in ii_a ii_b; do mkdir -p "$b/$n/x/__pycache__"; echo same >"$b/$n/x/f"; echo $n >"$b/$n/x/own"; done
+share_backup_files
+stat -c %i "$b/ii_a/x/f" "$b/ii_b/x/f" | uniq | wc -l; cat "$b/ii_a/x/own" "$b/ii_b/x/own"; ls "$b/ii_a/x" """
+        out = self.run_script(body)
+        self.assertEqual(out.split(), ["1", "ii_a", "ii_b", "f", "own"])
+
     def test_preferences_keep_false_apart_from_unset(self):
         out = self.run_script('echo "[$(read_pref replaceHyprConfig)][$(read_pref missing)]"',
                               update={"replaceHyprConfig": False})

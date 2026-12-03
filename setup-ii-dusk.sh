@@ -2278,6 +2278,39 @@ carry_protected() {
     printf '%s' "$n"
 }
 
+# share_backup_files — the kept ii backups are mostly the same files, so identical
+# ones become hard links to one copy. Only between backups: nothing edits those,
+# while the live tree is edited in place.
+share_backup_files() {
+    [[ -d "$BACKUP_BASE_DIR" ]] && have python3 || return 0
+    python3 -I - "$BACKUP_BASE_DIR" <<'PY' >>"$LOG_FILE" 2>&1 || true
+import filecmp, os, shutil, stat, sys
+from pathlib import Path
+
+backups = sorted((p for p in Path(sys.argv[1]).glob("ii_*") if p.is_dir() and not p.is_symlink()),
+                 key=lambda p: p.stat().st_mtime, reverse=True)
+for backup in backups:
+    for cache in list(backup.rglob("__pycache__")):
+        shutil.rmtree(cache, ignore_errors=True)
+for newer, older in zip(backups, backups[1:]):
+    for kept in newer.rglob("*"):
+        other = older / kept.relative_to(newer)
+        try:
+            a, b = kept.lstat(), other.lstat()
+            if not (stat.S_ISREG(a.st_mode) and stat.S_ISREG(b.st_mode)):
+                continue
+            if a.st_ino == b.st_ino or a.st_size != b.st_size or a.st_mode != b.st_mode:
+                continue
+            if not filecmp.cmp(kept, other, shallow=False):
+                continue
+            temp = other.with_name(other.name + ".ii-link")
+            os.link(kept, temp)
+            os.replace(temp, other)
+        except OSError:
+            continue
+PY
+}
+
 # prune_backups [prefix] — keeps the newest BACKUPS_TO_KEEP of one family.
 # The families are pruned independently: a run of config replaces must not age
 # out the hypr backup that the same run just took.
@@ -2343,6 +2376,7 @@ swap_in() {
         DISPLACED_DIR=""
     else
         prune_backups
+        share_backup_files
     fi
 
     ui_ok "Swapped" "${label:-fresh install}"
