@@ -7,24 +7,32 @@ records and calls the local server OpenCode already runs.
 
     agent_sessions.py list [--all]            JSON: [{tool, id, name, cwd, status, ...}]
     agent_sessions.py detail <tool> <id>      JSON: the same plus the last few messages
-    agent_sessions.py send <tool> <id> <text> steer a session (OpenCode; Claude Code by typing into its terminal)
-    agent_sessions.py interrupt <tool> <id>   stop what it is doing (OpenCode, Claude Code)
-    agent_sessions.py focus <tool> <id>       bring its terminal window to the front (Claude Code)
+    agent_sessions.py send <tool> <id> <text> steer a session (OpenCode's server; a tmux pane; else typing into its terminal)
+    agent_sessions.py interrupt <tool> <id>   stop what it is doing
+    agent_sessions.py focus <tool> <id>       bring its terminal window to the front
     agent_sessions.py resolve <tool> [hint]   which session a request means
+    agent_sessions.py match <hint>            the sessions a spoken name could mean, any tool
+    agent_sessions.py start <tool> <directory> [prompt]
+                                              a new session in tmux, shown in a terminal
 
 Sources:
   Claude Code  ~/.claude/sessions/<pid>.json (one per live process: status, name, cwd) and the
                transcript under ~/.claude/projects/ for the title and the last exchange.
   Codex        the newest rollout files under ~/.codex/sessions/ (started/complete events say
-               whether a turn is running).
+               whether a turn is running). A running `codex` process in the same directory
+               gives the session its window.
   OpenCode     the local server (`GET /api/session`), through opencode_bridge's connection.
 
 status is one of: working, idle, waiting (needs you). A session nothing has touched for a day
 is left out unless --all.
 """
+import difflib
 import glob
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import time
 
@@ -106,6 +114,30 @@ def entry_time(entry):
         return 0.0
 
 
+HOOK_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "quickshell", "ai-status")
+
+
+def hook_state(session_id, pid):
+    """What claude_status_hook.py last wrote for this live session, or {}."""
+    try:
+        with open(os.path.join(HOOK_DIR, session_id + ".json")) as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    if record.get("pid") not in (0, None, pid):
+        return {}
+    return record
+
+
+def asked_question(tool_input):
+    """The question an AskUserQuestion call is showing, with its option labels."""
+    questions = (tool_input or {}).get("questions") or []
+    if not questions or not isinstance(questions[0], dict):
+        return "", []
+    options = [clip(o.get("label"), 60) for o in questions[0].get("options") or [] if isinstance(o, dict)]
+    return clip(questions[0].get("question"), 300), options
+
+
 def claude_sessions(include_all=False):
     out = []
     for path in glob.glob(os.path.join(HOME, ".claude", "sessions", "*.json")):
@@ -125,6 +157,7 @@ def claude_sessions(include_all=False):
         title, prompt, answer = "", "", ""
         pending_tool, pending_at = "", 0.0
         asked_in_text = False
+        question_text, options = "", []
         transcript = claude_transcript(session_id, cwd)
         for entry in tail_lines(transcript, 2 * 1024 * 1024) if transcript else []:
             kind = entry.get("type")
@@ -144,6 +177,8 @@ def claude_sessions(include_all=False):
                 if tools:
                     pending_tool = str(tools[-1].get("name", ""))
                     pending_at = entry_time(entry)
+                    question_text, options = (asked_question(tools[-1].get("input"))
+                                              if pending_tool == "AskUserQuestion" else ("", []))
                 else:
                     pending_tool = ""
             if kind == "user" and any(isinstance(b, dict) and b.get("type") == "tool_result"
@@ -159,14 +194,66 @@ def claude_sessions(include_all=False):
         elif status == "idle" and asked_in_text:
             # It finished its turn on a question: it is waiting for an answer, not done.
             status, question = "waiting", "asked a question"
+        # The status hook, where installed, tells a permission prompt from a question and names the tool
+        # in use. The CLI's own busy/idle stays authoritative: Escape fires no hook.
+        hooked = hook_state(session_id, pid)
+        activity = ""
+        if record.get("status") != "idle":
+            if hooked.get("state") == "needsAction":
+                status, question = "waiting", "needs your approval"
+            elif hooked.get("state") == "asking" and status != "waiting":
+                status, question = "waiting", "has a question"
+        if status == "working" and (hooked.get("state") == "tool" or pending_tool):
+            activity = str(hooked.get("tool") or pending_tool)
+        if status != "waiting" or pending_tool != "AskUserQuestion":
+            question_text, options = "", []
         updated = int(record.get("statusUpdatedAt") or record.get("updatedAt") or 0)
         out.append({"tool": "claude", "id": session_id, "name": title or record.get("name") or session_id[:8],
                     "cwd": cwd, "status": status, "updatedAt": updated, "pid": pid,
-                    "prompt": clip(prompt), "last": clip(answer, 400), "why": question})
+                    "prompt": clip(prompt), "last": clip(answer, 400), "why": question,
+                    "activity": activity, "question": question_text, "options": options})
     return out
 
 
 # ── Codex ────────────────────────────────────────────────────────────────────
+
+def codex_processes():
+    """{directory: [pid]} of the interactive Codex CLIs running now (not its background services)."""
+    found = {}
+    for entry in glob.glob("/proc/[0-9]*"):
+        try:
+            with open(entry + "/comm") as handle:
+                if handle.read().strip() != "codex":
+                    continue
+            with open(entry + "/cmdline", "rb") as handle:
+                args = handle.read().decode("utf-8", "replace").split("\0")
+            if "app-server" in " ".join(args) or any(a in ("exec", "mcp", "mcp-server", "login") for a in args[1:2]):
+                continue
+            if not os.readlink(entry + "/fd/0").startswith("/dev/pts/"):
+                continue
+            found.setdefault(os.readlink(entry + "/cwd"), []).append(int(os.path.basename(entry)))
+        except OSError:
+            continue
+    return found
+
+
+def codex_first_prompt(path):
+    """The first thing the user asked: it names the session, and a long one has scrolled out of the tail."""
+    try:
+        with open(path, errors="replace") as handle:
+            for _, line in zip(range(60), handle):
+                try:
+                    payload = json.loads(line).get("payload") or {}
+                except ValueError:
+                    continue
+                if payload.get("type") == "message" and payload.get("role") == "user":
+                    text = " ".join(part.get("text", "") for part in payload.get("content") or [] if isinstance(part, dict))
+                    if text.strip() and not text.lstrip().startswith(("<", "# AGENTS.md")):
+                        return text
+    except OSError:
+        pass
+    return ""
+
 
 def codex_sessions(include_all=False):
     cutoff = time.time() - (30 * 86400 if include_all else 86400)
@@ -179,14 +266,21 @@ def codex_sessions(include_all=False):
         if mtime >= cutoff:
             files.append((mtime, path))
     files.sort(reverse=True)
+    processes = codex_processes()
+    claimed = set()
     out = []
-    for mtime, path in files[:8]:
+    for mtime, path in files[:60]:
+        if len(out) >= 8:
+            break
         meta = {}
         try:
             with open(path) as handle:
                 first = json.loads(handle.readline())
             meta = first.get("payload") or {}
         except (OSError, ValueError):
+            continue
+        # Helpers a session spawned for itself are not sessions a person is in.
+        if meta.get("thread_source") == "subagent":
             continue
         prompt, answer, state, why = "", "", "idle", ""
         for entry in tail_lines(path):
@@ -210,9 +304,17 @@ def codex_sessions(include_all=False):
         # A turn that stopped writing minutes ago is stuck or abandoned, not working.
         if state == "working" and time.time() - mtime > 600:
             state = "idle"
-        out.append({"tool": "codex", "id": str(meta.get("id", "")), "name": clip(prompt, 60) or "Codex session",
-                    "cwd": str(meta.get("cwd", "")), "status": state, "updatedAt": int(mtime * 1000),
-                    "prompt": clip(prompt), "last": clip(answer, 400), "why": why})
+        cwd = str(meta.get("cwd", ""))
+        session = {"tool": "codex", "id": str(meta.get("id", "")),
+                   "name": clip(codex_first_prompt(path) or prompt, 60) or "Codex session",
+                   "cwd": cwd, "status": state, "updatedAt": int(mtime * 1000),
+                   "prompt": clip(prompt), "last": clip(answer, 400), "why": why}
+        # One CLI in this directory: it is the newest rollout's. Two or more cannot be told apart.
+        pids = processes.get(cwd, [])
+        if len(pids) == 1 and cwd not in claimed and meta.get("originator") != "codex_exec":
+            session["pid"] = pids[0]
+            claimed.add(cwd)
+        out.append(session)
     return out
 
 
@@ -304,28 +406,180 @@ def detail(tool, session_id):
     return session
 
 
-# ── Finding a session from what was said, and the terminal route ──────────────
+# ── Finding a session from what was said ─────────────────────────────────────
 
 TOOLS = ("claude", "codex", "opencode")
+LABELS = {"claude": "Claude", "codex": "Codex", "opencode": "OpenCode"}
+# Words that say "a session" without saying which one.
+EMPTY_WORDS = frozenset("""session sessions agent agents one instance terminal window the that this for with
+about its his her their my our in on of and to a an claude codex opencode code coding project""".split())
+
+
+def words_of(text):
+    return [w for w in re.split(r"[^a-z0-9\u0600-\u06ff]+", str(text).lower()) if len(w) > 1 and w not in EMPTY_WORDS]
+
+
+def project(session):
+    path = str(session.get("cwd", "")).rstrip("/")
+    if path == HOME:
+        return "home"
+    return os.path.basename(path) or "root"
+
+
+def score(session, words):
+    """How well spoken words name a session: each word found in its title or project counts once, a
+    misheard word counts a little less."""
+    known = words_of(session.get("name", "")) + words_of(project(session))
+    squashed = "".join(known)
+    total = 0.0
+    for word in words:
+        if word in known:
+            total += 1.0
+        elif len(word) > 3 and any(k.startswith(word) or (len(k) > 3 and word.startswith(k)) for k in known):
+            total += 0.9
+        elif len(word) > 4 and word in squashed:
+            total += 0.8
+        elif len(word) > 3 and difflib.get_close_matches(word, known, 1, 0.8):
+            total += 0.7
+    return total
+
+
+def match(hint, tool="", sessions=None):
+    """The sessions the words could mean: those with the best score, provided most of the words were found.
+    More than one result means the words do not pick between them."""
+    words = words_of(hint)
+    if not words:
+        return []
+    if sessions is None:
+        sessions = list_sessions()
+    scored = [(score(s, words), s) for s in sessions if not tool or s["tool"] == tool]
+    best = max((value for value, _ in scored), default=0.0)
+    if best < max(0.7, 0.6 * len(words)):
+        return []
+    return [s for value, s in scored if value >= best - 0.05]
+
+
+def candidates(tool="", hint="", sessions=None):
+    """Every session a request could mean. With a name: those matching it. Without one: all of that tool
+    that are active (or, when none is, its most recent)."""
+    active = list_sessions() if sessions is None else sessions
+    if words_of(hint):
+        found = match(hint, tool, active)
+        if not found and sessions is None:
+            found = match(hint, tool, list_sessions(True))
+        return found
+    pool = [s for s in active if not tool or s["tool"] == tool]
+    if not pool and sessions is None:
+        pool = [s for s in list_sessions(True) if not tool or s["tool"] == tool]
+        pool.sort(key=lambda s: -int(s.get("updatedAt") or 0))
+        pool = pool[:1]
+    return pool
 
 
 def resolve(tool, hint=""):
-    """The session a request means: of that tool, the one whose name or folder matches the hint words,
-    else the one working now, else the most recently active. None when the tool has none."""
-    pool = [s for s in list_sessions(True) if s["tool"] == tool]
+    """The one session a harmless request (show, read) means: the named one, else the one working now,
+    else the most recently active. None when there is none. Anything that types into a session uses
+    candidates() instead, and asks when there is more than one."""
+    pool = candidates(tool, hint)
     if not pool:
         return None
-    words = [w for w in str(hint).lower().replace("-", " ").split() if len(w) > 2 and w not in ("session", "sessions", "the", "that", "for")]
-    if words:
-        scored = []
-        for s in pool:
-            hay = (s["name"] + " " + s["cwd"]).lower()
-            scored.append((sum(1 for w in words if w in hay), s))
-        best = max(score for score, _ in scored)
-        if best > 0:
-            pool = [s for score, s in scored if score == best]
-    pool.sort(key=lambda s: (s["status"] != "working", -int(s.get("updatedAt") or 0)))
-    return pool[0]
+    return sorted(pool, key=lambda s: (s["status"] != "working", -int(s.get("updatedAt") or 0)))[0]
+
+
+def short_name(session, limit=40):
+    return clip(session.get("name", ""), limit)
+
+
+def spoken_choice(sessions, limit=3):
+    """'"fix the tests" in app, or "write the docs" in app'."""
+    items = [f"the {LABELS.get(s['tool'], s['tool'])} one called \"{short_name(s)}\" in {project(s)}" for s in sessions[:limit]]
+    if len(sessions) > limit:
+        items.append(f"{len(sessions) - limit} more")
+    return ", or ".join(items)
+
+
+def first_sentences(text, limit=280):
+    text = " ".join(str(text or "").replace("*", "").replace("`", "").replace("#", "").split())
+    if len(text) <= limit:
+        return text
+    cut = max(text.rfind(mark, 0, limit) for mark in (". ", "? ", "! "))
+    return text[:cut + 1] if cut > 60 else text[:limit - 1].rstrip() + "…"
+
+
+def spoken_detail(session):
+    """One session, as a few spoken sentences."""
+    where = "your home directory" if project(session) == "home" else project(session)
+    head = f"{LABELS.get(session['tool'], session['tool'])} \"{short_name(session, 60)}\" in {where}"
+    status = session.get("status")
+    if status == "working":
+        head += " is working" + (f", using {session['activity']}" if session.get("activity") else "") + "."
+    elif status == "waiting":
+        head += " " + (session.get("why") or "needs you") + "."
+    else:
+        head += " is idle."
+    if session.get("question"):
+        parts = [head, session["question"]]
+        if session.get("options"):
+            parts.append("The options are: " + "; ".join(f"{i}, {label}" for i, label in enumerate(session["options"], 1)) + ".")
+        return " ".join(parts)
+    last = session.get("last") or ""
+    if not last and session.get("tool") == "opencode":
+        try:
+            replies = [m for m in opencode_messages(session["id"]) if m.get("role") == "assistant"]
+            last = replies[-1]["text"] if replies else ""
+        except Exception:
+            last = ""
+    if last:
+        # The newest reply ends with what it asks or concluded.
+        text = " ".join(str(last).split())
+        said = text[-300:] if session.get("why") == "asked a question" and len(text) > 300 else first_sentences(text)
+        return head + (" It asked: " if session.get("why") == "asked a question" else " It last said: ") + said.lstrip()
+    return head
+
+
+def context_lines(sessions, with_text=True, limit=6):
+    """One line per session for a model's context."""
+    out = []
+    for s in sessions[:limit]:
+        line = f"- {LABELS.get(s['tool'], s['tool'])} \"{short_name(s, 50)}\" ({project(s)}): {s['status']}"
+        if s.get("why"):
+            line += f", {s['why']}"
+        if s.get("activity"):
+            line += f", using {s['activity']}"
+        if with_text and s.get("question"):
+            line += f"; asks: {clip(s['question'], 120)}"
+        elif with_text and s.get("last"):
+            line += f"; last said: {clip(s['last'], 120)}"
+        out.append(line)
+    return "\n".join(out)
+
+
+def project_directories(sessions=None):
+    """Directories a new session could be started in: where sessions already are, then the usual places."""
+    seen = []
+    for s in list_sessions(True) if sessions is None else sessions:
+        if os.path.isdir(s.get("cwd") or ""):
+            seen.append(s["cwd"].rstrip("/"))
+    for pattern in ("Projects/*", "Documents/GitHub/*", "Projects/*/*"):
+        seen.extend(p for p in glob.glob(os.path.join(HOME, pattern)) if os.path.isdir(p))
+    return list(dict.fromkeys(seen))
+
+
+def find_directory(hint, directories=None):
+    """Directories the spoken name could mean (best score only); "home" or nothing is the home directory."""
+    if str(hint).strip().lower() in ("", "home", "my home", "home directory", "here"):
+        return [HOME]
+    words = words_of(hint)
+    if not words:
+        return []
+    pool = project_directories() if directories is None else directories
+    scored = [(score({"name": "", "cwd": d}, words), d) for d in pool if d != HOME]
+    best = max((value for value, _ in scored), default=0.0)
+    if best < max(0.7, 0.6 * len(words)):
+        return []
+    found = [d for value, d in scored if value >= best - 0.05]
+    exact = [d for d in found if words_of(os.path.basename(d)) == words]
+    return exact or found
 
 
 def hypr_json(*args):
@@ -337,24 +591,72 @@ def hypr_json(*args):
         return None
 
 
+def run(cmd, timeout=5):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return subprocess.CompletedProcess(cmd, 1, "", "")
+
+
+def tmux_pane(pid):
+    """(pane id, tmux session name) of the pane this process runs in, or None."""
+    if not shutil.which("tmux"):
+        return None
+    done = run(["tmux", "list-panes", "-a", "-F", "#{pane_pid} #{pane_id} #{session_name}"])
+    if done.returncode != 0:
+        return None
+    import focus_agent_window as focus
+    panes = {}
+    for line in done.stdout.splitlines():
+        parts = line.split(" ", 2)
+        if len(parts) == 3 and parts[0].isdigit():
+            panes[int(parts[0])] = (parts[1], parts[2])
+    return next((panes[p] for p in focus.ancestry(int(pid)) if p in panes), None)
+
+
 def terminal_window(pid):
-    """The Hyprland window the CLI with this pid runs in, or None."""
+    """The Hyprland window the CLI with this pid runs in, or None. Under tmux the CLI's parents are the
+    tmux server, so the window is that of a client attached to its session."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import focus_agent_window as focus
     clients = hypr_json("clients") or []
+    pane = tmux_pane(pid)
+    if pane:
+        done = run(["tmux", "list-clients", "-t", pane[1], "-F", "#{client_pid}"])
+        for line in done.stdout.split():
+            window = focus.pick_window(focus.ancestry(int(line)), clients) if line.isdigit() else None
+            if window:
+                return window
+        return None
     return focus.pick_window(focus.ancestry(int(pid)), clients)
 
 
+def focus_window(address):
+    """Hyprland's Lua config takes Lua dispatchers; an older config takes the classic form."""
+    done = run(["hyprctl", "dispatch", f"hl.dsp.focus({{ window = \"address:{address}\" }})"])
+    if done.stdout.strip().lower() != "ok":
+        run(["hyprctl", "dispatch", "focuswindow", f"address:{address}"])
+
+
 def type_into(pid, keys):
-    """Focus the terminal of a CLI, make sure it really has focus, type, and put focus back.
-    `keys` is a list of ("text", str) or ("key", name). Nothing is typed anywhere else."""
-    import subprocess
+    """Send keys to a CLI. In tmux they go straight to its pane. Otherwise: focus its terminal, make sure
+    it really has focus, type, and put focus back. `keys` is a list of ("text", str) or ("key", name).
+    Nothing is typed anywhere else."""
+    pane = tmux_pane(pid)
+    if pane:
+        for kind, value in keys:
+            cmd = ["tmux", "send-keys", "-t", pane[0]] + (["-l", "--", value] if kind == "text"
+                                                         else [{"Return": "Enter"}.get(value, value)])
+            if run(cmd).returncode != 0:
+                return "tmux did not take the keys."
+            time.sleep(0.15)
+        return ""
     window = terminal_window(pid)
     if not window:
         return "That session's terminal window was not found."
     before = hypr_json("activewindow") or {}
     address = window.get("address")
-    subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{address}"], capture_output=True, timeout=5)
+    focus_window(address)
     for _ in range(10):
         time.sleep(0.08)
         if (hypr_json("activewindow") or {}).get("address") == address:
@@ -363,12 +665,30 @@ def type_into(pid, keys):
         return "Could not bring the terminal to the front, so nothing was typed."
     time.sleep(0.15)
     for kind, value in keys:
+        if (hypr_json("activewindow") or {}).get("address") != address:
+            return "The focus moved while typing, so it stopped."
         cmd = ["wtype", "--", value] if kind == "text" else ["wtype", "-k", value]
-        subprocess.run(cmd, capture_output=True, timeout=10)
-        time.sleep(0.05)
+        run(cmd, 10)
+        time.sleep(0.15)
     if before.get("address") and before.get("address") != address:
         time.sleep(0.2)
-        subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{before['address']}"], capture_output=True, timeout=5)
+        focus_window(before["address"])
+    return ""
+
+
+def terminal_command():
+    for name in ("alacritty", "kitty", "foot", "ghostty"):
+        if shutil.which(name):
+            return [name, "-e"] if name != "kitty" else [name]
+    return None
+
+
+def open_terminal(command):
+    terminal = terminal_command()
+    if not terminal:
+        return "No terminal application was found."
+    subprocess.Popen(terminal + command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
     return ""
 
 
@@ -378,20 +698,32 @@ def focus(tool, session_id):
         return {"ok": False, "error": "No such session."}
     pid = session.get("pid")
     if not pid:
-        return {"ok": False, "error": f"{tool} sessions have no window to show."}
+        return {"ok": False, "error": f"I cannot tell which window the {LABELS.get(tool, tool)} session is in."}
     window = terminal_window(pid)
     if not window:
+        pane = tmux_pane(pid)
+        if pane:
+            problem = open_terminal(["tmux", "attach", "-t", pane[1]])
+            return {"ok": not problem, "note": f"Opened {session['name']}.", "error": problem}
         return {"ok": False, "error": "That session's terminal window was not found."}
-    import subprocess
-    subprocess.run(["hyprctl", "dispatch", "focuswindow", f"address:{window['address']}"], capture_output=True, timeout=5)
+    focus_window(window["address"])
     return {"ok": True, "note": f"Showing {session['name']}."}
+
+
+def blocked(session):
+    """Why text must not be typed into this session now, or "". On a permission prompt, a question with
+    options or a plan, Return picks whatever is highlighted."""
+    if session.get("status") == "waiting" and session.get("why") != "asked a question":
+        return f"It {session.get('why') or 'needs you'}, so typing could answer that by accident. Show it and answer there."
+    return ""
 
 
 def send(tool, session_id, text):
     session = find(tool, session_id)
     if not session:
         return {"ok": False, "error": "No such session."}
-    text = str(text).strip()
+    # One line: a newline typed into a terminal would submit half the message.
+    text = " ".join(str(text).split())
     if not text or len(text) > 4000:
         return {"ok": False, "error": "Say what to send, up to 4000 characters."}
     if tool == "opencode":
@@ -400,10 +732,13 @@ def send(tool, session_id, text):
             return {"ok": True, "note": f"Sent to {session['name']}."}
         except Exception as error:
             return {"ok": False, "error": f"OpenCode did not take it: {error}"}
-    if tool == "claude" and session.get("pid"):
-        problem = type_into(session["pid"], [("text", text), ("key", "Return")])
-        return {"ok": not problem, "note": f"Sent to {session['name']}.", "error": problem}
-    return {"ok": False, "error": f"Sending to {tool} sessions is not wired up yet."}
+    if not session.get("pid"):
+        return {"ok": False, "error": f"I cannot tell which window that {LABELS.get(tool, tool)} session is in."}
+    problem = blocked(session)
+    if problem:
+        return {"ok": False, "error": problem}
+    problem = type_into(session["pid"], [("text", text), ("key", "Return")])
+    return {"ok": not problem, "note": f"Sent to {session['name']}.", "error": problem}
 
 
 def interrupt(tool, session_id):
@@ -416,10 +751,38 @@ def interrupt(tool, session_id):
             return {"ok": True, "note": f"Stopped {session['name']}."}
         except Exception as error:
             return {"ok": False, "error": f"OpenCode did not take it: {error}"}
-    if tool == "claude" and session.get("pid"):
-        problem = type_into(session["pid"], [("key", "Escape")])
-        return {"ok": not problem, "note": f"Stopped {session['name']}.", "error": problem}
-    return {"ok": False, "error": f"Stopping {tool} sessions is not wired up yet."}
+    if not session.get("pid"):
+        return {"ok": False, "error": f"I cannot tell which window that {LABELS.get(tool, tool)} session is in."}
+    if session.get("status") != "working":
+        return {"ok": False, "error": "It is not working on anything right now."}
+    problem = type_into(session["pid"], [("key", "Escape")])
+    return {"ok": not problem, "note": f"Stopped {session['name']}.", "error": problem}
+
+
+def start(tool, directory, prompt=""):
+    """A new session in its own tmux session, shown in a terminal. It gets the tool's normal permissions:
+    nothing here turns approval prompts off."""
+    binary = shutil.which(tool) if tool in TOOLS else None
+    if not binary:
+        return {"ok": False, "error": f"{LABELS.get(tool, tool)} is not installed."}
+    directory = os.path.abspath(os.path.expanduser(str(directory or HOME)))
+    if not os.path.isdir(directory):
+        return {"ok": False, "error": "That directory does not exist."}
+    if not shutil.which("tmux"):
+        return {"ok": False, "error": "tmux is needed to start sessions."}
+    prompt = " ".join(str(prompt).split())[:4000]
+    command = [binary]
+    if prompt:
+        command += ["--prompt", prompt] if tool == "opencode" else ["--", prompt]
+    stem = re.sub(r"[^a-z0-9]+", "-", os.path.basename(directory).lower()).strip("-") or "home"
+    name = f"ii-{tool}-{stem}-{int(time.time()) % 100000}"
+    done = run(["tmux", "new-session", "-d", "-s", name, "-c", directory, "--", *command], 10)
+    if done.returncode != 0:
+        return {"ok": False, "error": "tmux could not start it: " + clip(done.stderr, 160)}
+    problem = open_terminal(["tmux", "attach", "-t", name])
+    where = "your home directory" if directory == HOME else os.path.basename(directory)
+    note = f"Started {LABELS[tool]} in {where}."
+    return {"ok": True, "note": note + (" " + problem if problem else ""), "tmux": name}
 
 
 def spoken_summary(sessions, limit=5):
@@ -457,6 +820,10 @@ def main(argv):
         print(json.dumps(focus(argv[2], argv[3])))
     elif verb == "resolve" and len(argv) >= 3:
         print(json.dumps(resolve(argv[2], " ".join(argv[3:]))))
+    elif verb == "match" and len(argv) >= 3:
+        print(json.dumps(match(" ".join(argv[2:]))))
+    elif verb == "start" and len(argv) >= 4:
+        print(json.dumps(start(argv[2], argv[3], " ".join(argv[4:]))))
     elif verb == "interrupt" and len(argv) >= 4:
         print(json.dumps(interrupt(argv[2], argv[3])))
     else:
