@@ -1468,9 +1468,16 @@ FocusScope {
                         : (root.isTrash
                             ? Translation.tr("Nothing to delete. Removed items stay here for 30 days.")
                             : Translation.tr("Drag files here or start by creating something new.")))
-                actionLabel: !root.isPermissionDenied && root.canWrite && !root.searching ? Translation.tr("New folder") : ""
-                actionIcon: "create_new_folder"
-                onActionTriggered: root.createNewFolder()
+                actionLabel: root.isPermissionDenied
+                    ? (root.loc.startsWith("/") ? Translation.tr("Open terminal as root") : "")
+                    : (root.canWrite && !root.searching ? Translation.tr("New folder") : "")
+                actionIcon: root.isPermissionDenied ? "admin_panel_settings" : "create_new_folder"
+                onActionTriggered: {
+                    if (root.isPermissionDenied)
+                        FileOps.openTerminalAsRoot(root.loc);
+                    else
+                        root.createNewFolder();
+                }
             }
 
             // Type-ahead floating mini pill (Phase 15 — clears after 1.2s)

@@ -693,9 +693,10 @@ Singleton {
     }
 
     /// The terminal chosen in Settings, started in `dir`; the helper picks one when none is set
-    function openTerminal(dir: string): void {
+    function openTerminal(dir: string, command: var): void {
         const chosen = String(Config.options?.apps?.terminal ?? "").trim();
-        if (chosen.length === 0) {
+        const run = Array.from(command ?? []);
+        if (chosen.length === 0 && run.length === 0) {
             root.request("terminal", { dir: dir }, { error: m => root._fail(m) });
             return;
         }
@@ -704,19 +705,29 @@ Singleton {
         Quickshell.execDetached(["bash", "-c",
             'd=$1; [ -d "$d" ] || d=$(dirname -- "$d"); [ -d "$d" ] || d=$HOME; cd -- "$d" || exit 1\n'
             + 'read -r -a cmd <<< "$2"\n'
+            + 'shift 2\n'
             + 'for t in "${cmd[0]}" alacritty kitty foot wezterm ghostty konsole gnome-terminal xterm; do\n'
             + '  command -v "$t" >/dev/null 2>&1 || continue\n'
             + '  [ "$t" = "${cmd[0]}" ] || cmd=("$t")\n'
+            + '  run=()\n'
+            + '  if [ $# -gt 0 ]; then\n'
+            + '    case ${t##*/} in kitty|foot) run=("$@") ;; wezterm|gnome-terminal) run=(-- "$@") ;; *) run=(-e "$@") ;; esac\n'
+            + '  fi\n'
             + '  case ${t##*/} in\n'
-            + '    kitty) exec "${cmd[@]}" --directory "$d" ;;\n'
-            + '    alacritty) exec "${cmd[@]}" --working-directory "$d" ;;\n'
-            + '    foot|ghostty) exec "${cmd[@]}" "--working-directory=$d" ;;\n'
-            + '    wezterm) exec "${cmd[@]}" start --cwd "$d" ;;\n'
-            + '    konsole) exec "${cmd[@]}" --workdir "$d" ;;\n'
-            + '    *) exec "${cmd[@]}" ;;\n'
+            + '    kitty) exec "${cmd[@]}" --directory "$d" "${run[@]}" ;;\n'
+            + '    alacritty) exec "${cmd[@]}" --working-directory "$d" "${run[@]}" ;;\n'
+            + '    foot|ghostty) exec "${cmd[@]}" "--working-directory=$d" "${run[@]}" ;;\n'
+            + '    wezterm) exec "${cmd[@]}" start --cwd "$d" "${run[@]}" ;;\n'
+            + '    konsole) exec "${cmd[@]}" --workdir "$d" "${run[@]}" ;;\n'
+            + '    *) exec "${cmd[@]}" "${run[@]}" ;;\n'
             + '  esac\n'
             + 'done',
-            "open-terminal", dir, chosen]);
+            "open-terminal", dir, chosen].concat(run));
+    }
+
+    /// A root shell in a directory this user may not read; polkit asks for the password
+    function openTerminalAsRoot(dir: string): void {
+        root.openTerminal(Quickshell.env("HOME"), ["pkexec", "sh", "-c", 'cd -- "$1" && exec "$(command -v bash || echo sh)"', "root-shell", dir]);
     }
 
     function setWallpaper(path: string): void {

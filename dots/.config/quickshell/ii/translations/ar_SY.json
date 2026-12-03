@@ -23287,5 +23287,6 @@
   "Show all applications": "عرض كل التطبيقات",
   "Regular expression": "تعبير نمطي",
   "That regular expression is not complete.": "التعبير النمطي غير مكتمل.",
-  "Another image is still being mounted": "ما زال ضمّ صورة أخرى جاريًا"
+  "Another image is still being mounted": "ما زال ضمّ صورة أخرى جاريًا",
+  "Open terminal as root": "فتح الطرفية بصلاحيات الجذر"
 }
