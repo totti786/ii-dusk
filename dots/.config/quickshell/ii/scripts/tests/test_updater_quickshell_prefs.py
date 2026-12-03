@@ -15,7 +15,7 @@ FAKES = {
 -Q) echo "quickshell-dusk-git 0.3.2.r24.g$DUSK-1" ;;
 -Qqo) echo "$OWNER" ;;
 esac""",
-    "quickshell": "exit ${COMPAT:-0}",
+    "quickshell": 'if [ "${COMPAT:-0}" != 0 ]; then echo "${COMPAT_TEXT:-built against Qt 6.9.0 but the system updated to Qt 6.10.0}"; fi; exit ${COMPAT:-0}',
     "git": 'printf "%s\\trefs/heads/dusk\\n" "$REMOTE"',
     "yay": 'echo "YAY $*"',
     "sudo": "exit 0",
@@ -77,6 +77,11 @@ class QuickshellPlanTest(unittest.TestCase):
         self.assertIn("BUILD=false", newer)
         broken = self.plan(setup="OPT_ASSUME_YES=true;", DUSK="abc1234", REMOTE="abc1234ffff", COMPAT="1")
         self.assertIn("BUILD=true", broken)
+
+    def test_a_build_without_the_qt_probe_is_not_a_mismatch(self):
+        out = self.plan(setup="OPT_ASSUME_YES=true;", DUSK="abc1234", REMOTE="abc1234ffff", COMPAT="1",
+                        COMPAT_TEXT="The following argument was not expected: --private-check-compat")
+        self.assertIn("BUILD=false", out)
 
     def test_another_quickshell_is_offered_for_this_fork_only(self):
         self.assertIn("ASKED", self.plan(OWNER="quickshell-git"))

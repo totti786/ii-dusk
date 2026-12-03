@@ -2399,7 +2399,7 @@ plan_quickshell() {
     have pacman || return 0
     if aur_dusk_installed; then
         local have_sha remote_sha
-        if have quickshell && ! quickshell --private-check-compat >>"$LOG_FILE" 2>&1; then
+        if qt_mismatch; then
             reason="it does not match the installed Qt"
             urgent=true
         elif [[ "$fork" == dusk || "$fork" == local ]]; then
@@ -2850,14 +2850,20 @@ cmd_helpers() {
     ((failed == 0)) || exit 1
 }
 
+# qt_mismatch — true when Quickshell was built against another Qt than the one
+# installed, judged by its own probe. A build too old to know the probe also
+# exits non-zero, so the output has to name Qt before it counts: an unattended
+# run rebuilds on this answer.
 qt_mismatch() {
-    have quickshell || return 1
-    local msg
-    msg="$(quickshell --version 2>&1 | grep -iE 'warning|mismatch|abi|symbol' || true)"
-    [[ -n "$msg" ]] || return 1
-    ui_warn "Quickshell reports a Qt ABI/symbol mismatch:"
-    ui_note "$msg"
-    return 0
+    local bin=""
+    have quickshell && bin=quickshell
+    [[ -n "$bin" ]] || { have qs && bin=qs; }
+    [[ -n "$bin" ]] || return 1
+    local out
+    out="$("$bin" --private-check-compat 2>&1)" && return 1
+    out="$(sed 's/\x1b\[[0-9;]*m//g' <<<"$out")"
+    printf '%s\n' "$out" >>"$LOG_FILE" 2>/dev/null || true
+    grep -qE 'built against Qt|updated to Qt|symbol lookup error|undefined symbol|Qt_6' <<<"$out"
 }
 
 # rebuild_quickshell — the patched package where it can be built, else the
@@ -5005,6 +5011,7 @@ main() {
             if [[ "$OPT_REBUILD_QS" == true ]]; then
                 rebuild_quickshell || exit 1
             elif [[ "$COMMAND" != "install" ]] && ! aur_dusk_installed && qt_mismatch; then
+                ui_warn "Quickshell no longer matches the installed Qt."
                 if ui_confirm "Rebuild Quickshell from source to match your Qt?"; then
                     rebuild_quickshell || exit 1
                 else
