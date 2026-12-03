@@ -50,11 +50,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import voice_rules  # noqa: E402
 import voice_sessions  # noqa: E402
+import voice_settings  # noqa: E402
 
 MODEL = os.environ.get("II_VOICE_MODEL", "haiku")
 IDLE_EXIT = float(os.environ.get("II_VOICE_IDLE", "900"))
 MARKER = "[[ESCALATE]]"
 CONFIRM_SECONDS = 12.0
+REPEAT_RE = re.compile(r"(?:again|do (?:that|it) again|repeat that|once more|one more time|same again)")
+REPEAT_SECONDS = 120.0
+# Safe to run twice on "again"; nothing that adds an entry, sends, opens or removes something.
+REPEATABLE = frozenset({"media", "volume", "brightness", "theme", "workspace", "wallpaper", "kitten"})
 YES_RE = re.compile(r"(?:yes|yeah|yep|yup|sure|ok|okay|confirm|confirmed|do it|go ahead|please do|affirmative|proceed|yes please|sure do|yes do it)")
 NO_RE = re.compile(r"(?:no|nope|nah|cancel|stop|never ?mind|don't|do not|abort|negative|no thanks|no thank you|wait)")
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "quickshell/user/ai/voice-agent"
@@ -186,6 +191,8 @@ class Model:
         self.rules_enabled = os.environ.get("II_VOICE_RULES", "1") != "0"
         self.screen = False   # automatic screen capture: off until the shell's config op allows it
         self.talk = voice_sessions.Memory()   # which coding session "it" means, and an open "which one?"
+        self.setting_talk = voice_settings.Memory()
+        self.done = None      # (actions, at) of the last plain command, for "again"
         self.proposed = None  # a session request the model asked for in this turn
 
     def scope(self, session):
@@ -196,6 +203,8 @@ class Model:
     def reset(self):
         self.pending = None
         self.talk = voice_sessions.Memory()
+        self.setting_talk = voice_settings.Memory()
+        self.done = None
         self.stop()
 
     def configure(self, command):
@@ -276,6 +285,10 @@ class Model:
             return
         for verb, args in outcome["actions"]:
             emit({"event": "action", "id": ident, "verb": verb, "args": args})
+        if outcome["actions"] and all(verb in REPEATABLE for verb, _ in outcome["actions"]):
+            self.done = (outcome["actions"], time.monotonic())
+        elif outcome["actions"]:
+            self.done = None
         # No delta: the shell chimes or speaks `text` itself once the actions ran.
         emit({"event": "done", "id": ident, "text": outcome["say"], "firstTokenMs": 0, "rule": True,
               "totalMs": elapsed})
@@ -336,11 +349,26 @@ class Model:
                 emit({"event": "done", "id": ident, "text": "Okay, cancelled.", "firstTokenMs": 0, "rule": True,
                       "totalMs": int((time.monotonic() - began) * 1000)})
                 return True
+        if REPEAT_RE.fullmatch(voice_rules.normalise(text)):
+            if not self.done or time.monotonic() - self.done[1] > REPEAT_SECONDS:
+                return False
+            actions = self.done[0]
+            self.finish(ident, {"actions": actions, "say": "Again."}, began, via, target)
+            return True
         hit = voice_rules.match(text, RULES_OFF, RULES_CUSTOM, RULES_LEARNED)
         if self.ask_sessions(ident, text, hit, context, via, target, began):
             return True
         if hit is None:
-            return False
+            if "settings" in RULES_OFF:
+                return False
+            try:
+                outcome = voice_settings.respond(text, self.setting_talk)
+            except Exception:
+                outcome = None
+            if outcome is None:
+                return False
+            self.finish(ident, outcome, began, via, target)
+            return True
         if hit["actions"] and hit["actions"][0][0] == "session":
             return False
         if hit.get("info"):

@@ -161,6 +161,139 @@ QtObject {
         });
     }
 
+    // ── Undo ─────────────────────────────────────────────────────────────────────
+    // What "undo that" puts back: {revert, verb, at}, newest last. Only changes with an exact way back.
+    property var undoStack: []
+    function pushUndo(verb, revert): void {
+        const last = root.undoStack[root.undoStack.length - 1];
+        // "Louder, louder" in one sentence is one change: keep the oldest way back.
+        if (last && last.verb === verb && Date.now() - last.at < 800) return;
+        root.undoStack = root.undoStack.concat([{verb: verb, revert: revert, at: Date.now()}]).slice(-6);
+    }
+    function inverseOf(verb, args): var {
+        if (verb === "volume") {
+            const sink = Audio.sink?.audio;
+            if (!sink) return null;
+            const level = sink.volume, muted = sink.muted;
+            return () => { sink.volume = level; sink.muted = muted; return root.ok("Volume back to " + Math.round(level * 100) + "%" + (muted ? ", muted" : "")); };
+        }
+        if (verb === "brightness") {
+            const monitor = Brightness.getTargetMonitor();
+            if (!monitor) return null;
+            const level = monitor.brightness;
+            return () => { monitor.setBrightness(level); return root.ok("Brightness back to " + Math.round(level * 100) + "%"); };
+        }
+        if (verb === "theme") {
+            const dark = Appearance.m3colors.darkmode;
+            if ((args[0] === "dark") === dark) return null;
+            return () => root.table.theme([dark ? "dark" : "light"]);
+        }
+        if (verb === "toggle") {
+            const what = String(args[0] ?? "");
+            const on = root.toggleState(what);
+            if (on === null) return null;
+            return () => root.table.toggle([what, on ? "on" : "off"]);
+        }
+        if (verb === "power") {
+            const profile = PowerProfiles.profile;
+            return () => { PowerProfiles.profile = profile; return root.ok("Power profile restored"); };
+        }
+        if (verb === "wallpaper" && args[0] === "random") {
+            const path = String(Wallpapers.effectiveWallpaperPath);
+            return () => { Wallpapers.apply(path, Appearance.m3colors.darkmode); return root.ok("Previous wallpaper restored"); };
+        }
+        return null;
+    }
+    function toggleState(what): var {
+        switch (what) {
+        case "wifi": return Network.wifiEnabled;
+        case "bluetooth": return BluetoothStatus.enabled;
+        case "nightlight": return Hyprsunset.temperatureActive;
+        case "dnd": return Notifications.effectiveSilent;
+        case "awake": return Idle.inhibit;
+        case "mic": return Audio.source?.audio ? !Audio.source.audio.muted : null;
+        }
+        const entry = root.quickToggles[what];
+        if (!entry) return null;
+        const model = QuickToggleRegistry.getModel(entry.id);
+        return model?.available ? model.toggled : null;
+    }
+
+    // The shell's own quick toggles, by the word the rules use. `ownWords` ones reach other devices or
+    // the network, so only the user's own sentence may flip them, never a model's marker.
+    readonly property var quickToggles: ({
+        reducemotion: {id: "reduceMotion", name: "Reduce motion"},
+        systemsounds: {id: "systemSounds", name: "System sounds"},
+        autodnd: {id: "autoDnd", name: "Auto do not disturb"},
+        osk: {id: "onScreenKeyboard", name: "On-screen keyboard"},
+        screenfilter: {id: "screenShader", name: "Screen filter"},
+        antiflashbang: {id: "antiFlashbang", name: "Anti-flashbang"},
+        easyeffects: {id: "easyEffects", name: "EasyEffects"},
+        vpn: {id: "vpn", name: "VPN", ownWords: true},
+        tailscale: {id: "tailscale", name: "Tailscale", ownWords: true},
+        quickshare: {id: "quickShare", name: "Quick Share", ownWords: true},
+        localsend: {id: "localSend", name: "LocalSend", ownWords: true},
+        phonewebcam: {id: "phoneCamera", name: "Phone webcam", ownWords: true},
+        phonemic: {id: "phoneMic", name: "Phone mic", ownWords: true}
+    })
+    function flipQuick(entry, state, asker, retried): var {
+        const model = QuickToggleRegistry.getModel(entry.id);
+        if (!model || !model.available) {
+            // A toggle nobody has shown yet is still finding out whether it can work.
+            if (model && !retried) {
+                root.after(900, () => {
+                    const result = root.flipQuick(entry, state, asker, true);
+                    root.mediatorReported(result.note, asker, result.ok);
+                });
+                return root.ok("Checking " + entry.name);
+            }
+            return root.no(entry.name + " is not available");
+        }
+        const want = state === "toggle" ? !model.toggled : state === "on";
+        if (want !== model.toggled) model.mainAction();
+        return root.ok(entry.name + (want ? " on" : " off"));
+    }
+    property Component delayed: Component {
+        Timer {
+            id: delay
+            property var task: null
+            running: true
+            onTriggered: { const task = delay.task; Qt.callLater(() => delay.destroy()); if (task) task(); }
+        }
+    }
+    function after(ms, task): void { root.delayed.createObject(root, {interval: ms, task: task}); }
+
+    // ── Settings ─────────────────────────────────────────────────────────────────
+    // The index is large and only loaded when something needs it, so the first request may have to wait.
+    function withSettings(asker, task, tries): var {
+        if (Ai.settingsIntegration.ready) return task();
+        Ai.settingsIntegration.ensureIndex();
+        if (tries >= 20) return root.no("The settings index is still loading. Ask again in a moment.");
+        root.after(400, () => {
+            const result = root.withSettings(asker, task, tries + 1);
+            if (result) root.mediatorReported(result.note, asker, result.ok);
+        });
+        return tries === 0 ? root.ok("One moment") : null;
+    }
+    function settingText(value, inverted): string {
+        if (typeof value === "boolean") return (inverted ? !value : value) ? "on" : "off";
+        return String(value);
+    }
+    function writeSetting(key, value, label, inverted): var {
+        const result = Ai.opencodeSettingsSet([{key: key, value: value}]);
+        if (result.applied.length === 0)
+            return root.no(label + ": " + String(result.skipped[0]?.reason ?? "not changed"));
+        const previous = result.applied[0].previous;
+        if (previous !== null && previous !== value)
+            root.pushUndo("setting", () => {
+                const back = Ai.opencodeSettingsSet([{key: key, value: previous}]);
+                return back.applied.length > 0 ? root.ok(label + " back to " + root.settingText(previous, inverted))
+                    : root.no("Could not restore " + label);
+            });
+        return root.ok(label + ": " + root.settingText(value, inverted)
+            + (previous === null || previous === value ? "" : " (was " + root.settingText(previous, inverted) + ")"));
+    }
+
     // ── Actions ──────────────────────────────────────────────────────────────────
     function ok(note) { return {ok: true, note: note}; }
     function no(note) { return {ok: false, note: note}; }
@@ -235,8 +368,8 @@ QtObject {
             const now = Math.round(sink.volume * 100);
             if (what === "set") target = root.number(args[1], 0, limit);
             // "Louder" stays within 100% unless it is already past it.
-            else if (what === "up") target = Math.min(now > 100 ? limit : Math.min(100, limit), now + 10);
-            else if (what === "down") target = Math.max(0, now - 10);
+            else if (what === "up") target = Math.min(now > 100 ? limit : Math.min(100, limit), now + (root.number(args[1], 1, 100) || 10));
+            else if (what === "down") target = Math.max(0, now - (root.number(args[1], 1, 100) || 10));
             if (!Number.isFinite(target)) return root.no("bad volume");
             sink.muted = false;
             sink.volume = target / 100;
@@ -249,8 +382,8 @@ QtObject {
             const what = String(args[0] ?? "");
             let target = NaN;
             if (what === "set") target = root.number(args[1], 5, 100);
-            else if (what === "up") target = Math.min(100, Math.round(monitor.brightness * 100) + 15);
-            else if (what === "down") target = Math.max(5, Math.round(monitor.brightness * 100) - 15);
+            else if (what === "up") target = Math.min(100, Math.round(monitor.brightness * 100) + (root.number(args[1], 1, 100) || 15));
+            else if (what === "down") target = Math.max(5, Math.round(monitor.brightness * 100) - (root.number(args[1], 1, 100) || 15));
             if (!Number.isFinite(target)) return root.no("bad brightness");
             monitor.setBrightness(target / 100);
             return root.ok("Set brightness to " + Math.round(target) + "%");
@@ -354,7 +487,91 @@ QtObject {
                 return root.ok(on ? "Mic on" : "Mic muted");
             }
             }
+            const entry = root.quickToggles[what];
+            if (entry) {
+                if (entry.ownWords && root.actionAsker && root.actionAsker.source !== "rules")
+                    return root.no(entry.name + " is only switched from your own words");
+                return root.flipQuick(entry, state, root.actionAsker, false);
+            }
             return root.no("unknown toggle");
+        },
+        wallpaper: args => {
+            if (args[0] === "picker") {
+                Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "wallpaperSelector", "toggle"]);
+                return root.ok("Opened the wallpapers");
+            }
+            if (args[0] !== "random") return root.no("unknown wallpaper action");
+            Wallpapers.randomFromCurrentFolder();
+            return root.ok("Changing the wallpaper");
+        },
+        undo: args => {
+            const last = root.undoStack[root.undoStack.length - 1];
+            if (!last || Date.now() - last.at > 10 * 60 * 1000) return root.no("There is nothing recent to undo");
+            root.undoStack = root.undoStack.slice(0, -1);
+            return last.revert();
+        },
+        // Read out from the shell's own services; nothing is sent anywhere to answer these.
+        tell: args => {
+            const what = String(args[0] ?? "");
+            if (what === "weather") {
+                const d = Weather.data;
+                if (!d || !d.wDesc || d.city === "City") return root.no("No weather yet. Check that weather is switched on.");
+                return root.ok(d.city + ": " + d.temp + ", " + d.wDesc + (d.tempFeelsLike ? ", feels like " + d.tempFeelsLike : ""));
+            }
+            if (what === "todo") {
+                const open = Array.from(Todo.list ?? []).filter(task => task && task.done !== true);
+                if (open.length === 0) return root.ok("Your task list is empty");
+                return root.ok(open.length + (open.length === 1 ? " task: " : " tasks: ")
+                    + open.slice(0, 5).map(task => root.clip(task.content ?? task.title, 60)).join("; "));
+            }
+            if (what === "reminders") {
+                const open = Array.from(RemindersService.liveReminders ?? []).filter(item => item && !item.completed);
+                if (open.length === 0) return root.ok("You have no open reminders");
+                return root.ok(open.length + (open.length === 1 ? " reminder: " : " reminders: ")
+                    + open.slice(0, 5).map(item => root.clip(item.title, 60)).join("; "));
+            }
+            return root.no("nothing to read");
+        },
+        dismiss: args => {
+            if (args[0] !== "notifications") return root.no("unknown");
+            Notifications.discardAllNotifications();
+            return root.ok("Cleared the notifications");
+        },
+        // Shell settings, only ever from the rules (scripts/ai/voice_settings.py), never a model's marker.
+        // The write goes through the same checks and protected list as the assistant's settings tool.
+        setting: args => {
+            const asker = root.actionAsker;
+            if (asker && asker.source !== "rules") return root.no("settings are changed from your own words only");
+            const op = String(args[0] ?? "");
+            if (op === "open") {
+                const page = String(args[1] ?? ""), sub = String(args[2] ?? ""), section = String(args[3] ?? "");
+                if (page.length === 0) return root.no("which page?");
+                const call = sub.length > 0 ? ["openSubPage", page, sub] : section.length > 0 ? ["openSection", page, section] : ["openPage", page];
+                Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "settings"].concat(call));
+                return root.ok("Opened the settings");
+            }
+            if (op === "undo") {
+                const index = root.undoStack.map(item => item.verb).lastIndexOf("setting");
+                if (index < 0) return root.no("No setting change to undo");
+                const item = root.undoStack[index];
+                root.undoStack = root.undoStack.filter((_, i) => i !== index);
+                return item.revert();
+            }
+            const key = String(args[1] ?? "");
+            if (op === "read") {
+                const label = String(args[2] ?? key), inverted = args[3] === "inverted";
+                return root.withSettings(asker, () => {
+                    const value = Ai.settingsIntegration.currentValue(key);
+                    return value === undefined ? root.no("I could not read " + label) : root.ok(label + " is " + root.settingText(value, inverted));
+                }, 0);
+            }
+            if (op === "set") {
+                let value;
+                try { value = JSON.parse(String(args[2])); } catch (e) { return root.no("bad value"); }
+                const label = String(args[3] ?? key), inverted = args[4] === "inverted";
+                return root.withSettings(asker, () => root.writeSetting(key, value, label, inverted), 0);
+            }
+            return root.no("unknown setting action");
         },
         power: args => {
             const names = {saver: PowerProfile.PowerSaver, balanced: PowerProfile.Balanced, performance: PowerProfile.Performance};
@@ -514,7 +731,7 @@ QtObject {
     })
 
     /** Verbs that may only run after the user confirmed out loud. */
-    readonly property var needsConfirm: ["lock", "suspend", "reboot", "shutdown", "close"]
+    readonly property var needsConfirm: ["lock", "suspend", "reboot", "shutdown", "close", "dismiss"]
 
     // A short pause before anything that takes a picture, so the orb and its label are not in it.
     property var laterTask: null
@@ -535,7 +752,10 @@ QtObject {
         if (mustConfirm && confirmed !== true) return root.no(name + " needs the user's confirmation");
         try {
             root.actionAsker = asker;
-            const result = root.table[name](Array.from(args ?? []).map(item => String(item)));
+            const list = Array.from(args ?? []).map(item => String(item));
+            const inverse = root.inverseOf(name, list);
+            const result = root.table[name](list);
+            if (result.ok && inverse) root.pushUndo(name, inverse);
             console.log("[voice] action", name, result.ok ? "completed" : "refused");
             if (result.ok)
                 root.recent = root.recent.concat([{text: root.clip(result.note, 60), at: Date.now()}]).slice(-3);

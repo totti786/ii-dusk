@@ -69,6 +69,9 @@ Item {
         {id: "capture", icon: "screenshot_region", name: Translation.tr("Screenshots & recording"), example: Translation.tr("take a screenshot, start recording, color picker")},
         {id: "panels", icon: "dashboard", name: Translation.tr("Open shell panels"), example: Translation.tr("open settings, show the cheat sheet, open the clipboard")},
         {id: "sessions", icon: "terminal", name: Translation.tr("Coding sessions"), example: Translation.tr("what are my sessions doing, tell Claude to run the tests, stop OpenCode")},
+        {id: "settings", icon: "settings", name: Translation.tr("Shell settings"), example: Translation.tr("turn on dim inactive dock icons, set dock height to 60, open bar settings")},
+        {id: "undo", icon: "undo", name: Translation.tr("Undo"), example: Translation.tr("undo that")},
+        {id: "notify", icon: "notifications_off", name: Translation.tr("Clear notifications"), example: Translation.tr("asks you to say yes first")},
         {id: "kitten", icon: "pets", name: Translation.tr("The kitten"), example: Translation.tr("good kitty, play with the kitten, hide and seek")},
         {id: "windows", icon: "select_window", name: Translation.tr("Window control"), example: Translation.tr("fullscreen, float this window, switch to firefox")},
         {id: "reading", icon: "auto_stories", name: Translation.tr("Books"), example: Translation.tr("continue reading, read my book")},
@@ -76,10 +79,10 @@ Item {
         {id: "calendar", icon: "event", name: Translation.tr("Calendar"), example: Translation.tr("open the calendar, what's next")},
         {id: "modes", icon: "tune", name: Translation.tr("Modes"), example: Translation.tr("start focus mode, stop the mode")},
         {id: "downloads", icon: "download", name: Translation.tr("Downloads"), example: Translation.tr("download dexter resurrection season 2 episode 4")},
-        {id: "info", icon: "help", name: Translation.tr("Quick answers"), example: Translation.tr("what time is it, battery, what's playing")},
+        {id: "info", icon: "help", name: Translation.tr("Quick answers"), example: Translation.tr("what time is it, battery, what's playing, weather, my tasks, disk space")},
         {id: "system", icon: "lock", name: Translation.tr("Lock, sleep, restart, shut down, close window"), example: Translation.tr("asks you to say yes first")}
     ]
-    readonly property var actionVerbs: ["media", "volume", "brightness", "theme", "open", "timer", "alarm", "remind", "task", "workspace", "toggle", "power", "capture", "panel", "window", "kitten", "session",
+    readonly property var actionVerbs: ["media", "volume", "brightness", "theme", "open", "timer", "alarm", "remind", "task", "workspace", "toggle", "power", "capture", "panel", "window", "kitten", "session", "wallpaper", "undo", "tell",
         "app", "files", "music", "reading", "watch", "stream", "download", "browser", "phone", "calendar", "note", "mode"]
     readonly property var rulesOff: Array.from(Config.options.ai.voice.rulesOff ?? [])
     readonly property var customRules: Array.from(Config.options.ai.voice.customRules ?? [])

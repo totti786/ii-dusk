@@ -865,7 +865,9 @@ Scope {
             return;
         }
         const verb = String(event.verb);
-        if (event.source !== "model" && (verb === "mediator"
+        // These say why they refused; asking a model about it would only lose the reason.
+        const explains = ["setting", "undo", "tell", "toggle", "wallpaper", "session", "dismiss"];
+        if (event.source !== "model" && (explains.includes(verb) || verb === "mediator"
                 || (verb === "download" && Array.from(event.args ?? []).join(" ") === "next episode"))) {
             root.abortAgentTurn();
             root.presentOutcome(result.note, "rules", false);

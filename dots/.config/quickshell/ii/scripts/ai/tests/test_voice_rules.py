@@ -79,7 +79,7 @@ class FallsThrough(unittest.TestCase):
 
     def test_none(self):
         for text in (
-            "", "hello", "what's the weather like", "play some jazz", "play bohemian rhapsody",
+            "", "hello", "will the weather be nice for a picnic", "play some jazz", "play bohemian rhapsody",
             "I'd like to pause and think about this for a while before we continue with the plan",
             "remind me to call mum tomorrow", "remind me in 10 minutes to stretch", "remind me at 5 to leave",
             "open my downloads folder", "open a new tab", "open the sidebar settings for bluetooth devices",
@@ -278,6 +278,35 @@ class NaturalPhrasing(unittest.TestCase):
             with self.subTest(text):
                 hit = vr.match(text)
                 self.assertTrue(hit is None or not hit["actions"], hit)
+
+
+class ShellRules(unittest.TestCase):
+    def test_table(self):
+        for text, want in (
+            ("volume down by 20", [("volume", ["down", "20"])]),
+            ("increase the brightness by 10 percent", [("brightness", ["up", "10"])]),
+            ("max brightness", [("brightness", ["set", "100"])]),
+            ("half volume", [("volume", ["set", "50"])]),
+            ("undo that", [("undo", ["last"])]),
+            ("change the wallpaper", [("wallpaper", ["random"])]),
+            ("what's the weather like", [("tell", ["weather"])]),
+            ("read my to do list", [("tell", ["todo"])]),
+            ("turn on reduce motion", [("toggle", ["reducemotion", "on"])]),
+            ("turn off the vpn", [("toggle", ["vpn", "off"])]),
+            ("turn off the phone mic", [("toggle", ["phonemic", "off"])]),
+            ("volume 30 and turn on night light", [("volume", ["set", "30"]), ("toggle", ["nightlight", "on"])]),
+            ("pause the music and then dark mode", [("media", ["pause"]), ("theme", ["dark"])]),
+        ):
+            with self.subTest(text):
+                self.assertEqual(actions(text), want)
+
+    def test_free_text_and_risky_parts_are_never_split(self):
+        self.assertEqual(actions("remind me to buy bread and milk"), [("remind", ["buy", "bread", "and", "milk"])])
+        for text in ("pause the music and lock the screen", "volume 30 and tell me a story"):
+            self.assertIsNone(vr.match(text), text)
+
+    def test_clearing_notifications_asks_first(self):
+        self.assertTrue(vr.match("clear all notifications")["confirm"])
 
 
 class ActionTable(unittest.TestCase):

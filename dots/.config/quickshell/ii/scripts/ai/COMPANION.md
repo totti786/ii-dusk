@@ -454,3 +454,34 @@ a file can only be allowed by a tap.
 
 With an API model each tool round is a run of its own. The orb follows them (`toolRun` in
 `AiCompanionVoiceService.qml`) until a reply arrives without tool calls.
+
+## Coding sessions by name (`voice_sessions.py`, `agent_sessions.py`)
+
+"Show me the file manager one", "what did damarkets say", "tell claude to run the tests" (asks which
+when two fit), "tell it yes", "stop the upstream one", "start a codex session in masar and ask it to
+fix the build", "give what damarkets found to the file manager one", "which one needs me", "catch me up".
+
+- Sending, stopping, starting and handing over wait for a spoken yes; the message is read back as it
+  will be typed. A model marker (`[[DO session ...]]`) goes the same way and never runs directly.
+- Nothing is typed into a session showing a permission prompt, a question with options or a plan:
+  Return would answer it. The orb reads the question and shows the window instead.
+- Claude's exact state needs the status hook (`install_claude_status_hook.py`); sessions started
+  before it was installed are judged from their transcript. A Codex window is known only when one
+  Codex CLI runs in that directory. Sessions started from the orb run in tmux and are written to
+  without taking focus.
+- The quick model gets session titles, projects and states only when the sentence is about sessions.
+  The desktop agent has `sessions_list`, `session_read`, `session_focus` (free) and `session_send`,
+  `session_stop`, `session_start` (always ask).
+
+## Settings, undo and read-outs by voice (`voice_settings.py`, `voice_rules.py`)
+
+- "Turn on dim inactive dock icons", "set dock height to 60", "what is the dock height set to",
+  "open bar settings". Matched against the Settings search index. A clearly named switch flips at once;
+  numbers, choices and looser matches wait for yes. Switches the page draws inverted are handled; ones
+  it computes are only opened. Writes use the assistant's settings path, so protected keys are refused.
+  No model marker reaches this.
+- "Undo that" reverses the last volume, brightness, theme, toggle, power, wallpaper or setting change
+  (10 minutes). "Again" repeats the last plain command. "Volume 30 and turn on night light" runs both.
+- More toggles (reduce motion, system sounds, auto DND, on-screen keyboard, screen filter, VPN,
+  Tailscale, Quick Share, LocalSend, phone webcam/mic, ...), wallpaper change and picker, "volume down
+  by 20", weather, tasks, reminders, memory, disk, "what's using my CPU", "clear notifications" (asks).

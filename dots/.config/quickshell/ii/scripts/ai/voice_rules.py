@@ -8,6 +8,7 @@ commands, so anything chatty, ambiguous or unfamiliar falls through to the model
 A hit is {"actions": [(verb, [args])], "say": "short confirmation"}. The verbs are exactly the
 closed table in services/ai/AiCompanionActions.qml, which still validates every argument.
 """
+import os
 import re
 from datetime import datetime, timedelta
 
@@ -113,23 +114,23 @@ WHAT_TIME = r"(\d{1,2})(?::(\d{2}))?(?: ?(am|pm))?"
 GROUPS = {"media": "media", "volume": "volume", "brightness": "brightness", "theme": "theme", "timer": "timers",
           "alarm": "alarms", "remind": "notes", "task": "notes", "workspace": "workspace", "open": "apps",
           "toggle": "toggles", "power": "power", "capture": "capture", "panel": "panels", "window": "windows",
-          "kitten": "kitten", "session": "sessions",
+          "kitten": "kitten", "session": "sessions", "wallpaper": "theme", "undo": "undo", "tell": "info",
           # The shell's own apps and devices.
           "app": "apps", "files": "apps", "browser": "apps", "music": "media", "watch": "media", "stream": "media", "mediator": "media",
           "download": "downloads",
           "reading": "reading", "phone": "phone", "calendar": "calendar", "note": "notes", "mode": "modes"}
 # Verbs that need a spoken yes first. They are not in GROUPS, so a custom phrase can never run them
 # without the confirmation, and the shell refuses them unless the confirmation really happened.
-CONFIRMED_VERBS = ("lock", "suspend", "reboot", "shutdown", "close")
+CONFIRMED_VERBS = ("lock", "suspend", "reboot", "shutdown", "close", "dismiss")
 CONFIRMED_DONE = {"lock": "Locking.", "suspend": "Going to sleep.", "reboot": "Restarting.", "shutdown": "Shutting down.",
-                  "close": "Closed."}
+                  "close": "Closed.", "dismiss": "Cleared."}
 
 
 # What a model is told it may do: one line per verb, "usage" then what else the verb accepts. The prompt text
 # is generated from this, so it cannot drift from GROUPS, and a test checks it against the shell's action table.
 ACTION_HELP = (
     ("media play", "also pause, toggle, next, previous"),
-    ("volume set 30", "0 to 150; also up, down, mute, unmute"),
+    ("volume set 30", "0 to 150; also up, down (an amount may follow: volume up 25), mute, unmute"),
     ("brightness set 60", "5 to 100; also up, down"),
     ("theme dark", "or light"),
     ("open firefox", "an application's name"),
@@ -138,7 +139,10 @@ ACTION_HELP = (
     ("remind call the bank", "adds a reminder"),
     ("task buy milk", "adds a to-do"),
     ("workspace 3", ""),
-    ("toggle wifi off", "wifi, bluetooth, nightlight, dnd, awake, gamemode, mic; then on, off or toggle"),
+    ("toggle wifi off", "wifi, bluetooth, nightlight, dnd, awake, gamemode, mic, reducemotion, systemsounds, autodnd, osk, screenfilter, antiflashbang, easyeffects; then on, off or toggle"),
+    ("wallpaper random", "a different wallpaper from the current directory; also picker"),
+    ("undo last", "reverses the last desktop change you or a rule made"),
+    ("tell weather", "also todo, reminders: read from this computer"),
     ("power saver", "or balanced, performance"),
     ("capture shot", "also area, record, region, stop, color"),
     ("panel settings open", "settings, sidebar, cheatsheet, apps, power, clipboard, mixer; then open or close"),
@@ -205,7 +209,7 @@ def match(text, off=(), custom=(), learned=()):
     t = normalise(text)
     if not t:
         return None
-    result = custom_match(t, custom) or builtin(t) or custom_match(t, learned)
+    result = custom_match(t, custom) or builtin(t) or custom_match(t, learned) or compound(t)
     if result is None:
         return None
     groups = {GROUPS.get(verb) for verb, _ in result["actions"]} | {result.get("group")}
@@ -222,7 +226,27 @@ TOGGLE_NAMES = (
     ("awake", r"(?:keep(?:ing)? (?:the )?(?:screen |computer |laptop |it )?awake)|caffeine|stay awake|no sleep"),
     ("gamemode", r"game ?mode|gaming mode"),
     ("mic", r"(?:the |my )?(?:mic|microphone)"),
+    # The shell's other quick toggles, by the names their tiles carry.
+    ("reducemotion", r"reduced? motion"),
+    ("systemsounds", r"system sounds?"),
+    ("autodnd", r"auto(?:matic)? (?:do not disturb|dnd)"),
+    ("osk", r"(?:on ?screen|virtual) keyboard"),
+    ("screenfilter", r"screen (?:filter|shader)"),
+    ("antiflashbang", r"anti ?flash ?bang"),
+    ("easyeffects", r"easy ?effects|equali[sz]er"),
+    ("vpn", r"vpn"),
+    ("tailscale", r"tail ?scale"),
+    ("quickshare", r"quick ?share|nearby share"),
+    ("localsend", r"local ?send"),
+    ("phonewebcam", r"phone (?:web ?cam|as (?:a )?web ?cam)"),
+    ("phonemic", r"phone (?:mic|microphone)"),
 )
+TOGGLE_LABELS = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth", "nightlight": "Night light", "dnd": "Do not disturb",
+                 "awake": "Keep awake", "gamemode": "Game mode", "reducemotion": "Reduce motion",
+                 "systemsounds": "System sounds", "autodnd": "Auto do not disturb", "osk": "On-screen keyboard",
+                 "screenfilter": "Screen filter", "antiflashbang": "Anti-flashbang", "easyeffects": "EasyEffects",
+                 "vpn": "VPN", "tailscale": "Tailscale", "quickshare": "Quick Share", "localsend": "LocalSend",
+                 "phonewebcam": "Phone webcam", "phonemic": "Phone mic"}
 
 
 def toggle_rule(t):
@@ -251,14 +275,74 @@ def toggle_rule(t):
         if state is None and re.fullmatch(r"(?:toggle|flip) " + word, t):
             state = "toggle"
         if state is not None:
-            label = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth", "nightlight": "Night light", "dnd": "Do not disturb",
-                     "awake": "Keep awake", "gamemode": "Game mode"}[name]
+            label = TOGGLE_LABELS[name]
             return hit([("toggle", [name, state])], f"{label} {'toggled' if state == 'toggle' else state}.")
     return None
 
 
 POWER_WORDS = {"power saver": "saver", "power saving": "saver", "battery saver": "saver", "saver": "saver",
                "performance": "performance", "balanced": "balanced", "normal power": "balanced"}
+
+
+def level_rule(t):
+    """'volume down by 20', 'max brightness', 'half volume'."""
+    m = re.fullmatch(r"(?:(?:turn|bring|put)(?: the)? )?(volume|sound|brightness) (up|down) (?:by )?(\d{1,3})(?: percent)?"
+                     r"|(?:turn|bring) (up|down) (?:the )?(volume|sound|brightness) (?:by )?(\d{1,3})(?: percent)?"
+                     r"|(increase|raise|boost|decrease|lower|reduce) (?:the )?(volume|sound|brightness) by (\d{1,3})(?: percent)?", t)
+    if m:
+        g = m.groups()
+        if g[0]:
+            noun, way, amount = g[0], g[1], g[2]
+        elif g[3]:
+            way, noun, amount = g[3], g[4], g[5]
+        else:
+            way, noun, amount = ("up" if g[6] in ("increase", "raise", "boost") else "down"), g[7], g[8]
+        verb = "brightness" if noun == "brightness" else "volume"
+        if 1 <= int(amount) <= 100:
+            return hit([(verb, [way, amount])], f"{verb.capitalize()} {way} {amount}.")
+    m = re.fullmatch(r"(?:set |turn |put )?(?:the )?(?:(max|maximum|full|half) (volume|brightness)"
+                     r"|(volume|brightness) (?:to |at )?(?:the )?(max|maximum|full|half))", t)
+    if m:
+        size, verb = (m.group(1) or m.group(4)), (m.group(2) or m.group(3))
+        level = "50" if size == "half" else "100"
+        return hit([(verb, ["set", level])], f"{verb.capitalize()} {level}.")
+    return None
+
+
+def shell_rule(t):
+    """Wallpaper, undo, and things read out from the shell's own services."""
+    found = level_rule(t)
+    if found:
+        return found
+    if re.fullmatch(r"undo(?: that| it| the last (?:change|thing|action))?|put (?:it|that) back|revert (?:that|it)"
+                    r"|change (?:it|that) back", t):
+        return hit([("undo", ["last"])], "")
+    if re.fullmatch(r"(?:change|switch|shuffle|randomi[sz]e|rotate)(?: the| my)? wallpaper|(?:next|new|random|another) wallpaper"
+                    r"|(?:set|give me|use|pick|get me) (?:a |another )(?:random|new|different) wallpaper|surprise me with a wallpaper", t):
+        return hit([("wallpaper", ["random"])], "New wallpaper.")
+    if re.fullmatch(r"(?:open|show|launch|bring up|choose|pick)(?: me)?(?: the| a| my)? wallpapers?(?: picker| selector| chooser)?", t):
+        return hit([("wallpaper", ["picker"])], "Wallpapers.")
+    if re.fullmatch(r"(?:(?:what|how)(?:'s| is) )?(?:the )?weather(?: like)?(?: today| outside| right now| now)?"
+                    r"|(?:tell me|check) the weather|is it (?:hot|cold|warm|raining) (?:outside|today)", t):
+        return hit([("tell", ["weather"])], "")
+    if re.fullmatch(r"(?:what(?:'s| is) on|read(?: me)?|list|show me) (?:my |the )?(?:to ?do|task|to-do|todo)(?: list|s)?"
+                    r"|what are my (?:tasks|to ?dos|to-dos)", t):
+        return hit([("tell", ["todo"])], "")
+    if re.fullmatch(r"(?:what are|read(?: me)?|list) my reminders|what do i (?:need|have) to remember", t):
+        return hit([("tell", ["reminders"])], "")
+    if re.fullmatch(r"(?:clear|dismiss|delete|remove|wipe)(?: all)?(?: of)?(?: my| the)? notifications", t):
+        return confirm([("dismiss", ["notifications"])], "Clear all notifications? Say yes to confirm.", group="notify")
+    if re.fullmatch(r"(?:how much|what(?:'s| is) (?:my |the )?)(?: free)? ?(?:memory|ram)(?: usage| use| is (?:free|used|left)| am i using| do i have(?: free| left)?| free| left)?"
+                    r"|(?:memory|ram) usage", t):
+        return info("memory")
+    if re.fullmatch(r"(?:how much |what(?:'s| is) (?:my |the )?)?(?:free |available )?(?:disk|storage)(?: space)?(?: is (?:free|left|used)| do i have(?: free| left)?| free| left| usage)?", t):
+        return info("disk")
+    m = re.fullmatch(r"what(?:'s| is) (?:using|eating|taking)(?: up)?(?: all)?(?: of)? (?:my |the )?(memory|ram|cpu|processor)", t)
+    if m:
+        return info("processes:" + ("cpu" if m.group(1) in ("cpu", "processor") else "memory"))
+    if re.fullmatch(r"what can you do|what (?:commands|things) (?:do you (?:know|understand)|can i say)|what can i (?:say|ask)", t):
+        return info("help")
+    return None
 
 
 def extended(t):
@@ -268,7 +352,7 @@ def extended(t):
     if re.fullmatch(r"(?:let|allow) (?:the |my )?(?:screen|computer|laptop|it) (?:sleep|turn off)|stop keeping (?:it |the screen |the computer )?awake", t):
         return hit([("toggle", ["awake", "off"])], "Normal sleep.")
     # toggles first: "turn on night light" must not reach the theme rule's "light".
-    found = toggle_rule(t)
+    found = toggle_rule(t) or shell_rule(t)
     if found:
         return found
 
@@ -709,6 +793,56 @@ def builtin(t):
     return None
 
 
+def compound(t):
+    """"volume 30 and turn on night light": every part must be a plain command on its own. Free text
+    (a reminder, a note, a search) is never split."""
+    parts = [p.strip() for p in re.split(r" (?:and then|and also|then|and) ", t) if p.strip()]
+    if not 2 <= len(parts) <= 3:
+        return None
+    actions, said = [], []
+    for part in parts:
+        found = builtin(normalise(part))
+        if not found or found.get("confirm") or found.get("info") or not found["actions"]:
+            return None
+        if any(verb not in LEARNABLE | {"timer", "alarm", "app", "wallpaper", "kitten"} for verb, _ in found["actions"]):
+            return None
+        actions.extend(found["actions"])
+        said.append(found["say"])
+    return hit(actions, " ".join(s for s in said if s))
+
+
+HELP = ("I handle sound, brightness, media, theme, toggles, timers, alarms, windows, your apps and shell settings. "
+        "For coding sessions, say which one needs me, show or tell a session by name, or catch me up. "
+        "Say undo that to reverse a change. Anything else goes to the assistant.")
+
+
+def machine_info(kind):
+    """Memory, disk and the busiest programs, read here so nothing has to be asked of a model."""
+    import shutil
+    import subprocess
+    try:
+        if kind == "memory":
+            values = {line.split(":")[0]: int(line.split()[1]) for line in open("/proc/meminfo")}
+            total, free = values["MemTotal"] / 1048576, values["MemAvailable"] / 1048576
+            return f"{total - free:.1f} of {total:.0f} gigabytes of memory in use, {free:.1f} available."
+        if kind == "disk":
+            usage = shutil.disk_usage(os.path.expanduser("~"))
+            return f"{usage.free / 1e9:.0f} gigabytes free of {usage.total / 1e9:.0f}."
+        by_cpu = kind == "processes:cpu"
+        done = subprocess.run(["ps", "-eo", "comm=,%cpu=,rss="], capture_output=True, text=True, timeout=5)
+        totals = {}
+        for line in done.stdout.splitlines():
+            parts = line.rsplit(None, 2)
+            if len(parts) == 3:
+                name = parts[0].strip()
+                totals[name] = totals.get(name, 0) + (float(parts[1]) if by_cpu else int(parts[2]) / 1048576)
+        top = sorted(totals.items(), key=lambda item: -item[1])[:3]
+        return "Most " + ("processor" if by_cpu else "memory") + ": " + ", ".join(
+            f"{name} {value:.0f} percent" if by_cpu else f"{name} {value:.1f} gigabytes" for name, value in top) + "."
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
 def answer_info(kind, context):
     """The spoken answer to an info rule, read from the <desktop-context> lines the shell sent along.
     None when the context lacks it (the model, which sees the same lines, then takes the turn)."""
@@ -758,6 +892,10 @@ def answer_info(kind, context):
             return agent_sessions.spoken_summary(sessions)
         except Exception:
             return None
+    if kind == "help":
+        return HELP
+    if kind in ("memory", "disk") or kind.startswith("processes:"):
+        return machine_info(kind)
     if kind == "focused":
         value = lines.get("focused", "")
         return (re.sub(r"\s*\(workspace \d+\)\s*$", "", value).replace(" — ", ", ") + ".") if value else None
