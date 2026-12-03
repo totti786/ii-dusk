@@ -23266,5 +23266,8 @@
     "%1 sent a link": "أرسل %1 رابطًا",
     "%1 sent text": "أرسل %1 نصًا",
     "Pick a device to send to": "اختر جهازًا للإرسال إليه",
-    "Open Quick Share on the phone and let it receive from everyone, then pick it from the device list.": "افتح Quick Share على الهاتف واسمح له بالاستقبال من الجميع، ثم اختره من قائمة الأجهزة."
+    "Open Quick Share on the phone and let it receive from everyone, then pick it from the device list.": "افتح Quick Share على الهاتف واسمح له بالاستقبال من الجميع، ثم اختره من قائمة الأجهزة.",
+  "Text file": "ملف نصي",
+  "Markdown note": "ملاحظة Markdown",
+  "Python script": "سكربت Python"
 }

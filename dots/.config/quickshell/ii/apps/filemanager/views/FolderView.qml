@@ -1891,83 +1891,42 @@ FocusScope {
         }
     }
 
-    // ── Bottom-right Hover-Expanding FAB (slides away when selection bar open) ─
-    RippleButton {
-        id: fab
+    // ── New: the corner button and its menu (slides away when the selection bar opens) ──
+    M3EFabMenu {
+        id: newMenu
         visible: root.canWrite
-        readonly property bool hiddenBySel: root.selList.length > 0
-        readonly property bool hasClip: !!(root.store?.clip && root.store.clip.paths && root.store.clip.paths.length > 0)
+        enabled: root.canWrite
+        hidden: root.selList.length > 0
+        label: Translation.tr("New")
+        labelAxes: FileManagerStyle.axesRound
 
-        anchors.right: parent.right
-        anchors.rightMargin: 20
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: hiddenBySel ? -72 : 20
-        opacity: hiddenBySel ? 0.0 : 1.0
-        enabled: !hiddenBySel
-        z: 20
+        colFab: FileManagerStyle.colTertiaryContainer
+        colFabHover: FileManagerStyle.colTertiaryContainerHover
+        colOnFab: FileManagerStyle.colOnTertiaryContainer
+        colFabOpen: FileManagerStyle.colTertiary
+        colOnFabOpen: FileManagerStyle.colOnTertiary
+        colPill: FileManagerStyle.colTertiaryContainer
+        colPillHover: FileManagerStyle.colTertiaryContainerHover
+        colOnPill: FileManagerStyle.colOnTertiaryContainer
+        colPrimaryPill: FileManagerStyle.colPrimary
+        colPrimaryPillHover: FileManagerStyle.colPrimaryHover
+        colOnPrimaryPill: FileManagerStyle.colOnPrimary
 
-        implicitHeight: 56
-        implicitWidth: fab.hovered ? (fabLbl.implicitWidth + 78) : 56
-        buttonRadius: 18
-        padding: 0
-        colBackground: FileManagerStyle.colTertiaryContainer
-        colBackgroundHover: FileManagerStyle.colTertiaryContainerHover
+        // The menu holds the keyboard while it is open; the pane takes it back
+        onOpenChanged: if (!open) root.forceActiveFocus()
 
-        Behavior on anchors.bottomMargin {
-            enabled: !FileManagerStyle.reducedMotion
-            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-        }
-        Behavior on opacity {
-            enabled: !FileManagerStyle.reducedMotion
-            animation: FileManagerStyle.motionFast.numberAnimation.createObject(this)
-        }
-        Behavior on implicitWidth {
-            enabled: !FileManagerStyle.reducedMotion
-            animation: FileManagerStyle.motionDefault.numberAnimation.createObject(this)
-        }
+        readonly property int clipCount: root.store?.clip?.paths?.length ?? 0
 
-        StyledRectangularShadow {
-            target: fab
-        }
-
-        onClicked: fab.hasClip ? root.ui.paste(root, "") : root.createNewFolder()
-
-        contentItem: Item {
-            anchors.fill: parent
-            clip: true
-
-            Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 0
-
-                StyledText {
-                    id: fabLbl
-                    anchors.verticalCenter: parent.verticalCenter
-                    leftPadding: 20
-                    rightPadding: 4
-                    opacity: fab.hovered ? 1.0 : 0.0
-                    text: fab.hasClip
-                        ? Translation.tr("Paste %1").arg(root.store.clip.paths.length)
-                        : Translation.tr("New directory")
-                    font.pixelSize: 14
-                    font.weight: Font.Bold
-                    font.variableAxes: FileManagerStyle.axesRound
-                    color: FileManagerStyle.colOnTertiaryContainer
-                }
-
-                Item {
-                    width: 56
-                    height: 56
-                    MaterialSymbol {
-                        anchors.centerIn: parent
-                        text: fab.hasClip ? "content_paste" : "create_new_folder"
-                        iconSize: 24
-                        fill: 1
-                        color: FileManagerStyle.colOnTertiaryContainer
-                    }
-                }
-            }
+        actions: {
+            const list = [];
+            if (newMenu.clipCount > 0)
+                list.push({ icon: "content_paste", label: Translation.tr("Paste %1").arg(newMenu.clipCount), primary: true,
+                    onClick: () => root.ui.paste(root, "") });
+            list.push({ icon: "create_new_folder", label: Translation.tr("Directory"), onClick: () => root.createNewFolder() });
+            list.push({ icon: "note_add", label: Translation.tr("Text file"), onClick: () => root.createNewFile("New document.txt") });
+            list.push({ icon: "markdown", label: Translation.tr("Markdown note"), onClick: () => root.createNewFile("Note.md") });
+            list.push({ icon: "code", label: Translation.tr("Python script"), onClick: () => root.createNewFile("script.py") });
+            return list;
         }
     }
 }
