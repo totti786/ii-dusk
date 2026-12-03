@@ -114,18 +114,20 @@ ApplicationWindow {
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
         onTypeToSearchRequested: ch => toolbar.focusSearchWithText(ch)
 
+        // A real system drag from the first pixels, so other programs and windows can take the files.
+        // Drops back on this window come in through ownDrag below.
+        onSystemDragRequested: paths => {
+            const uris = FileOps.uriList(paths) + "\r\n";
+            nativeDrag.Drag.mimeData = {
+                "text/uri-list": uris,
+                "text/plain": paths.join("\n"),
+                "application/x-ii-fm-drag": "1"
+            };
+            // An automatic drag starts the moment Drag.active turns on
+            nativeDrag.Drag.active = true;
+        }
+
         onDragMoved: (winX, winY, copyMode) => {
-            // Past the window's edge the drag is handed to the system, so other programs can take the files
-            if (winX < 0 || winY < 0 || winX > windowSurface.width || winY > windowSurface.height) {
-                const out = (store.dragPaths ?? []).slice();
-                if (out.length > 0 && !nativeDrag.Drag.active) {
-                    store.cancelDrag();
-                    nativeDrag.Drag.mimeData = { "text/uri-list": FileOps.uriList(out) };
-                    // An automatic drag starts the moment Drag.active turns on
-                    nativeDrag.Drag.active = true;
-                }
-                return;
-            }
             const sideHit = sidebar.hitTestDrop(winX, winY);
             if (sideHit) {
                 panesHost.clearDropHover();
@@ -536,7 +538,29 @@ ApplicationWindow {
                 }
             }
 
-            // Stands in for the dragged items once they leave the window
+            // This window's own drag while it is over the window. Other drags lack the key and pass through.
+            DropArea {
+                id: ownDrag
+                anchors.fill: parent
+                z: 99
+                enabled: store.dragActive
+                keys: ["application/x-ii-fm-drag"]
+
+                function copying(event): bool {
+                    return store.dragStartedAsCopy || event.proposedAction === Qt.CopyAction;
+                }
+
+                onEntered: drag => store.updateDrag(drag.x, drag.y, ownDrag.copying(drag))
+                onPositionChanged: drag => store.updateDrag(drag.x, drag.y, ownDrag.copying(drag))
+                onExited: store.leaveDrag()
+                onDropped: drop => {
+                    store.finishDrag(drop.x, drop.y, ownDrag.copying(drop));
+                    // Handled here; the source side has nothing to remove
+                    drop.accept(Qt.CopyAction);
+                }
+            }
+
+            // The source of the system drag
             Item {
                 id: nativeDrag
                 Drag.dragType: Drag.Automatic
@@ -545,13 +569,14 @@ ApplicationWindow {
                 Drag.onDragFinished: {
                     nativeDrag.Drag.active = false;
                     nativeDrag.Drag.mimeData = ({});
+                    store.cancelDrag();
                 }
             }
 
             // Floating M3E Drag Ghost Pill (Phase 5)
             Rectangle {
                 id: dragGhost
-                visible: store.dragActive
+                visible: store.dragActive && store.dragInside
                 x: Math.max(8, Math.min(windowSurface.width - width - 8, store.dragWindowX + 14))
                 y: Math.max(8, Math.min(windowSurface.height - height - 8, store.dragWindowY + 14))
                 implicitHeight: 40

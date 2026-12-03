@@ -112,7 +112,7 @@ QtObject {
     property string pendingRevealPath: ""  // Phase 14A: select & scroll to item after folder loads
     property bool pendingOpenDetails: false
 
-    // ── In-window drag-and-drop state (Phase 5) ─────────────────────────
+    // ── Drag-and-drop state ─────────────────────────────────────────────
     property bool dragActive: false
     property var dragPaths: []
     property var dragFolderPaths: []
@@ -121,8 +121,12 @@ QtObject {
     property real dragWindowX: 0
     property real dragWindowY: 0
     property bool dragCopyMode: false
+    property bool dragStartedAsCopy: false
+    /// Whether the pointer is over this window, as far as the drag has told us
+    property bool dragInside: false
     property string dragTargetLabel: ""
 
+    signal systemDragRequested(var paths)
     signal dragMoved(real winX, real winY, bool copyMode)
     signal dragDropped(real winX, real winY, bool copyMode)
     signal dragEnded()
@@ -138,9 +142,12 @@ QtObject {
         store.dragWindowX = winX;
         store.dragWindowY = winY;
         store.dragCopyMode = !!copyMode;
+        store.dragStartedAsCopy = !!copyMode;
         store.dragTargetLabel = "";
+        store.dragInside = true;
         store.dragActive = true;
         store.dragMoved(winX, winY, !!copyMode);
+        store.systemDragRequested(list);
     }
 
     function updateDrag(winX: real, winY: real, copyMode: bool): void {
@@ -149,7 +156,14 @@ QtObject {
         store.dragWindowX = winX;
         store.dragWindowY = winY;
         store.dragCopyMode = !!copyMode;
+        store.dragInside = true;
         store.dragMoved(winX, winY, !!copyMode);
+    }
+
+    function leaveDrag(): void {
+        store.dragInside = false;
+        store.dragTargetLabel = "";
+        store.dragEnded();
     }
 
     function finishDrag(winX: real, winY: real, copyMode: bool): void {

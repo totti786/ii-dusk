@@ -1610,9 +1610,6 @@ FocusScope {
                     onRenameCommitted: newName => root.commitRename(modelData, newName)
                     onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
                     onDragStarted: (wx, wy, copyMode) => root.startItemDrag(modelData, wx, wy, copyMode)
-                    onDragMoved: (wx, wy, copyMode) => root.store.updateDrag(wx, wy, copyMode)
-                    onDragDropped: (wx, wy, copyMode) => root.store.finishDrag(wx, wy, copyMode)
-                    onDragCancelled: root.store.cancelDrag()
                 }
             }
 
@@ -1743,9 +1740,6 @@ FocusScope {
                         onRenameCommitted: newName => root.commitRename(modelData, newName)
                         onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
                         onDragStarted: (wx, wy, copyMode) => root.startItemDrag(modelData, wx, wy, copyMode)
-                        onDragMoved: (wx, wy, copyMode) => root.store.updateDrag(wx, wy, copyMode)
-                        onDragDropped: (wx, wy, copyMode) => root.store.finishDrag(wx, wy, copyMode)
-                        onDragCancelled: root.store.cancelDrag()
                     }
                 }
             }
