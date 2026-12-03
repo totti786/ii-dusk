@@ -35,6 +35,9 @@ FocusScope {
     readonly property bool upsideDown: root.prefs.upsideDown
     readonly property int timerSeconds: root.prefs.timer       // 0, 3, 5 or 10
     readonly property bool micOn: root.prefs.microphone
+    /// 1080p, or 720p for roughly half the processor time
+    readonly property bool fullHd: root.prefs.fullHd
+    onFullHdChanged: root.pickFormat()
     property int countdown: 0
     property string lastPath: ""
     property string notice: ""
@@ -102,12 +105,12 @@ FocusScope {
     }
 
     /// Qt opens many webcams in a small default format: take the largest one that is still smooth,
-    /// up to 1080p.
+    /// up to the chosen quality.
     function pickFormat(): void {
         let best = null;
         const score = f => f.resolution.width * f.resolution.height * 1000 + f.maxFrameRate;
         for (const f of camera.cameraDevice.videoFormats ?? []) {
-            if (f.maxFrameRate < 24 || f.resolution.width > 1920)
+            if (f.maxFrameRate < 24 || f.resolution.width > (root.fullHd ? 1920 : 1280))
                 continue;
             if (!best || score(f) > score(best))
                 best = f;
@@ -419,6 +422,7 @@ FocusScope {
             tooltip: root.devices.length > 1 ? Translation.tr("Switch camera") : ""
             size: 40
             iconSize: 20
+            clickable: root.devices.length > 1
             onClicked: root.nextCamera()
         }
 
@@ -446,6 +450,13 @@ FocusScope {
 
         Item { Layout.fillWidth: true }
 
+        CameraOverlayButton {
+            visible: root.hasCamera && !root.recording
+            label: root.fullHd ? "1080p" : "720p"
+            tooltip: root.fullHd ? Translation.tr("Use 720p, which is lighter on the processor") : Translation.tr("Use 1080p")
+            size: 40
+            onClicked: root.prefs.fullHd = !root.fullHd
+        }
         CameraOverlayButton {
             visible: !root.videoMode
             symbol: root.timerSeconds > 0 ? "timer" : "timer_off"

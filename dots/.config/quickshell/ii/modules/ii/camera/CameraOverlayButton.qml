@@ -17,6 +17,8 @@ Item {
     property string caption: ""
     property string tooltip: ""
     property bool toggled: false
+    /// False where the pill only says something
+    property bool clickable: true
     property real size: 44
     property real iconSize: 22
     property color colFill: Qt.rgba(0, 0, 0, 0.5)
@@ -36,7 +38,7 @@ Item {
         height: root.size
         radius: height / 2
         color: root.toggled ? "#ffffff" : root.colFill
-        scale: area.pressed ? 0.93 : 1
+        scale: area.pressed && root.clickable ? 0.93 : 1
 
         Behavior on scale { NumberAnimation { duration: Appearance.dur(90) } }
         Behavior on color { ColorAnimation { duration: Appearance.dur(120) } }
@@ -46,7 +48,7 @@ Item {
             anchors.fill: parent
             radius: parent.radius
             color: root.toggled ? "#000000" : "#ffffff"
-            opacity: area.pressed ? 0.22 : area.containsMouse ? 0.12 : 0
+            opacity: !root.clickable ? 0 : area.pressed ? 0.22 : area.containsMouse ? 0.12 : 0
         }
 
         Row {
@@ -75,7 +77,7 @@ Item {
         MouseArea {
             id: area
             anchors.fill: parent
-            enabled: root.enabled
+            enabled: root.enabled && root.clickable
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.clicked()

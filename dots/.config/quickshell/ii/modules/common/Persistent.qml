@@ -270,6 +270,7 @@ Singleton {
                 property bool upsideDown: false
                 property int timer: 0
                 property bool microphone: true
+                property bool fullHd: true
                 property string device: ""
             }
 

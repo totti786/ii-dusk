@@ -23317,5 +23317,7 @@
   "Front or back camera of the phone": "كاميرا الهاتف الأمامية أو الخلفية",
   "The camera could not be started": "تعذّر تشغيل الكاميرا",
   "Flipping…": "جارٍ القلب…",
-  "Could not flip the file": "تعذّر قلب الملف"
+  "Could not flip the file": "تعذّر قلب الملف",
+  "Use 720p, which is lighter on the processor": "استخدام 720p، وهو أخف على المعالج",
+  "Use 1080p": "استخدام 1080p"
 }

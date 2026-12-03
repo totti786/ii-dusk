@@ -17721,5 +17721,7 @@
   "Could not flip the file": "Could not flip the file",
   "Play the last video": "Play the last video",
   "Open the last photo": "Open the last photo",
-  "Saved ": "Saved "
+  "Saved ": "Saved ",
+  "Use 720p, which is lighter on the processor": "Use 720p, which is lighter on the processor",
+  "Use 1080p": "Use 1080p"
 }
