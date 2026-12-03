@@ -296,6 +296,8 @@ TARGET_SHA=""      # the commit a deployment is about to land, once resolved
 HYPR_CHANGED=false # the Hyprland overlay wrote something, so reload once
 CONFIRMED=false    # the run already asked for and got a yes to redeploy
 QS_DUSK_BUILD=false # this run rebuilds quickshell-dusk-git
+LOCAL_EDITS=()      # live files changed since the last deploy that this one replaces
+LOCAL_BASE=true
 QS_DUSK_QUIET=false # ... without the AUR helper's own questions
 CACHE_LOCK_FD=""
 # Set by an older copy of this script that handed an update over to this one
@@ -2338,6 +2340,133 @@ next_backup_dir() {
     printf '%s' "$dir"
 }
 
+# ── Local edits ──────────────────────────────────────────────────────────────
+# A deploy replaces the tree, so a file changed here since the last one is lost
+# to the backup. .active-manifest records what that last deploy wrote.
+
+# tree_files <command> <args…> — "manifest <dir>" lists what a tree holds, as git
+# blob ids; "edits <live> <stage> <base>" lists the live source files that differ
+# both from the base and from what is about to replace them.
+tree_files() {
+    python3 -I - "$@" -- "${PROTECTED_PATTERNS[@]}" <<'PY'
+import fnmatch, hashlib, os, sys
+
+SOURCES = {".qml", ".js", ".mjs", ".py", ".sh", ".json", ".rs", ".toml", ".c", ".cc", ".cpp",
+           ".h", ".hpp", ".lua", ".conf", ".ini", ".frag", ".vert", ".css", ".html", ".md"}
+split = sys.argv.index("--")
+command, args, protected = sys.argv[1], sys.argv[2:split], sys.argv[split + 1:]
+
+
+def skipped(rel):
+    parts = rel.split("/")
+    if os.path.splitext(rel)[1] not in SOURCES or parts[-1] == ".qmlls.ini":
+        return True
+    if {"__pycache__", "target", "user_widgets", ".git"} & set(parts[:-1]):
+        return True
+    return any(fnmatch.fnmatchcase(rel, pattern) for pattern in protected)
+
+
+def blob(path):
+    data = os.readlink(path).encode() if os.path.islink(path) else open(path, "rb").read()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def walk(root):
+    for folder, dirs, files in os.walk(root):
+        links = [d for d in dirs if os.path.islink(os.path.join(folder, d))]
+        for name in files + links:
+            rel = os.path.relpath(os.path.join(folder, name), root)
+            if not skipped(rel):
+                yield rel
+
+
+if command == "manifest":
+    for rel in sorted(walk(args[0])):
+        print(f"{blob(os.path.join(args[0], rel))}\t{rel}")
+else:
+    live, stage, base_file = args
+    base = {}
+    if os.path.isfile(base_file):
+        with open(base_file, encoding="utf-8", errors="surrogateescape") as handle:
+            base = {rel: sha for sha, rel in (line.rstrip("\n").split("\t", 1) for line in handle if "\t" in line)}
+    # A submodule's files are not in the listing, so nothing can be said about them
+    submodules = tuple(rel + "/" for rel, sha in base.items() if sha == "submodule")
+    for rel in sorted(walk(live)):
+        if rel.startswith(submodules):
+            continue
+        here = blob(os.path.join(live, rel))
+        incoming = os.path.join(stage, rel)
+        if os.path.lexists(incoming) and not os.path.isdir(incoming) and blob(incoming) == here:
+            continue
+        if base.get(rel) != here:
+            print(rel)
+PY
+}
+
+# base_manifest <live> <ii_rel> <out> — what the last deploy wrote: its record,
+# or for a deploy from before records, the commit it came from.
+base_manifest() {
+    local live="$1" rel="$2" out="$3"
+    if [[ -s "$live/.active-manifest" ]]; then
+        cp "$live/.active-manifest" "$out"
+        return 0
+    fi
+    [[ -s "$live/.active-commit" && -n "$rel" ]] || return 1
+    local sha repo
+    sha="$(<"$live/.active-commit")"
+    if [[ -s "$live/.active-local" ]]; then
+        repo="$(<"$live/.active-local")"
+    else
+        [[ -s "$live/.active-remote" ]] || return 1
+        repo="$(cache_repo_for "$(<"$live/.active-remote")")"
+        [[ -d "$repo" ]] || return 1
+        cache_lock || return 1
+        cache_git "$repo" cat-file -e "$sha^{commit}" 2>/dev/null ||
+            cache_git "$repo" fetch -q --depth=1 --no-tags origin "$sha" >>"$LOG_FILE" 2>&1 || true
+        cache_unlock
+    fi
+    git -C "$repo" -c core.quotePath=false ls-tree -r "$sha" -- "$rel" 2>>"$LOG_FILE" |
+        awk -F'\t' -v prefix="$rel/" '{ split($1, m, " ")
+            print (m[2] == "commit" ? "submodule" : m[3]) "\t" substr($2, length(prefix) + 1) }' >"$out"
+    [[ -s "$out" ]]
+}
+
+# find_local_edits <live> <stage> <ii_rel> — fills LOCAL_EDITS. LOCAL_BASE is
+# false when nothing records the last deploy, and the list is then every file
+# that differs, the update's own changes included.
+find_local_edits() {
+    local live="$1" stage="$2" rel="$3" base
+    LOCAL_EDITS=()
+    LOCAL_BASE=true
+    [[ -d "$live" ]] || return 0
+    have python3 || {
+        ui_warn "python3 is missing, so local changes were not checked."
+        return 0
+    }
+    base="$(mktemp)"
+    base_manifest "$live" "$rel" "$base" || LOCAL_BASE=false
+    mapfile -t LOCAL_EDITS < <(tree_files edits "$live" "$stage" "$base" 2>>"$LOG_FILE" || true)
+    rm -f "$base"
+}
+
+show_local_edits() {
+    local count=${#LOCAL_EDITS[@]} i
+    ((count > 0)) || return 0
+    if [[ "$LOCAL_BASE" != true ]]; then
+        ui_note "$count files differ from this version. With no record of the last deploy,"
+        ui_note "which of them you changed cannot be told. Backups keep them all."
+        return 0
+    fi
+    ui_frame_open "Changed here"
+    for ((i = 0; i < count && i < 20; i++)); do ui_frame_row "${LOCAL_EDITS[$i]}"; done
+    ((count > 20)) && ui_frame_row "… and $((count - 20)) more in the log"
+    ui_frame_close
+    printf '%s\n' "local edits:" "${LOCAL_EDITS[@]}" >>"$LOG_FILE" 2>/dev/null || true
+}
+
+# edits_at_risk — true when files changed here would be replaced.
+edits_at_risk() { [[ "$LOCAL_BASE" == true ]] && ((${#LOCAL_EDITS[@]} > 0)); }
+
 # swap_in <stage> <fork_id> <branch> — atomically replaces TARGET_DIR
 swap_in() {
     local stage="$1" fork="$2" branch="$3"
@@ -3677,7 +3806,7 @@ install_matugen_config() {
 BANNER_SHOWN=false
 apply_config() {
     local url="$1" branch="$2" fork="$3" verb="$4"
-    local head="" source_dir="" dirty="" label=""
+    local head="" source_dir="" dirty="" label="" ii_rel=""
 
     if [[ -n "$LOCAL_SRC" ]]; then
         # A local deploy has no remote to speak of, so everything the state
@@ -3770,6 +3899,7 @@ apply_config() {
         if [[ "$LOCAL_KIND" == "repo" ]]; then
             source_dir="$(detect_ii_subdir "$LOCAL_SRC")" || return 1
             repo_root="$LOCAL_SRC"
+            ii_rel="${source_dir#"$LOCAL_SRC"/}"
         else
             source_dir="$LOCAL_SRC"
         fi
@@ -3785,6 +3915,7 @@ apply_config() {
         source_dir="$(detect_ii_subdir "$CLONE_DIR")" || return 1
         [[ "$verb" == update ]] && self_update "$CLONE_DIR"
         ui_verbose "source: ${source_dir#"$CLONE_DIR"/}"
+        ii_rel="${source_dir#"$CLONE_DIR"/}"
         mv "$source_dir" "$STAGE_DIR" || {
             ui_fail "Staging failed" "could not move the export into place"
             return 1
@@ -3812,6 +3943,25 @@ apply_config() {
     fi
     chmod 0755 "$STAGE_DIR"
     ui_ok "Staged" "$carried protected file$([[ "$carried" == "1" ]] || printf 's') carried"
+
+    # Whatever -y or an earlier yes covered, it did not cover losing these.
+    find_local_edits "$TARGET_DIR" "$STAGE_DIR" "$ii_rel"
+    show_local_edits
+    if edits_at_risk; then
+        if [[ "$OPT_ASSUME_YES" == true ]]; then
+            [[ "$OPT_FORCE" == true ]] || {
+                ui_fail "Local changes" "not replaced unattended; run again without --yes, or add --force"
+                return 1
+            }
+        elif ! ui_confirm "Replace these local changes? A backup is kept."; then
+            ui_info "Cancelled" "nothing was changed"
+            return 0
+        fi
+    fi
+    if have python3; then
+        tree_files manifest "$STAGE_DIR" >"$STAGE_DIR/.active-manifest" 2>>"$LOG_FILE" ||
+            rm -f "$STAGE_DIR/.active-manifest"
+    fi
 
     # Built here, before the swap: a few seconds each, and the shell then starts
     # on C++ helpers that match the QML it runs.
@@ -4650,7 +4800,7 @@ show_help() {
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-backup" "$C_RST" "Discard the previous config instead of keeping it"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --keep-config" "$C_RST" "Never reset ~/.config/illogical-impulse/config.json"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --reset-config" "$C_RST" "Always reset it (a backup is kept)"
-    printf '  %s%-24s%s %s\n' "$C_STEP" "    --force" "$C_RST" "Redeploy even when already up to date"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --force" "$C_RST" "Redeploy when up to date; with -y, replace local edits"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-restart" "$C_RST" "Leave Quickshell alone when finished"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --hypr" "$C_RST" "Install the fork's ~/.config/hypr files (recommended)"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-hypr" "$C_RST" "Never install them, never ask"

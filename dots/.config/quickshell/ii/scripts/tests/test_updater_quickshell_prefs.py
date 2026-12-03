@@ -134,6 +134,23 @@ stat -c %i "$b/ii_a/x/f" "$b/ii_b/x/f" | uniq | wc -l; cat "$b/ii_a/x/own" "$b/i
         out = self.run_script(body)
         self.assertEqual(out.split(), ["1", "ii_a", "ii_b", "f", "own"])
 
+    def test_only_files_changed_since_the_last_deploy_are_local_edits(self):
+        body = """l="$HOME/live"; s="$HOME/stage"; mkdir -p "$l" "$s"
+for f in kept updated edited pushed; do echo old >"$l/$f.qml"; done
+tree_files manifest "$l" >"$l/.active-manifest"
+cp "$l"/*.qml "$s"/
+echo new >"$s/updated.qml"
+echo mine >"$l/edited.qml"
+echo same >"$l/pushed.qml"; echo same >"$s/pushed.qml"
+echo mine >"$l/added.qml"; echo x >"$l/binary"; echo x >"$l/app.env"
+find_local_edits "$l" "$s" ""; echo "$LOCAL_BASE ${LOCAL_EDITS[*]}" """
+        self.assertEqual(self.run_script(body).split(), ["true", "added.qml", "edited.qml"])
+
+    def test_without_a_record_nothing_is_called_a_local_edit(self):
+        body = """l="$HOME/live"; s="$HOME/stage"; mkdir -p "$l" "$s"; echo a >"$l/f.qml"; echo b >"$s/f.qml"
+find_local_edits "$l" "$s" ""; edits_at_risk && echo risk || echo "$LOCAL_BASE" """
+        self.assertEqual(self.run_script(body).split(), ["false"])
+
     def test_preferences_keep_false_apart_from_unset(self):
         out = self.run_script('echo "[$(read_pref replaceHyprConfig)][$(read_pref missing)]"',
                               update={"replaceHyprConfig": False})
