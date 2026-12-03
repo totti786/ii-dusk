@@ -17704,5 +17704,22 @@
     "undo that": "undo that",
     "what time is it, battery, what's playing, weather, my tasks, disk space": "what time is it, battery, what's playing, weather, my tasks, disk space",
     "Changing this does more than store one value. Change it on its Settings page.": "Changing this does more than store one value. Change it on its Settings page.",
-    "The settings index is still loading": "The settings index is still loading"
+    "The settings index is still loading": "The settings index is still loading",
+  "Flip": "Flip",
+  "Lens": "Lens",
+  "Switch camera": "Switch camera",
+  "Record without sound": "Record without sound",
+  "Record with sound": "Record with sound",
+  "Flip left to right (M)": "Flip left to right (M)",
+  "Flip upside down (F)": "Flip upside down (F)",
+  "Switch camera (C)": "Switch camera (C)",
+  "Front or back camera of the phone": "Front or back camera of the phone",
+  "The camera could not be started": "The camera could not be started",
+  "No camera found": "No camera found",
+  "Plug in a webcam": "Plug in a webcam",
+  "Flipping…": "Flipping…",
+  "Could not flip the file": "Could not flip the file",
+  "Play the last video": "Play the last video",
+  "Open the last photo": "Open the last photo",
+  "Saved ": "Saved "
 }

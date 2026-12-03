@@ -263,6 +263,16 @@ Singleton {
                 property bool grouping: true
             }
 
+            // The camera app's own choices
+            property JsonObject camera: JsonObject {
+                property bool videoMode: false
+                property bool mirror: true
+                property bool upsideDown: false
+                property int timer: 0
+                property bool microphone: true
+                property string device: ""
+            }
+
             property JsonObject search: JsonObject {
                 property list<var> aliases: []
                 property list<string> recentEmojis: []

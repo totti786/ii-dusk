@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 
 import qs
-import qs.modules.ii.clock.components
 import qs.services
 
 FloatingWindow {
@@ -18,11 +17,12 @@ FloatingWindow {
     readonly property real screenHeight: root.screen?.height ?? 1080
 
     title: "ii Camera"
-    implicitWidth: Math.round(Math.min(Math.max(820, root.screenWidth * 0.5), root.screenWidth * 0.9))
-    implicitHeight: Math.round(Math.min(Math.max(640, root.screenHeight * 0.7), root.screenHeight * 0.9))
+    // The shape of the picture, so a 16:9 camera fills the window without bars
+    implicitWidth: Math.round(Math.min(Math.max(960, root.screenWidth * 0.58), root.screenWidth * 0.9, root.screenHeight * 0.85 * 16 / 9))
+    implicitHeight: Math.round(root.implicitWidth * 9 / 16)
     minimumSize: Qt.size(520, 420)
 
-    color: ClockStyle.colBackground
+    color: "black"
     visible: GlobalStates.cameraOpen && !GlobalStates.screenLocked
 
     property bool wasVisible: false
