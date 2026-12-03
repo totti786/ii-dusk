@@ -23275,5 +23275,14 @@
   "ISO attached": "تم إرفاق صورة ISO",
   "Failed to mount ISO": "تعذّر ضم صورة ISO",
   "Switch to a tab (9 is the last)": "الانتقال إلى لسان (9 هو الأخير)",
-  "Show or hide the sidebar labels": "إظهار أسماء الشريط الجانبي أو إخفاؤها"
+  "Show or hide the sidebar labels": "إظهار أسماء الشريط الجانبي أو إخفاؤها",
+  "Always use for %1": "استخدمه دائمًا مع %1",
+  "Failed to launch %1": "تعذّر تشغيل %1",
+  "Filter applications…": "تصفية التطبيقات…",
+  "Finding compatible applications…": "جارٍ البحث عن تطبيقات مناسبة…",
+  "No compatible applications found": "لم يُعثر على تطبيقات مناسبة",
+  "No matching applications": "لا تطبيقات مطابقة",
+  "Opened with %1": "فُتح بواسطة %1",
+  "Opened with %1 (set as default)": "فُتح بواسطة %1 (وعُيّن افتراضيًا)",
+  "Show all applications": "عرض كل التطبيقات"
 }

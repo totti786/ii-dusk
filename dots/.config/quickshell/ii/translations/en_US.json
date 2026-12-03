@@ -17670,5 +17670,14 @@
   "ISO attached": "ISO attached",
   "Failed to mount ISO": "Failed to mount ISO",
   "Switch to a tab (9 is the last)": "Switch to a tab (9 is the last)",
-  "Show or hide the sidebar labels": "Show or hide the sidebar labels"
+  "Show or hide the sidebar labels": "Show or hide the sidebar labels",
+  "Always use for %1": "Always use for %1",
+  "Failed to launch %1": "Failed to launch %1",
+  "Filter applications…": "Filter applications…",
+  "Finding compatible applications…": "Finding compatible applications…",
+  "No compatible applications found": "No compatible applications found",
+  "No matching applications": "No matching applications",
+  "Opened with %1": "Opened with %1",
+  "Opened with %1 (set as default)": "Opened with %1 (set as default)",
+  "Show all applications": "Show all applications"
 }

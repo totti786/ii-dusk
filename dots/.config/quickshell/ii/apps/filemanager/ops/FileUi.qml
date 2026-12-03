@@ -400,19 +400,12 @@ Item {
             dialog => dialog.changed.connect(() => FileOps.mutated(list.map(p => FileOps.dirname(p)))));
     }
 
+    /// Recommended and all apps, with the type's default marked
     function openWithDialog(v: var): void {
         const sel = root.selection(v);
         if (sel.length === 0)
             return;
-        const list = sel.map(e => e.path), mime = sel[0].mime;
-        root.openDialog(openWithComp, { backend: FileOps.backend, mime: mime, fileName: sel[0].name, paths: list }, dialog => {
-            dialog.chosen.connect((appId, makeDefault) => {
-                if (makeDefault)
-                    FileOps.setDefaultApp(appId, mime);
-                FileOps.openWith(list, appId);
-                root.closeDialog();
-            });
-        });
+        root.store.openOpenWith(sel[0], sel.map(e => e.path));
     }
 
     function mountIso(v: var): void {
@@ -1316,7 +1309,6 @@ Item {
     Component { id: promptComp; PromptDialog {} }
     Component { id: conflictComp; ConflictDialog {} }
     Component { id: propertiesComp; PropertiesDialog {} }
-    Component { id: openWithComp; OpenWithDialog {} }
     Component { id: actionsComp; ActionsEditor {} }
     Component { id: previewComp; FilePreview {} }
     Component { id: checksumComp; ChecksumDialog {} }

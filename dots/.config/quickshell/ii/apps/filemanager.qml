@@ -620,7 +620,10 @@ ApplicationWindow {
                 anchors.fill: parent
                 z: 8600
                 active: store.openWithOpen
-                onActiveChanged: if (!active) gcTimer.restart()
+                onActiveChanged: if (!active) {
+                    gcTimer.restart();
+                    Qt.callLater(() => fileUi.refocus());
+                }
                 sourceComponent: OpenWithDialog {
                     store: root.fmStore
                 }
