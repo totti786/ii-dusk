@@ -1021,7 +1021,13 @@ Scope {
     // One reminder for a session that has been waiting this long.
     readonly property int sessionNudgeMs: 10 * 60 * 1000
     property var sessionWaiting: ({})
+    // The sessions waiting for the user now, for the small orbs beside the main one.
+    property var waitingSessions: []
+    function showSession(tool, id): void { actions.sessionCommand(["focus", tool, id]); }
     function noteSessions(list) {
+        const asking = list.filter(item => item.status === "waiting").slice(0, 3).map(item =>
+            ({tool: String(item.tool), id: String(item.id), name: String(item.name).slice(0, 50), why: String(item.why ?? "")}));
+        if (JSON.stringify(asking) !== JSON.stringify(root.waitingSessions)) root.waitingSessions = asking;
         const next = {};
         const waiting = {};
         for (const item of list) {

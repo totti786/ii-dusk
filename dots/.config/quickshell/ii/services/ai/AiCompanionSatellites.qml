@@ -24,6 +24,15 @@ QtObject {
     property var ids: []
     /** Background runs that finished while nobody was watching: {id, state, at}. Cleared when read. */
     property var finishedTasks: []
+    /** Waiting sessions the user waved away; one comes back the next time it starts waiting. */
+    property var hiddenSessions: []
+    property Connections sessionWatch: Connections {
+        target: AiCompanionUi.voice
+        function onWaitingSessionsChanged() {
+            const now = AiCompanionUi.voice.waitingSessions.map(item => "s:" + item.tool + ":" + item.id);
+            root.hiddenSessions = root.hiddenSessions.filter(id => now.includes(id));
+        }
+    }
     readonly property bool voiceBusy: AiCompanionUi.voice.active
 
     property Connections runWatch: Connections {
@@ -56,12 +65,22 @@ QtObject {
         if (!root.enabled) return out;
         const now = Date.now();
         // Timers, alarms, reminders, music and running agents each have a bubble in the island, so they get
-        // no orb here. Only a finished AI task does: nothing else says "done, click to read".
+        // no orb here. A finished AI task and a session waiting for an answer do: each is a thing to click.
         for (const task of root.finishedTasks) {
             if (now - task.at > 600000) continue;
             out.push({id: task.id, kind: "task", icon: task.state === "failed" ? "error" : "check",
                 label: Translation.tr("AI task"), detail: task.state === "failed" ? Translation.tr("Failed · click to open") : Translation.tr("Done · click to read"),
                 progress: -1, state: task.state, order: 0.5});
+        }
+        // A coding session that needs an answer: a click brings its terminal forward.
+        if (root.settings.sessionAlerts !== false) {
+            for (const session of AiCompanionUi.voice.waitingSessions) {
+                const id = "s:" + session.tool + ":" + session.id;
+                if (root.hiddenSessions.includes(id)) continue;
+                out.push({id: id, kind: "session", icon: "terminal", label: session.name,
+                    detail: Translation.tr("Waiting for you · click to show"), progress: -1, state: "waiting", order: 0.3,
+                    tool: session.tool, session: session.id});
+            }
         }
         out.sort((a, b) => a.order - b.order);
         return out.slice(0, root.maxCount);
@@ -95,6 +114,7 @@ QtObject {
             if (item.state === "done") TimerService.removeCountdown(key);
             else TimerService.toggleCountdown(key);
         } else if (item.kind === "media") MprisController.togglePlaying();
+        else if (item.kind === "session") AiCompanionUi.voice.showSession(item.tool, item.session);
         else if (item.kind === "task") {
             // Finished: read the answer, and let the orb go. Running: just take me to the chat.
             if (item.state === "done" || item.state === "failed") root.finishedTasks = root.finishedTasks.filter(task => task.id !== id);
@@ -106,5 +126,6 @@ QtObject {
         const item = root.info(id);
         if (item?.kind === "timer") TimerService.removeCountdown(id.slice(2));
         else if (item?.kind === "task") root.finishedTasks = root.finishedTasks.filter(task => task.id !== id);
+        else if (item?.kind === "session") root.hiddenSessions = root.hiddenSessions.concat([id]);
     }
 }
