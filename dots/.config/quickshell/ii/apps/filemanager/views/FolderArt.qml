@@ -46,16 +46,35 @@ Item {
     readonly property var previews: Array.isArray(root.item?.previews) ? root.item.previews : []
     readonly property int childCount: Number(root.item?.childCount ?? 0)
     readonly property bool hasPapers: previews.length > 0 || childCount > 0
-    readonly property real cornerR: Math.max(6, Math.round(width * 0.085))
+    readonly property real cornerR: Math.max(3, Math.round(width * 0.085))
 
     // Lift offset matching prototype FileTile.tsx (-9% hover, -14% dropOver of sheet height)
     readonly property real liftFactor: root.dropOver ? 0.14 : (root.hovered ? 0.09 : 0.0)
 
+    readonly property bool simpleMode: FileManagerStyle.simpleIcons
+
     implicitWidth: 120
-    implicitHeight: Math.round(width / 1.25)
+    implicitHeight: simpleMode ? width : Math.round(width / 1.25)
+
+    // Simple Material Symbol mode (when toggled in Settings)
+    Rectangle {
+        visible: root.simpleMode
+        anchors.fill: parent
+        radius: Math.round(Math.min(width, height) * 0.26)
+        color: root.colFront
+
+        MaterialSymbol {
+            anchors.centerIn: parent
+            text: root.dropOver ? "download" : (root.customIcon.length > 0 ? root.customIcon : Fmt.iconForItem(root.item))
+            iconSize: Math.max(14, Math.round(Math.min(parent.width, parent.height) * 0.52))
+            fill: 1
+            color: root.colIcon
+        }
+    }
 
     // Exact prototype back folder SVG silhouette (viewBox 0 0 120 96, no bottom-left pinch)
     Shape {
+        visible: !root.simpleMode
         x: 0
         y: 0
         width: 120
@@ -78,12 +97,12 @@ Item {
     // Peeking paper / photo sheet #1 (left, 0ms delay)
     ClippingRectangle {
         id: paper1
-        visible: root.hasPapers
+        visible: !root.simpleMode && root.hasPapers
         x: parent.width * 0.18
         y: parent.height * 0.18 - height * root.liftFactor
         width: parent.width * 0.42
         height: parent.height * 0.52
-        radius: Math.max(4, Math.round(root.cornerR * 0.6))
+        radius: Math.max(2, Math.round(root.cornerR * 0.6))
         color: root.colPaper1
 
         Behavior on y {
@@ -109,12 +128,12 @@ Item {
     // Peeking paper / photo sheet #2 (right, 40ms sequential stagger delay)
     ClippingRectangle {
         id: paper2
-        visible: root.previews.length > 1 || (root.previews.length === 0 && root.childCount > 1)
+        visible: !root.simpleMode && (root.previews.length > 1 || (root.previews.length === 0 && root.childCount > 1))
         x: parent.width * 0.40
         y: parent.height * 0.22 - height * root.liftFactor
         width: parent.width * 0.42
         height: parent.height * 0.52
-        radius: Math.max(4, Math.round(root.cornerR * 0.6))
+        radius: Math.max(2, Math.round(root.cornerR * 0.6))
         color: root.colPaper2
 
         Behavior on y {
@@ -143,6 +162,7 @@ Item {
     // Front flap with 3D perspective tilt when dragging files over
     Rectangle {
         id: frontFlap
+        visible: !root.simpleMode
         x: parent.width * 0.083
         y: parent.height * 0.31
         width: parent.width * 0.834
@@ -169,7 +189,7 @@ Item {
         MaterialSymbol {
             anchors.centerIn: parent
             text: root.dropOver ? "download" : (root.customIcon.length > 0 ? root.customIcon : Fmt.iconForItem(root.item))
-            iconSize: Math.max(18, Math.round(root.width * 0.22))
+            iconSize: Math.max(10, Math.min(Math.round(frontFlap.height * 0.62), Math.round(root.width * 0.24)))
             fill: 1
             opacity: 0.9
             color: root.colIcon

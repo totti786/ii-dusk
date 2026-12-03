@@ -34,6 +34,7 @@ Singleton {
     readonly property string smartScriptPath: `${Directories.scriptPath}/filemanager/smart_helper.py`
     readonly property string spaceLensScriptPath: `${Directories.scriptPath}/filemanager/spacelens_helper.py`
     readonly property string sysIntegrationScriptPath: `${Directories.scriptPath}/filemanager/install_system_integration.sh`
+    readonly property string openWithScriptPath: `${Directories.scriptPath}/filemanager/open_with_helper.py`
 
     property bool iiShellRunning: true
     property var systemIntegrationStatus: null
@@ -91,6 +92,10 @@ Singleton {
     property var _pendingDu: null
     property var _netMountCb: null
     property bool _netMountActive: false
+    property var _openWithListCb: null
+    property int _openWithListSeq: 0
+    property var _openWithLaunchCb: null
+    property int _openWithLaunchSeq: 0
     property bool rcloneInstalled: false
     property string rcloneVersion: ""
     property var rcloneRemotes: []
@@ -1189,9 +1194,51 @@ Singleton {
         }
     }
 
-    function openTerminalWithCommand(command: string): void {
-        const term = String(Config.options?.apps?.terminal ?? "foot").trim() || "foot";
-        Quickshell.execDetached(["sh", "-c", 'exec "$1" sh -c "$2"', "sh", term, String(command ?? "")]);
+    function _resolvedTerminalCmd(): string {
+        const cfg = String(Config.options?.apps?.terminal ?? "").trim();
+        if (cfg.length > 0)
+            return cfg;
+        const envTerm = String(Quickshell.env("TERMINAL") ?? "").trim();
+        if (envTerm.length > 0)
+            return envTerm;
+        return "kitty -1";
+    }
+
+    // Alias used by SelectionBar.qml and older callers
+    function openTerminal(dirPath: string): void {
+        root.openInTerminal(dirPath);
+    }
+
+    // Supports both openTerminalWithCommand(cmd) and openTerminalWithCommand(dirPath, cmd)
+    function openTerminalWithCommand(arg1: string, arg2): void {
+        const hasTwo = (arg2 !== undefined && arg2 !== null && String(arg2).length > 0);
+        const rawDir = hasTwo ? String(arg1 ?? "").trim() : FileUtils.trimFileProtocol(Directories.home);
+        const cmdStr = hasTwo ? String(arg2 ?? "") : String(arg1 ?? "");
+        const term = root._resolvedTerminalCmd();
+        const script =
+            'DIR="$1"; TERM_CMD="$2"; CMD="$3"; ' +
+            'if [ -n "$DIR" ] && [ ! -d "$DIR" ]; then DIR="$(dirname -- "$DIR")"; fi; ' +
+            'if [ ! -d "$DIR" ]; then DIR="$HOME"; fi; ' +
+            'cd -- "$DIR" || exit 1; ' +
+            'read -r -a PARTS <<< "$TERM_CMD"; ' +
+            'BIN="${PARTS[0]}"; ' +
+            'if [ -n "$BIN" ] && command -v "$BIN" >/dev/null 2>&1; then ' +
+            '  case "$(basename -- "$BIN")" in ' +
+            '    kitty) exec "${PARTS[@]}" --directory "$DIR" bash -lc "$CMD" ;; ' +
+            '    wezterm) exec "${PARTS[@]}" start --cwd "$DIR" -- bash -lc "$CMD" ;; ' +
+            '    foot) exec "${PARTS[@]}" --working-directory="$DIR" bash -lc "$CMD" ;; ' +
+            '    alacritty) exec "${PARTS[@]}" --working-directory "$DIR" -e bash -lc "$CMD" ;; ' +
+            '    ghostty) exec "${PARTS[@]}" --working-directory="$DIR" -e bash -lc "$CMD" ;; ' +
+            '    konsole) exec "${PARTS[@]}" --workdir "$DIR" -e bash -lc "$CMD" ;; ' +
+            '    *) exec "${PARTS[@]}" -e bash -lc "$CMD" ;; ' +
+            '  esac; ' +
+            'fi; ' +
+            'for t in kitty alacritty foot wezterm ghostty konsole gnome-terminal xterm; do ' +
+            '  if command -v "$t" >/dev/null 2>&1; then ' +
+            '    exec "$t" -e bash -lc "$CMD"; ' +
+            '  fi; ' +
+            'done';
+        Quickshell.execDetached(["bash", "-c", script, "bash", rawDir, term, cmdStr]);
     }
 
     // ── Processes (one-shot only, 0 idle children) ──────────────────────
@@ -1784,6 +1831,88 @@ Singleton {
             root._extraOpCb = null;
             if (cb) {
                 try { cb(parsed); } catch (e) {}
+            }
+        }
+    }
+
+    function loadOpenWithApps(path: string, cb): void {
+        if (!path) {
+            if (cb) cb({ ok: false, error: "No file specified", recommended: [], other: [] });
+            return;
+        }
+        const seq = ++root._openWithListSeq;
+        root._openWithListCb = cb || null;
+        openWithListProc._seq = seq;
+        if (openWithListProc.running)
+            openWithListProc.running = false;
+        openWithListProc.command = ["python3", root.openWithScriptPath, "--action", "list", "--path", String(path)];
+        openWithListProc.running = true;
+    }
+
+    function launchOpenWithApp(appId: string, paths, setDefault: bool, mime: string, cb): void {
+        const list = Array.isArray(paths) ? paths.filter(Boolean) : (paths ? [String(paths)] : []);
+        if (!appId || list.length === 0) {
+            if (cb) cb({ ok: false, error: "Invalid application or file" });
+            return;
+        }
+        const seq = ++root._openWithLaunchSeq;
+        root._openWithLaunchCb = cb || null;
+        openWithLaunchProc._seq = seq;
+        if (openWithLaunchProc.running)
+            openWithLaunchProc.running = false;
+        openWithLaunchProc.command = [
+            "python3", root.openWithScriptPath,
+            "--action", "launch",
+            "--app-id", String(appId),
+            "--paths-json", JSON.stringify(list),
+            "--set-default", setDefault ? "1" : "0",
+            "--mime", String(mime ?? "")
+        ];
+        openWithLaunchProc.running = true;
+    }
+
+    Process {
+        id: openWithListProc
+        property int _seq: 0
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (openWithListProc._seq !== root._openWithListSeq)
+                    return;
+                const raw = String(text || "").trim();
+                let parsed = null;
+                if (raw.length > 0) {
+                    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+                }
+                if (!parsed)
+                    parsed = { ok: false, error: "Failed to list compatible apps", recommended: [], other: [] };
+                const cb = root._openWithListCb;
+                root._openWithListCb = null;
+                if (cb) {
+                    try { cb(parsed); } catch (e) {}
+                }
+            }
+        }
+    }
+
+    Process {
+        id: openWithLaunchProc
+        property int _seq: 0
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (openWithLaunchProc._seq !== root._openWithLaunchSeq)
+                    return;
+                const raw = String(text || "").trim();
+                let parsed = null;
+                if (raw.length > 0) {
+                    try { parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+                }
+                if (!parsed)
+                    parsed = { ok: false, error: "Failed to launch application" };
+                const cb = root._openWithLaunchCb;
+                root._openWithLaunchCb = null;
+                if (cb) {
+                    try { cb(parsed); } catch (e) {}
+                }
             }
         }
     }

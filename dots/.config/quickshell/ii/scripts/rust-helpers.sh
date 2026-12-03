@@ -11,6 +11,11 @@
 # it was built from. Stale is "stamp missing, or stamp no longer matches", which
 # needs nobody to remember to bump a version and catches local edits too.
 #
+# The stamp also says where the binary came from: `built` here or `prebuilt`
+# (downloaded). Compiling a helper that could be downloaded is a choice, so a
+# helper built here stays built here: the updater and `install` rebuild it rather
+# than replace it with the download. Stamps from before this say neither.
+#
 # Usage:
 #   rust-helpers.sh list                  names of every helper
 #   rust-helpers.sh status [name...]      "<name> <state>" per line
@@ -20,12 +25,15 @@
 #   rust-helpers.sh stamp <name>          record the current sources as built
 #   rust-helpers.sh build [name...]       build, install and stamp
 #   rust-helpers.sh build-outdated        build whatever `outdated` lists
+#   rust-helpers.sh built-here [name...]  names whose binary was compiled here,
+#                                         not downloaded
 #   rust-helpers.sh prebuilt              names to download rather than build
 #   rust-helpers.sh published             "<name> <release tag> <sources>" for the CI
 #   rust-helpers.sh fetch [name...]       download the CI's build of the current
 #                                         sources, verify, install and stamp
 #   rust-helpers.sh install [name...]     fetch, or build when there is no
-#                                         prebuilt (or it fails) and cargo is here
+#                                         prebuilt (or it fails) and cargo is here,
+#                                         or when it was built here
 #   rust-helpers.sh install-outdated      install whatever `outdated` lists
 #
 # Prebuilt helpers (PREBUILT below) are compiled by .github/workflows/ (ii_link by
@@ -201,11 +209,19 @@ state_of() {
     [[ "$have" == "$want" ]] && printf 'ok' || printf 'stale'
 }
 
+# write_stamp <name> [built|prebuilt] — record the current sources as installed.
 write_stamp() {
-    local name="$1" dir hash
+    local name="$1" origin="${2:-built}" dir hash
     dir="$(helper_dir "$name")" || return 1
     hash="$(src_hash "$dir/${name}_src")" || return 1
-    printf '%s %s\n' "$hash" "$(date -Is)" >"$dir/.$name.stamp"
+    printf '%s %s %s\n' "$hash" "$(date -Is)" "$origin" >"$dir/.$name.stamp"
+}
+
+# built_here <name> — the stamp says the binary was compiled on this machine.
+built_here() {
+    local dir
+    dir="$(helper_dir "$1")" || return 1
+    [[ "$(cut -d' ' -f3 "$dir/.$1.stamp" 2>/dev/null)" == built ]]
 }
 
 build_one() {
@@ -310,13 +326,14 @@ fetch_one() {
         return 1
     }
     rm -rf "$tmp"
-    write_stamp "$name"
+    write_stamp "$name" prebuilt
 }
 
-# install_one <name> — the prebuilt when there is one, else a local build.
+# install_one <name> — the prebuilt when there is one and the helper was not
+# built here, else a local build.
 install_one() {
     local name="$1"
-    if [[ "$(helpers_source)" == download ]] && prebuilt_prefix "$name" >/dev/null; then
+    if [[ "$(helpers_source)" == download ]] && prebuilt_prefix "$name" >/dev/null && ! built_here "$name"; then
         fetch_one "$name" && return 0
         printf 'rust-helpers: building %s here instead\n' "$name" >&2
     fi
@@ -375,6 +392,11 @@ build-outdated)
         *) continue ;;
         esac
         build_one "$name" || rc=1
+    done < <(names_from_args "$@")
+    ;;
+built-here)
+    while IFS= read -r name; do
+        built_here "$name" && printf '%s\n' "$name"
     done < <(names_from_args "$@")
     ;;
 prebuilt)

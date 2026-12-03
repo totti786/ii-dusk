@@ -314,6 +314,14 @@ ApplicationWindow {
             root.requestActivate();
         }
 
+        function openWith(path: string): void {
+            const target = String(path ?? "").trim();
+            if (target.length > 0)
+                store.openOpenWith({ path: target }, [target]);
+            root.raise();
+            root.requestActivate();
+        }
+
         function quit(): void {
             root.requestClose();
         }
@@ -394,6 +402,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.margins: FileManagerStyle.paneGap
                 spacing: FileManagerStyle.paneGap
+                enabled: !store.openWithOpen
 
                 // ── Responsive Collapsible Sidebar (Clock-Style Rail) ───
                 FileManagerSidebar {
@@ -596,6 +605,17 @@ ApplicationWindow {
                 Component.onCompleted: setSource("filemanager/chrome/FileManagerOnboarding.qml", {
                     store: root.fmStore, sidebarTarget: sidebar, contentTarget: panesHost
                 })
+            }
+
+            Loader {
+                id: openWithLoader
+                anchors.fill: parent
+                z: 8600
+                active: store.openWithOpen
+                onActiveChanged: if (!active) gcTimer.restart()
+                sourceComponent: OpenWithDialog {
+                    store: root.fmStore
+                }
             }
 
             M3EGroupedMenu {

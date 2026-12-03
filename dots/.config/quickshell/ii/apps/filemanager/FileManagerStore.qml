@@ -41,6 +41,8 @@ QtObject {
     property string defaultSort: "name"       // "name" | "size" | "mtime" | "kind"
     property int defaultSortDir: 1            // 1 (asc) | -1 (desc)
     property bool smoothScroll: true
+    property bool simpleIcons: false
+    onSimpleIconsChanged: FileManagerStyle.simpleIcons = store.simpleIcons
     property bool searchOnType: false
     signal typeToSearchRequested(string ch)
     property string startupBehavior: "overview"   // "overview" | "homeDirectory" | "resume" | "restore"
@@ -84,6 +86,28 @@ QtObject {
     property bool prefsLoaded: false
     property bool connectServerOpen: false
     property bool settingsOpen: false
+    property bool openWithOpen: false
+    property var openWithItem: null
+    property var openWithPaths: []
+
+    function openOpenWith(item, paths): void {
+        if (!item && (!Array.isArray(paths) || paths.length === 0))
+            return;
+        const list = Array.isArray(paths) && paths.length > 0
+            ? paths.filter(Boolean)
+            : (item && item.path ? [String(item.path)] : []);
+        if (list.length === 0)
+            return;
+        store.openWithItem = item || ({ path: list[0] });
+        store.openWithPaths = list;
+        store.openWithOpen = true;
+    }
+
+    function closeOpenWith(): void {
+        store.openWithOpen = false;
+        store.openWithItem = null;
+        store.openWithPaths = [];
+    }
     property var activeRenameInput: null   // live TextInput of the open inline rename
     property string pendingRevealPath: ""  // Phase 14A: select & scroll to item after folder loads
     property bool pendingOpenDetails: false
@@ -1237,6 +1261,8 @@ QtObject {
             store.defaultSortDir = parsed.defaultSortDir;
         if (typeof parsed.smoothScroll === "boolean")
             store.smoothScroll = parsed.smoothScroll;
+        if (typeof parsed.simpleIcons === "boolean")
+            store.simpleIcons = parsed.simpleIcons;
         if (typeof parsed.searchOnType === "boolean")
             store.searchOnType = parsed.searchOnType;
         const startup = parsed.startupBehavior;
@@ -1319,6 +1345,7 @@ QtObject {
             defaultSort: store.defaultSort,
             defaultSortDir: store.defaultSortDir,
             smoothScroll: store.smoothScroll,
+            simpleIcons: store.simpleIcons,
             searchOnType: store.searchOnType,
             startupBehavior: store.startupBehavior,
             savedTabs: store.savedTabs,

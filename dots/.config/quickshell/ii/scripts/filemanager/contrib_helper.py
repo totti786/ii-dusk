@@ -2,6 +2,7 @@
 """The one GitHub helper, for the cheatsheet's GitHub tab and the File Manager's Home heatmap.
 
   contrib_helper.py [--repos-json JSON]    the heatmap: 371 days ending today, total, streaks
+  contrib_helper.py --force                the same, asking GitHub even if the saved copy is fresh
   contrib_helper.py --dashboard            fetch, save and print everything the cheatsheet shows
   contrib_helper.py --dashboard --cached   print the saved copy (or {}) without touching the network
 
@@ -259,15 +260,16 @@ def calendar_days(contrib: dict) -> list[int]:
     return [max(0, int(counts.get((first + timedelta(days=i)).isoformat(), 0))) for i in range(DAYS)]
 
 
-def heatmap(repos: list[str]) -> dict:
+def heatmap(repos: list[str], force: bool = False) -> dict:
     data = load_cache()
     source = "cache"
     try:
         stale = data is None or time.time() - CACHE.stat().st_mtime > TTL
     except OSError:
         stale = True
-    if stale:
-        fresh, _ = refresh()
+    error = None
+    if stale or force:
+        fresh, error = refresh()
         if fresh is not None:
             data, source = fresh, "github"
 
@@ -288,6 +290,9 @@ def heatmap(repos: list[str]) -> dict:
         "backend": "python",
         "source": source,
         "login": login,
+        "ghInstalled": shutil.which("gh") is not None,
+        # An old saved copy after a failed request does not prove the sign-in still works
+        "ghAuthenticated": data is not None and error is None and shutil.which("gh") is not None,
         "days": days,
         "total": total,
         "maxCount": max(days),
@@ -304,6 +309,7 @@ def main() -> int:
     parser.add_argument("--dashboard", action="store_true")
     parser.add_argument("--cached", action="store_true")
     parser.add_argument("--repos-json", default="[]")
+    parser.add_argument("--force", action="store_true", help="Bypass on-disk cache and query GitHub directly")
     args = parser.parse_args()
     if args.dashboard:
         if args.cached:
@@ -316,7 +322,7 @@ def main() -> int:
             repos = []
     except ValueError:
         repos = []
-    return emit(heatmap(repos))
+    return emit(heatmap(repos, args.force))
 
 
 if __name__ == "__main__":

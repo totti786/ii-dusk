@@ -37,7 +37,7 @@ Item {
     property string typeBuffer: ""
     property bool typeMiss: false
 
-    readonly property bool modal: root.dialogItem !== null || menu.visible
+    readonly property bool modal: root.dialogItem !== null || menu.visible || (root.store?.openWithOpen ?? false)
 
     z: 90
 

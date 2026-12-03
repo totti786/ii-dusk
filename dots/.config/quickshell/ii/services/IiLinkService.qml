@@ -168,9 +168,13 @@ Singleton {
     // (an update, a pull), the shell downloads the CI's build of these sources, and
     // builds it here if that cannot be had or downloads are turned off. Once per shell
     // start: a failure stays on screen (Settings → ii tools → Helper) with the Download
-    // and Rebuild buttons.
+    // and Rebuild buttons. With downloads on, a helper compiled here is left alone: the
+    // updater (or `ii-dusk helpers build`) rebuilds it instead.
     property bool _autoInstalled: false
+    /// The stamp's third field (see rust-helpers.sh): "built" here or "prebuilt".
+    readonly property bool _builtHere: root._stamp.split(/\s+/)[2] === "built"
     readonly property bool _helperNeedsInstall: root.enabled && root.wanted && root.probed
+        && root._stampRead && !(root._builtHere && root.helperBuild.prebuilt)
         && root.helperBuild.canInstall && (!root.binaryPresent || root.helperBuild.outdated)
     on_HelperNeedsInstallChanged: {
         if (!root._helperNeedsInstall || root._autoInstalled || root.helperBuild.building || root.helperBuild.fetching)

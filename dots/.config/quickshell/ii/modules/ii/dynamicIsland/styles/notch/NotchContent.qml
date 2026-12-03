@@ -847,13 +847,11 @@ Item {
                 }
             ]
 
-            Binding { target: overviewLoader.item; property: "hosted"; value: true; when: overviewLoader.item !== null }
             Binding { target: overviewLoader.item; property: "panelWindow"; value: content.overviewPanelWindow; when: overviewLoader.item !== null }
             Binding { target: overviewLoader.item; property: "monitorIndex"; value: content.overviewMonitorIndex; when: overviewLoader.item !== null }
             Binding { target: overviewLoader.item; property: "gridRows"; value: content.overviewRows; when: overviewLoader.item !== null }
             Binding { target: overviewLoader.item; property: "gridColumns"; value: content.overviewColumns; when: overviewLoader.item !== null }
             Binding { target: overviewLoader.item; property: "fixedScale"; value: content.overviewScale; when: overviewLoader.item !== null }
-            Binding { target: overviewLoader.item; property: "suppressEntrance"; value: false; when: overviewLoader.item !== null }
         }
 
         // ── A picked colour, and an incoming transfer ────────────────────────────
