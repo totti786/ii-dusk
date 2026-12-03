@@ -485,6 +485,11 @@ fix the build", "give what damarkets found to the file manager one", "which one 
   the exception: the shell repeats the page's hyprlock step (`settleSetting`). Switches drawn inverted
   are handled. Writes use the assistant's settings path; protected, text and list settings are neither
   read nor written. No model marker reaches this.
+- The same rule binds the assistant's own tools. The settings index (schema 7) records `binding` and
+  `directWrite` per key; `AiSettingsIntegration.validate` refuses `setOnPage` for `settings_set`,
+  `settings_apply_changes` and `undo_change`, and `set_shell_config` checks it before writing. Keys
+  with no page control stay writable. Search results tell the model which keys are page-only and which
+  switches are drawn inverted.
 - "Turn it off", "a bit higher", "set it to 40", "is it on" refer to the setting just talked about
   (2 minutes, and only until something else is said). A step is about a tenth of the value.
 - Everyday words, always confirmed: "make the dock bigger", "make the bar taller", "hide the dock",

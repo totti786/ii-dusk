@@ -149,5 +149,19 @@ class DeepLinkTests(unittest.TestCase):
         self.assertIn("pendingSectionHighlight", consumer)
 
 
+class PageOnlySettingsTests(unittest.TestCase):
+    """No assistant path stores a value whose page does more than store it."""
+
+    ADAPTER = (ROOT / "services" / "AiSettingsIntegration.qml").read_text(encoding="utf-8")
+
+    def test_validation_refuses_them(self):
+        verdict = body_between(self.ADAPTER, "function validate(key: string, value: var)", "function reasonText")
+        self.assertIn('reason: "setOnPage"', verdict)
+
+    def test_the_unvalidated_writer_checks_too(self):
+        writer = body_between(AI_QML, "function applyConfigChangesNow(", "function applySettingsChanges")
+        self.assertLess(writer.index("root.directWriteRefusal(change.key)"), writer.index("Config.setNestedValue("))
+
+
 if __name__ == "__main__":
     unittest.main()

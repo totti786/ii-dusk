@@ -17702,5 +17702,7 @@
     "asks you to say yes first": "asks you to say yes first",
     "turn on dim inactive dock icons, set dock height to 60, open bar settings": "turn on dim inactive dock icons, set dock height to 60, open bar settings",
     "undo that": "undo that",
-    "what time is it, battery, what's playing, weather, my tasks, disk space": "what time is it, battery, what's playing, weather, my tasks, disk space"
+    "what time is it, battery, what's playing, weather, my tasks, disk space": "what time is it, battery, what's playing, weather, my tasks, disk space",
+    "Changing this does more than store one value. Change it on its Settings page.": "Changing this does more than store one value. Change it on its Settings page.",
+    "The settings index is still loading": "The settings index is still loading"
 }

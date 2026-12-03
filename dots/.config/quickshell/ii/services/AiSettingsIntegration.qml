@@ -186,6 +186,12 @@ Singleton {
             projected.description = String(ref.description);
         if (ref.hasUi !== true)
             projected.hasUi = false;
+        if (ref.directWrite === false) {
+            projected.writable = false;
+            projected.note = "Only its Settings page can change this one; the stored value may not be what the page shows.";
+        } else if (ref.binding === "inverted") {
+            projected.note = "The switch on screen shows the opposite of this stored value.";
+        }
         return projected;
     }
 
@@ -542,6 +548,11 @@ Singleton {
         const entry = root.entryFor(key);
         if (!entry)
             return { ok: false, reason: "unknownKey" };
+        // A control that scales, combines keys or does more than store: writing the key would not be what
+        // the page does (bar position is two keys; overview scale is stored as a fraction). Said before any
+        // type or range complaint, which would be measured in the page's units.
+        if (entry.directWrite === false)
+            return { ok: false, reason: "setOnPage", entry: entry };
         const type = String(entry.type ?? "unknown");
         if (type === "bool" && typeof value !== "boolean")
             return { ok: false, reason: "expectedBool", entry: entry };
@@ -602,6 +613,8 @@ Singleton {
         case "outsideOptions":
             return Translation.tr("Choose one of: %1")
                 .arg(Array.from(entry?.options ?? []).map(option => String(option?.label ?? option?.value ?? "")).join(", "));
+        case "setOnPage":
+            return Translation.tr("Changing this does more than store one value. Change it on its Settings page.");
         case "belowRange":
             return Translation.tr("The lowest this setting goes is %1.").arg(String(range?.from ?? ""));
         case "aboveRange":
@@ -651,12 +664,19 @@ Singleton {
             }
             try {
                 Config.setNestedValue(key, value, true);
+                root.settle(key, value);
                 applied.push({ key: key, value: value });
             } catch (error) {
                 skipped.push({ key: key, reason: String(error) });
             }
         }
         return { applied: applied, skipped: skipped };
+    }
+
+    /** The extra step of a Settings page for the keys written without it (FOLLOWED_UP in the generator). */
+    function settle(key: string, value: var): void {
+        if (key === "time.format")
+            DateUtils.syncHyprlockTimeFormat(value);
     }
 
     readonly property FileView indexFile: FileView {

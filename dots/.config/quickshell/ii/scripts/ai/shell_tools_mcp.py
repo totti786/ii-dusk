@@ -180,7 +180,8 @@ TOOLS = [
         "description": (
             "Change shell settings by exact key (find keys with settings_search). Each value is checked "
             "against the setting's type and range, applied at once and recorded so list_changes and "
-            "undo_change can reverse it. Tell the user what you changed and the old value."),
+            "undo_change can reverse it. Tell the user what you changed and the old value, and why any "
+            "key was skipped. A key marked writable false is changed only on its Settings page."),
         "inputSchema": _schema({"changes": {"type": "array", "items": _schema(
             {"key": {"type": "string"}, "value": {"description": "A boolean, number, string or list, as the setting's type needs"}},
             ["key", "value"])}}, ["changes"]),
@@ -956,6 +957,12 @@ def tool_undo_change(arguments: dict) -> dict:
         answer = shell_ipc("settingsSet", json.dumps({"changes": [{"key": entry["key"], "value": entry.get("old")}]}))
         if answer["isError"]:
             return answer
+        try:
+            skipped = json.loads(answer["text"]).get("skipped") or []
+        except (ValueError, AttributeError):
+            skipped = []
+        if skipped:
+            return fail(f"Could not restore {entry['key']}: {skipped[0].get('reason', 'refused')}")
         journal_add({"kind": "undo", "undoes": wanted})
         return ok(f"Restored {entry['key']} to {json.dumps(entry.get('old'))}.")
     path = entry["path"]

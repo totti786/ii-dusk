@@ -12,6 +12,7 @@ import re
 import time
 from pathlib import Path
 
+import ai_settings_index as index_builder
 import voice_rules
 
 INDEX = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "quickshell/user/ai/settings_index.json"
@@ -139,10 +140,6 @@ PROTECTED_PREFIX = re.compile(r"^(ai|policies|apps|lock\.security|dnsOverTls)(\.
 PROTECTED_WORDS = frozenset("command commands cmd exec execute executable script scripts hook hooks url urls endpoint "
                             "token tokens secret secrets password passwords credential credentials proxy ssh askpass remote".split())
 KINDS = ("bool", "int", "real", "enum")
-FOLLOWED_UP = frozenset({"time.format"})    # the shell repeats the page's extra step itself (settleSetting)
-SHOWN_BY = {"bool": ("checked", "onCheckedChanged"), "enum": ("currentValue", "onSelected"),
-            "int": ("value", "onValueChanged|onMoved"), "real": ("value", "onValueChanged|onMoved")}
-
 
 def readable(entry):
     """Switches, numbers and choices the user has not been given sole charge of. Text and lists can hold anything."""
@@ -161,66 +158,16 @@ def block(entry):
 
 
 def shape(entry):
-    """How the Settings page shows the stored value: "plain", "inverted" (a switch drawn as `!value`, as the ones
-    stored as disableSomething are), or "computed" (scaled, combined with other keys, or anything else)."""
-    if entry.get("type") not in SHOWN_BY:
-        return "computed"
-    found = re.search(r"^\s*%s\s*:\s*([^;\n]+)" % SHOWN_BY[entry["type"]][0], block(entry), re.M)
-    if not found:
-        return "computed"
-    expression = found.group(1).strip()
-    path = r"[\w.?]*\b" + re.escape(entry["key"].rsplit(".", 1)[-1])
-    default = r"(?:\s*(?:\?\?|\|\|)\s*(?:true|false|-?[\d.]+|\"[^\"]*\"))?"
-    if re.fullmatch(path + default, expression):
-        return "plain"
-    if entry["type"] != "bool":
-        return "computed"
-    if re.fullmatch(path + r"\s*(?:!==\s*false|===\s*true)", expression):
-        return "plain"
-    if re.fullmatch(r"!\s*" + path, expression) or re.fullmatch(r"!\s*\(\s*" + path + default + r"\s*\)", expression) \
-            or re.fullmatch(path + r"\s*(?:!==\s*true|===\s*false)", expression):
-        return "inverted"
-    return "computed"
-
-
-def balanced(text, start, opening, closing):
-    """The index just past the bracket that closes the one at `start`, or -1."""
-    depth = 0
-    for index in range(start, len(text)):
-        depth += (text[index] == opening) - (text[index] == closing)
-        if depth == 0:
-            return index + 1
-    return -1
+    """"plain", "inverted" or "computed": how the page shows the stored value. The index says; an index built
+    before it did is judged from the page's source here."""
+    return entry.get("binding") or index_builder.shape(block(entry), entry["key"], entry.get("type"))
 
 
 def only_writes_itself(entry):
-    """True when changing the control does nothing but store this key. A page that also changes other settings,
-    warns, or calls something would be skipped by a direct write, so those are only opened."""
-    if entry.get("key") in FOLLOWED_UP:
-        return True
-    if entry.get("type") not in SHOWN_BY:
-        return False
-    text = re.sub(r"//[^\n]*", "", block(entry))
-    found = re.search(r"\b(?:%s)\s*:\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?" % SHOWN_BY[entry["type"]][1], text)
-    if not found:
-        return False
-    rest = text[found.end():]
-    if rest.startswith("{"):
-        end = balanced(rest, 0, "{", "}")
-        body = rest[1:end - 1] if end > 0 else rest
-    else:
-        body = re.split(r"[;\n}]", rest, maxsplit=1)[0]
-    while True:                       # guards such as `if (a !== checked)` change nothing
-        guard = re.search(r"\bif\s*\(", body)
-        if not guard:
-            break
-        end = balanced(body, guard.end() - 1, "(", ")")
-        if end < 0:
-            return False
-        body = body[:guard.start()] + " " + body[end:]
-    leaf = re.escape(entry["key"].rsplit(".", 1)[-1])
-    statements = [s.strip() for s in re.split(r"[;\n{}]", body) if s.strip() and s.strip() not in ("return", "else")]
-    return bool(statements) and all(re.fullmatch(r"(?:return\s+)?[\w.?]*\b%s\s*=(?!=)\s*[^=].*" % leaf, s) for s in statements)
+    """True when changing the control does nothing a direct write of this key would miss."""
+    if "directWrite" in entry:
+        return entry["directWrite"]
+    return index_builder.direct_write(block(entry), entry["key"], entry.get("type"))
 
 
 def value_for(entry, spoken):

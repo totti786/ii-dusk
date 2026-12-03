@@ -23306,5 +23306,7 @@
     "Waiting for you · click to show": "في انتظارك · انقر للإظهار",
     "turn on dim inactive dock icons, set dock height to 60, open bar settings": "turn on dim inactive dock icons, set dock height to 60, open bar settings",
     "undo that": "undo that",
-    "what time is it, battery, what's playing, weather, my tasks, disk space": "what time is it, battery, what's playing, weather, my tasks, disk space"
+    "what time is it, battery, what's playing, weather, my tasks, disk space": "what time is it, battery, what's playing, weather, my tasks, disk space",
+  "Changing this does more than store one value. Change it on its Settings page.": "تغيير هذا لا يقتصر على حفظ قيمة واحدة. غيّره من صفحته في الإعدادات.",
+  "The settings index is still loading": "فهرس الإعدادات لا يزال قيد التحميل"
 }

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 # How far below the best match a result may score and still be worth showing.
 RELEVANCE_FLOOR = 0.5
 # A hard ceiling on results, whatever the caller asks for. A question has a
@@ -269,6 +269,82 @@ def direct_binding(expression: str) -> str:
     # A computed value (`Config.options.x * 100`, a ternary, a helper) cannot
     # be written back safely by anything that only knows the stored key.
     return match.group(1) if match else ""
+
+
+# Keys whose page does one more thing that the shell's settings writer repeats itself (AiSettingsIntegration.apply).
+FOLLOWED_UP = frozenset({"time.format"})
+# For each kind of value: the property that shows it and the handler that changes it.
+SHOWN_BY = {"bool": ("checked", "onCheckedChanged"), "enum": ("currentValue", "onSelected"),
+            "int": ("value", "onValueChanged|onMoved"), "real": ("value", "onValueChanged|onMoved")}
+
+
+def shape(block, key, kind):
+    """How the Settings page shows the stored value: "plain", "inverted" (a switch drawn as `!value`, as the ones
+    stored as disableSomething are), or "computed" (scaled, combined with other keys, or anything else)."""
+    if kind not in SHOWN_BY:
+        return "computed"
+    found = re.search(r"^\s*%s\s*:\s*([^;\n]+)" % SHOWN_BY[kind][0], block, re.M)
+    if not found:
+        return "computed"
+    expression = found.group(1).strip()
+    path = r"[\w.?]*\b" + re.escape(key.rsplit(".", 1)[-1])
+    default = r"(?:\s*(?:\?\?|\|\|)\s*(?:true|false|-?[\d.]+|\"[^\"]*\"))?"
+    if re.fullmatch(path + default, expression):
+        return "plain"
+    if kind != "bool":
+        return "computed"
+    if re.fullmatch(path + r"\s*(?:!==\s*false|===\s*true)", expression):
+        return "plain"
+    if re.fullmatch(r"!\s*" + path, expression) or re.fullmatch(r"!\s*\(\s*" + path + default + r"\s*\)", expression) \
+            or re.fullmatch(path + r"\s*(?:!==\s*true|===\s*false)", expression):
+        return "inverted"
+    return "computed"
+
+
+def balanced(text, start, opening, closing):
+    """The index just past the bracket that closes the one at `start`, or -1."""
+    depth = 0
+    for index in range(start, len(text)):
+        depth += (text[index] == opening) - (text[index] == closing)
+        if depth == 0:
+            return index + 1
+    return -1
+
+
+def handler_only_stores(block, key, kind):
+    """True when changing the control does nothing but store this key. A page that also changes other settings,
+    warns, or calls something would be skipped by a direct write."""
+    text = re.sub(r"//[^\n]*", "", block)
+    found = re.search(r"\b(?:%s)\s*:\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?" % SHOWN_BY[kind][1], text)
+    if not found:
+        return False
+    rest = text[found.end():]
+    if rest.startswith("{"):
+        end = balanced(rest, 0, "{", "}")
+        body = rest[1:end - 1] if end > 0 else rest
+    else:
+        body = re.split(r"[;\n}]", rest, maxsplit=1)[0]
+    while True:                       # guards such as `if (a !== checked)` change nothing
+        guard = re.search(r"\bif\s*\(", body)
+        if not guard:
+            break
+        end = balanced(body, guard.end() - 1, "(", ")")
+        if end < 0:
+            return False
+        body = body[:guard.start()] + " " + body[end:]
+    leaf = re.escape(key.rsplit(".", 1)[-1])
+    statements = [s.strip() for s in re.split(r"[;\n{}]", body) if s.strip() and s.strip() not in ("return", "else")]
+    return bool(statements) and all(re.fullmatch(r"(?:return\s+)?[\w.?]*\b%s\s*=(?!=)\s*[^=].*" % leaf, s) for s in statements)
+
+
+def direct_write(block, key, kind):
+    """May this key be written without going through its control? Switches, numbers and choices have to show
+    the stored value (or its plain opposite) and do nothing else. Text and lists only must not drive other keys."""
+    if key in FOLLOWED_UP:
+        return True
+    if kind not in SHOWN_BY:
+        return not assigned_keys(block) - {key}
+    return shape(block, key, kind) != "computed" and handler_only_stores(block, key, kind)
 
 
 def qml_value(expression: str) -> Any:
@@ -584,6 +660,10 @@ def extract_entries(record: dict[str, Any], root: Path, translations: dict[str, 
                 "source": str(path.relative_to(root)),
                 "blockStart": block["start"],
                 "blockEnd": block["end"],
+                # What the assistant and voice may do with the stored value (see direct_write).
+                "binding": shape(text[block["start"]:block["end"]], key, widget_type),
+                "directWrite": direct_write(text[block["start"]:block["end"]], key, widget_type),
+                "_drivesOthers": bool(writes - {key}),
                 # Only for matching: the untranslated strings stay searchable
                 # so a key someone knows in English is still findable in a
                 # translated interface. Never shown, never sent to a model.
@@ -634,6 +714,11 @@ def build_index(*, root: Path = DEFAULT_ROOT, config_path: Path = DEFAULT_CONFIG
                 value_kind = value_type(leaves[entry["key"]])
                 if entry["type"] != "enum":
                     entry["type"] = value_kind
+            drives_others = entry.pop("_drivesOthers", False)
+            if entry["type"] not in SHOWN_BY:
+                # Text and lists have no display units to confuse, whatever control shows them (a switch
+                # between two names, a list editor): only one that also drives other keys is page-only.
+                entry["binding"], entry["directWrite"] = "plain", not drives_others
             existing = merged.get(entry["key"])
             if existing is None:
                 merged[entry["key"]] = entry
@@ -664,6 +749,9 @@ def build_index(*, root: Path = DEFAULT_ROOT, config_path: Path = DEFAULT_CONFIG
             "source": "config.json",
             "blockStart": -1,
             "blockEnd": -1,
+            # No control, so no page step a direct write could miss.
+            "binding": "plain",
+            "directWrite": True,
             "currentValue": value,
             "match": "",
         }

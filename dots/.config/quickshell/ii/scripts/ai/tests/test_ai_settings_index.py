@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -108,7 +109,7 @@ class SettingsIndexTests(unittest.TestCase):
 
     def test_extracts_keys_types_ranges_dependencies_and_labels(self):
         index = self.build()
-        self.assertEqual(index["schema"], 6)
+        self.assertEqual(index["schema"], 7)
         entries = {entry["key"]: entry for entry in index["entries"]}
 
         automatic = entries["battery.automaticSuspend"]
@@ -352,6 +353,41 @@ class SettingsWidgetCoverageTests(unittest.TestCase):
         literal_mode = entries["usage.literalMode"]
         self.assertEqual(len(literal_mode["options"]), 2)
         self.assertFalse(literal_mode["hasUi"])
+
+
+class DirectWriteTests(unittest.TestCase):
+    """Which keys the assistant may store without going through their control."""
+
+    def write(self, block, key, kind):
+        return ai_settings_index.direct_write(block, key, kind)
+
+    def test_a_control_that_only_stores_is_writable(self):
+        self.assertTrue(self.write("value: Config.options.dock.height\nonValueChanged: Config.options.dock.height = value", "dock.height", "int"))
+        self.assertTrue(self.write("checked: !Config.options.a.disableX\nonCheckedChanged: { if (checked === x) return; Config.options.a.disableX = !checked }", "a.disableX", "bool"))
+
+    def test_scaled_combined_and_linked_controls_are_not(self):
+        self.assertFalse(self.write("value: Config.options.overview.scale * 100\nonValueChanged: Config.options.overview.scale = value / 100", "overview.scale", "int"))
+        self.assertFalse(self.write("currentValue: (Config.options.bar.bottom ? 1 : 0) | 2\nonSelected: v => { Config.options.bar.bottom = v }", "bar.bottom", "enum"))
+        self.assertFalse(self.write("checked: Config.options.a.x\nonCheckedChanged: { Config.options.a.x = checked; Config.options.a.y = false }", "a.x", "bool"))
+        self.assertFalse(self.write("text: Config.options.a.name\nonTextChanged: { Config.options.a.name = text; Config.options.a.slug = text }", "a.name", "string"))
+
+    def test_text_behind_a_switch_stays_writable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page = Path(folder, "page.qml")
+            page.write_text('ConfigSwitch {\n text: "Style"\n checked: Config.options.search.style === "top"\n'
+                            ' onCheckedChanged: Config.options.search.style = checked ? "top" : "centre"\n}\n')
+            config = Path(folder, "config.json")
+            config.write_text(json.dumps({"search": {"style": "top"}}))
+            record = {"path": page, "id": "p", "name": "Page", "subPage": "", "aliases": []}
+            with mock.patch.object(ai_settings_index, "source_records", lambda root: [record]), \
+                    mock.patch.object(ai_settings_index, "source_fingerprint", lambda *a: ""):
+                built = ai_settings_index.build_index(root=Path(folder), config_path=config, output_path=Path(folder, "out.json"))
+        entry = next(e for e in built["entries"] if e["key"] == "search.style")
+        self.assertEqual((entry["type"], entry["directWrite"]), ("string", True))
+        self.assertNotIn("_drivesOthers", entry)
+
+    def test_the_followed_up_key_stays_writable(self):
+        self.assertTrue(self.write("currentValue: Config.options.time.format\nonSelected: v => { sync(v); Config.options.time.format = v }", "time.format", "enum"))
 
 
 if __name__ == "__main__":

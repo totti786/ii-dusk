@@ -3148,6 +3148,8 @@ Singleton {
             const result = root.settingsIntegration.apply([{ key: key, value: change?.value }]);
             if (result.applied.length > 0)
                 applied.push({ key: key, value: change.value, previous: previous === undefined ? null : previous });
+            else if (result.skipped[0]?.reason === "setOnPage")
+                skipped.push({ key: key, reason: `setOnPage: changing this does more than store one value, so only its page can (Settings › ${root.settingsIntegration.entryFor(key)?.pageName ?? ""}). Open that page for the user instead.` });
             else
                 skipped.push(result.skipped[0] ?? { key: key, reason: "rejected" });
         }
@@ -5099,7 +5101,10 @@ Singleton {
             // card is to be a review: a key that does not exist, or a value the
             // option cannot take, has to be visible as such before anyone
             // presses Apply.
-            const verdict = Config.validateNestedValue(key, change.value);
+            let verdict = Config.validateNestedValue(key, change.value);
+            const refusal = verdict.ok ? root.directWriteRefusal(key) : "";
+            if (refusal.length > 0)
+                verdict = { ok: false, reason: refusal };
             result.push({
                 key: key,
                 current: root.describeConfigValue(Config.getNestedValue(Config.options, key.split("."))),
@@ -5109,6 +5114,19 @@ Singleton {
             });
         }
         return result;
+    }
+
+    /**
+     * Why a key must not be written directly, or "". A control that does more than store is left to its
+     * page, and without the index nothing can tell, so nothing is written until it has loaded.
+     */
+    function directWriteRefusal(key: string): string {
+        if (!root.settingsIntegration.ready) {
+            root.settingsIntegration.ensureIndex();
+            return "the settings index is still loading; try again";
+        }
+        return root.settingsIntegration.entryFor(key)?.directWrite === false
+            ? root.settingsIntegration.reasonText({ reason: "setOnPage" }) : "";
     }
 
     /** Writes the changes the user kept, and tells the model which those were. */
@@ -5134,11 +5152,14 @@ Singleton {
         let applied = 0;
         for (let i = 0; i < kept.length; i++) {
             const change = kept[i];
+            const refusal = root.directWriteRefusal(change.key);
+            if (refusal.length > 0) { results.push(`❌ ${change.key}: ${refusal}`); continue; }
             try {
                 // Strict: the key came from a model, not from a switch that is
                 // bound to it, so an unknown path must fail instead of adding
                 // itself to the config.
                 const written = Config.setNestedValue(change.key, change.proposed, true);
+                root.settingsIntegration.settle(change.key, written);
                 results.push(`✓ ${change.key} = ${JSON.stringify(written)}`);
                 applied += 1;
             } catch (e) {
@@ -7129,6 +7150,15 @@ Singleton {
     function toolSetShellConfig(call: var): var {
         const message = call.message;
         message.toolCallSerial = call.serial;
+        if (!root.settingsIntegration.ready) {
+            root.settingsIntegration.ensureIndex();
+            return {
+                status: "error",
+                summary: Translation.tr("The settings index is still loading"),
+                data: "The settings index is still loading. Call this tool again in a moment.",
+                retryable: true
+            };
+        }
         const changes = root.configChangeList(call.args);
         if (changes.length === 0)
             return {
