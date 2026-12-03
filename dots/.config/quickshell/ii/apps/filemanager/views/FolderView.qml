@@ -685,7 +685,16 @@ FocusScope {
                 refreshDebounce.restart();
         }
     }
+    // Changes made by anything else, from the watch on this pane's directory
+    Connections {
+        target: FileOps
+        function onChanged(watchId) {
+            if (watchId === root.paneId)
+                refreshDebounce.restart();
+        }
+    }
     Component.onCompleted: {
+        root._watch();
         root.reload();
         if (root.active) {
             Qt.callLater(() => {
