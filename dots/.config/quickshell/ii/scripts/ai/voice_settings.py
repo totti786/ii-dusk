@@ -344,6 +344,10 @@ def act(request, entry, certainty):
         return {"say": f"{label} does more than store one value, so I'm opening {place(entry)} settings.",
                 "actions": [("setting", ["open", entry.get("pageId", ""), entry.get("subPage", ""), entry.get("sectionTitle", "")])]}
     stored = (not value) if way == "inverted" else value
+    present = live_value(key)
+    if present is not None and type(present) is type(stored) and present == stored:
+        name = f"The {place(entry)} switch" if entry.get("_label") and entry["_label"] <= GENERIC else label
+        return say(f"{name} is already {shown(value, entry)}.")
     action = [("setting", ["set", key, json.dumps(stored), label, *flip])]
     if certainty == "sure" and entry.get("type") == "bool":
         return {"say": "", "actions": action}
@@ -442,7 +446,7 @@ def sized(noun, direction):
         if words and words <= (label | entry["_place"]) and label & wanted:
             # "the font" is not "the lyrics font": the label may say nothing else, and what was named has to be
             # visible on the page, not only buried in the stored key.
-            named = label | set(tokens(f"{entry.get('pageName', '')} {entry.get('sectionTitle', '')}"))
+            named = label | set(tokens(entry.get("pageName")))
             if label - words - wanted or not words <= named:
                 continue
             found.append((0, 0 if words & set(tokens(entry.get("pageName"))) else 1, entry))

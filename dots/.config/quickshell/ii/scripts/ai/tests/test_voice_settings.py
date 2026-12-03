@@ -133,6 +133,11 @@ class Settings(unittest.TestCase):
                          ([["set", "dock.height", "62", "Dock height"]], True))
         self.assertEqual(self.talk(settings.Memory(), "make the dock shorter")[0], [["set", "dock.height", "50", "Dock height"]])
 
+    def test_a_switch_already_there_is_not_asked_about(self):
+        self.live({"dock": {"dimIcons": True}})
+        self.assertEqual(self.talk(settings.Memory(), "turn on dim inactive dock icons"),
+                         ([], False, "Dim inactive dock icons is already on."))
+
     def test_listing_gives_values_and_no_protected_ones(self):
         self.live({"dock": {"height": 56, "dimIcons": False, "position": "left", "userCommand": True}})
         said = self.talk(settings.Memory(), "what can i change about the dock")[2]
