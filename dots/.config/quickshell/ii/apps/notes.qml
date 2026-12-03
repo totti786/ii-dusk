@@ -31,6 +31,9 @@ ApplicationWindow {
 
     visible: true
     title: "ii Notes"
+    // Mirror the whole window for right-to-left languages
+    contentItem.LayoutMirroring.enabled: Translation.isRtl
+    contentItem.LayoutMirroring.childrenInherit: true
     width: Math.round(Math.min(root.screenWidth * 0.85, root.rememberedWidth * root.screenWidth / 1920))
     height: Math.round(Math.min(root.screenHeight * 0.85, root.rememberedHeight * root.screenHeight / 1080))
     minimumWidth: Math.min(720, Math.round(root.screenWidth * 0.6))

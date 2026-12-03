@@ -573,7 +573,8 @@ class WiringTests(unittest.TestCase):
         # writes the same key on three lines.
         overlays = read(settings / "configs/OverlaysConfig.qml")
         named = set(re.findall(r"options\.notes\??\.(\w+)", overlays))
-        self.assertEqual(named, {"enable"},
+        # Whether it floats is a matter of launching it, which is the shell's job too
+        self.assertEqual(named, {"enable", "openFloating"},
                          f"the settings window exposes more than the one switch: {named}")
 
     def test_every_notes_preference_is_reachable_from_the_app(self):
@@ -584,7 +585,7 @@ class WiringTests(unittest.TestCase):
         opening = "property JsonObject notes: JsonObject {"
         block = config[config.index(opening) + len(opening):]
         block = block[:block.index("\n            }")]
-        keys = set(re.findall(r"property\s+\w+\s+(\w+)\s*:", block)) - {"enable"}
+        keys = set(re.findall(r"property\s+\w+\s+(\w+)\s*:", block)) - {"enable", "openFloating"}
         page = read(APP_DIR / "NotesSettingsPage.qml")
         for key in sorted(keys):
             self.assertIn(key, page, f"Config.options.notes.{key} is not editable in the app")
@@ -611,11 +612,14 @@ class WiringTests(unittest.TestCase):
         for name in ("width", "height", "noteId", "scope"):
             self.assertIn(name, block[:900])
 
-    def test_the_family_builds_the_app_and_the_switch_can_turn_it_off(self):
-        family = read(FAMILY)
-        self.assertIn("import qs.modules.ii.notes", family)
-        self.assertIn("extraCondition: Config.options.notes.enable", family)
-        self.assertIn('panelUrl: Qt.resolvedUrl("../modules/ii/notes/NotesApp.qml")', family)
+    def test_the_app_is_launched_and_the_switch_can_turn_it_off(self):
+        # Notes runs as its own process, so the family no longer builds it and the switch
+        # is checked where the app is launched.
+        self.assertNotIn("modules/ii/notes/NotesApp.qml", read(FAMILY))
+        states = read(GLOBAL_STATES)
+        body = states[states.index("function openNotes("):states.index("function closeNotesApp(")]
+        self.assertIn("Config.options?.notes?.enable", body)
+        self.assertIn('Quickshell.shellPath("apps/notes.qml")', body)
 
 
 if __name__ == "__main__":
