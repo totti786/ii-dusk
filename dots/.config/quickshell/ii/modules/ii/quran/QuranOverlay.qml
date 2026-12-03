@@ -16,6 +16,7 @@ PanelWindow {
     signal closeRequested()
     signal windowRequested()
     required property var player
+    required property var downloads
 
     screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
     exclusionMode: ExclusionMode.Ignore
@@ -32,6 +33,7 @@ PanelWindow {
 
     QuranReader {
         player: root.player
+        downloads: root.downloads
         anchors { fill: parent; leftMargin: 16; rightMargin: 16; topMargin: 8; bottomMargin: 4 }
         onCloseRequested: root.closeRequested()
         onWindowRequested: root.windowRequested()

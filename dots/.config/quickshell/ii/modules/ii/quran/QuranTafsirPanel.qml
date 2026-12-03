@@ -35,8 +35,6 @@ Rectangle {
     radius: Appearance.rounding.verylarge
     // A sheet: square at the bottom edge it rises from
     color: Appearance.colors.colLayer1
-    border.width: 1
-    border.color: Appearance.colors.colLayer0Border
 
     MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
 

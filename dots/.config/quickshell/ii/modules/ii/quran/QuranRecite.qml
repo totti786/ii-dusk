@@ -196,7 +196,7 @@ Item {
         root.mistakes = [];
         root.tajweed = [];
         root.debugText = "";
-        if (Config.options.quran.tajweedCheck)
+        if (Config.options.quran.tajweedCheck && !root.tajweedHeld)
             root.startMessage = Object.assign({}, root.startMessage, { tajweed: true });
         root.recitedKeys = ({});
         root.alignCache = ({});
@@ -229,6 +229,27 @@ Item {
     /// before it lands. The helper answers with "needs-install".
     function confirmInstall(): void {
         root.send({ cmd: "install" });
+    }
+
+    /// The pronunciation model is being downloaded elsewhere: the helper must not fetch it too
+    property bool tajweedHeld: false
+
+    function clearMistakes(): void {
+        root.mistakes = [];
+        root.tajweed = [];
+    }
+
+    /// A model arrived or went: start the helper afresh so it looks again
+    property bool reloading: false
+    function reload(): void {
+        if (root.listening)
+            return;
+        if (!proc.running) {
+            root.preload();
+            return;
+        }
+        root.reloading = true;
+        proc.running = false;
     }
 
     function dismiss(): void {
@@ -283,6 +304,7 @@ Item {
                 wordKey: key + ":" + root.localIndex(key, w.word),
                 errorClass: "tajweed",
                 text: String(w.text ?? ""),
+                notes: notes.map(n => ({ text: Translation.isRtl ? n.ar : n.en, severity: n.severity })),
                 hint: notes.length > 1 ? first + " (+" + (notes.length - 1) + ")" : first,
                 confirmed: true,
                 shown: true,
@@ -408,6 +430,8 @@ Item {
             if (e.event === "ended") {
                 root.phase = "ready";
                 root.activeWordKey = "";
+                // what stays on the page afterwards is only what was confirmed
+                root.mistakes = root.mistakes.filter(m => m.confirmed);
             }
             break;
         }
@@ -421,8 +445,18 @@ Item {
         onRunningChanged: {
             if (running && root.wanted)
                 root.send(root.startMessage);
-            if (!running)
+            if (!running) {
                 root.phase = "idle";
+                if (root.reloading) {
+                    root.reloading = false;
+                    Qt.callLater(() => {
+                        if (root.wanted)
+                            proc.running = true;
+                        else
+                            root.preload();
+                    });
+                }
+            }
         }
         stdout: SplitParser {
             onRead: line => root.dispatch(String(line))

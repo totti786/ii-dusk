@@ -95,8 +95,36 @@ FocusScope {
     readonly property bool reading: Config.options.quran.mode === "reading"
     property bool searchOpen: false
     property bool settingsOpen: false
+    property bool downloadsOpen: false
+    property bool mistakesOpen: false
+    /// The ayah the right-click menu is about, "" when closed, and where it was asked for (window coordinates)
+    property string menuKey: ""
+    property point menuAt: Qt.point(0, 0)
+    required property var downloads
+
+    // One menu at a time
+    function closeMenus(except: string): void {
+        if (except !== "settings") root.settingsOpen = false;
+        if (except !== "contents") root.contentsOpen = false;
+        if (except !== "reciter") root.reciterOpen = false;
+        if (except !== "tafsir") root.tafsirOpen = false;
+        if (except !== "downloads") root.downloadsOpen = false;
+        if (except !== "mistakes") root.mistakesOpen = false;
+        if (except !== "search") root.searchOpen = false;
+        if (except !== "ayah") root.menuKey = "";
+    }
+    onSettingsOpenChanged: if (settingsOpen) closeMenus("settings")
+    onContentsOpenChanged: if (contentsOpen) closeMenus("contents")
+    onReciterOpenChanged: if (reciterOpen) closeMenus("reciter")
+    onTafsirOpenChanged: if (tafsirOpen) closeMenus("tafsir")
+    onDownloadsOpenChanged: if (downloadsOpen) closeMenus("downloads")
+    onMistakesOpenChanged: if (mistakesOpen) closeMenus("mistakes")
+    onSearchOpenChanged: if (searchOpen) closeMenus("search")
+    onMenuKeyChanged: if (menuKey !== "") closeMenus("ayah")
+    readonly property bool anyMenu: root.settingsOpen || root.contentsOpen || root.reciterOpen || root.tafsirOpen
+        || root.searchOpen || root.downloadsOpen || root.mistakesOpen || root.menuKey !== ""
     property int dataRevision: 0
-    property bool downloading: false
+    readonly property bool downloading: root.downloads.busy("translation", String(Config.options.quran.translation))
     property string translationError: ""
     property var translationList: []
     /// Where the page was last left in the verse view, kept for switching to the mushaf and back
@@ -116,7 +144,7 @@ FocusScope {
     property bool qcfChecked: !Config.options.quran.pageFonts || Qcf.ready()
     /// Set when the data was just fetched again, so the next load replaces the one in memory
     property bool qcfReload: false
-    property string qcfProgress: ""
+    readonly property string qcfProgress: root.downloads.find("fonts", "")?.detail ?? ""
     property bool pageFontsPresent: false
     readonly property string qcfDir: root.translationHome + "/qcf"
     /// Starts the Madani page-font download (opt-in; remembered so the fonts load next start)
@@ -124,31 +152,58 @@ FocusScope {
     function setPageFonts(on: bool): void {
         Config.options.quran.pageFonts = on;
         if (on && !root.pageFontsPresent) {
-            if (!pagesFetcher.running)
-                pagesFetcher.running = true;
+            root.fetchPageFonts();
             return;
         }
         root.pageCache = ({});
         root.pageOrder = [];
         root.rebuild();
     }
-    /// Deletes the page fonts and data; the mushaf spread falls back to the Hafs font
-    function removePageFonts() {
-        if (pagesFetcher.running)
-            return;
-        Config.options.quran.pageFonts = false;
+    function fetchPageFonts(): void {
+        root.downloads.add("fonts", "", Translation.tr("Madani mushaf font"), null);
+    }
+    /// The page fonts left the disk: the mushaf spread falls back to the Hafs font
+    function dropPageFonts(): void {
         Qcf.clear();
         root.pageCache = ({});
         root.pageOrder = [];
+        root.qcfReload = true;
         root.rebuild();
-        fontRemover.running = true;
+        fQcf.reload();
     }
-    Process {
-        id: fontRemover
-        command: ["rm", "-rf", "--", root.qcfDir + "/fonts", root.qcfDir + "/fonts.orig", root.qcfDir + "/pages", root.qcfDir + "/raw", root.qcfDir + "/pages.json"]
-        onExited: {
-            root.qcfReload = true;
-            fQcf.reload();
+    Connections {
+        target: root.downloads
+        function onFinished(kind, arg) {
+            if (kind === "fonts") {
+                root.qcfReload = true;
+                fQcf.reload();
+            } else if (kind === "translation" && arg === String(Config.options.quran.translation)) {
+                fTr.reload();
+            } else if (kind === "model") {
+                recite.reload();
+            }
+        }
+        function onFailed(kind, arg, error) {
+            if (kind === "translation" && arg === String(Config.options.quran.translation))
+                root.translationError = Translation.tr("Download failed, check the connection");
+        }
+        function onRemoved(kind, arg) {
+            if (kind === "fonts") {
+                root.dropPageFonts();
+            } else if (kind === "translation" && arg === String(Config.options.quran.translation)) {
+                Config.options.quran.translation = 20;
+            } else if (kind === "model") {
+                if (!recite.listening)
+                    recite.wanted = false;
+                recite.reload();
+            }
+        }
+    }
+    Connections {
+        target: Config.options.quran
+        function onTajweedCheckChanged() {
+            if (Config.options.quran.tajweedCheck && root.downloads.ready && !root.downloads.modelPresent("tajweed"))
+                root.downloads.add("model", "tajweed", Translation.tr("Pronunciation model (tajweed)"), null);
         }
     }
     FileView {
@@ -178,28 +233,10 @@ FocusScope {
             root.pageFontsPresent = false;
             root.qcfChecked = true;
             root.rebuild();
-            if (Config.options.quran.pageFonts && !pagesFetcher.running)
-                pagesFetcher.running = true;
+            if (Config.options.quran.pageFonts)
+                root.fetchPageFonts();
         }
     }
-    Process {
-        id: pagesFetcher
-        command: ["python3", Quickshell.shellPath("scripts/quran/pages.py")]
-        stdout: SplitParser {
-            onRead: line => root.qcfProgress = line === "ok" ? "" : line
-        }
-        onExited: code => {
-            root.qcfProgress = "";
-            // A failed or interrupted download leaves the switch off, so nothing starts again by itself
-            if (code !== 0 && !root.pageFontsPresent)
-                Config.options.quran.pageFonts = false;
-            if (code === 0) {
-                root.qcfReload = true;
-                fQcf.reload();
-            }
-        }
-    }
-
     FileView { id: fChapters; path: Quickshell.shellPath("assets/quran/chapters.json"); blockLoading: true }
     FileView {
         id: fSearchIndex
@@ -228,26 +265,10 @@ FocusScope {
         }
     }
 
-    Process {
-        id: fetcher
-        property int wanted: 0
-        onExited: (code) => {
-            root.downloading = false;
-            if (code === 0 && wanted === Config.options.quran.translation)
-                fTr.reload();
-            else if (code !== 0)
-                root.translationError = Translation.tr("Download failed, check the connection");
-        }
-    }
-
     function fetchTranslation(id: int): void {
-        if (fetcher.running)
-            return;
-        root.downloading = true;
         root.translationError = "";
-        fetcher.wanted = id;
-        fetcher.command = ["python3", Quickshell.shellPath("scripts/quran/translation.py"), String(id)];
-        fetcher.running = true;
+        const t = root.translationList.find(r => r[0] === id);
+        root.downloads.add("translation", String(id), Translation.tr("Translation · %1").arg(t ? t[1] : id), null);
     }
 
     FileView { id: fTafsirs; path: Quickshell.shellPath("assets/quran/tafsirs.json"); blockLoading: true; watchChanges: true; onFileChanged: reload() }
@@ -360,7 +381,10 @@ FocusScope {
         }
     }
 
-    onLeadPageChanged: rebuild()
+    onLeadPageChanged: {
+        root.hoverWord = "";
+        rebuild();
+    }
     onSingleChanged: rebuild()
     onLoadedChanged: rebuild()
     onReadingChanged: rebuild()
@@ -524,18 +548,9 @@ FocusScope {
         Config.options.quran.bookmarks = set.join(",");
     }
 
-    /// Copies the selected (or recited) ayah with its number and reference
+    /// Copies the selected (or recited) ayah
     function copyAyah(): void {
-        const key = root.selectedKey !== "" ? root.selectedKey : root.player.currentKey;
-        const p = key.split(":");
-        if (p.length !== 2)
-            return;
-        const text = Core.ayahText(+p[0], +p[1]);
-        if (text === "")
-            return;
-        Quickshell.clipboardText = text + " ﴿" + Core.toArabicDigits(+p[1]) + "﴾ [" + Core.SURAH_NAMES_AR[+p[0]] + ": " + p[1] + "]";
-        root.copied = true;
-        copiedReset.restart();
+        root.copyKey(root.selectedKey !== "" ? root.selectedKey : root.player.currentKey);
     }
     property bool copied: false
     Timer { id: copiedReset; interval: 1500; onTriggered: root.copied = false }
@@ -602,7 +617,10 @@ FocusScope {
 
     /// Your own voice on the same keys. The tracker lives with the reader: closing
     /// the reader stops the microphone.
-    QuranRecite { id: recite }
+    QuranRecite {
+        id: recite
+        tajweedHeld: root.downloads.busy("model", "tajweed")
+    }
     readonly property bool tracking: recite.listening
     /// The first-use prompt once pushed aside stays away until the phase moves again
     property bool recitePromptDismissed: false
@@ -717,6 +735,94 @@ FocusScope {
         return Appearance.m3colors.m3error;
     }
 
+    /// A mistake as the card, the strip and the list show it
+    function describe(m: var): var {
+        const notes = m.notes ? m.notes.map(n => ({ text: n.text, tag: n.severity === "jali" ? Translation.tr("Clear mistake") : Translation.tr("Fine point") }))
+            : [{ text: root.mistakeHint(m.errorClass), tag: "" }];
+        return { key: m.key, wordKey: m.wordKey, word: m.text, label: root.mistakeLabel(m.errorClass), ref: root.mistakeRef(m.key),
+            ink: String(root.mistakeColor(Core.mistakeKind(m.errorClass))), suspected: !m.confirmed, notes: notes };
+    }
+    readonly property var mistakeEntries: recite.confirmedMistakes.map(m => root.describe(m))
+    onMistakeEntriesChanged: if (root.mistakeEntries.length === 0) root.mistakesOpen = false
+
+    /// The marked word under the pointer, and its rectangle in the window
+    property string hoverWord: ""
+    property rect hoverRect: Qt.rect(0, 0, 0, 0)
+    readonly property var hoverEntries: root.hoverWord === "" ? []
+        : recite.allMistakes.filter(m => m.shown && (m.wordKey === root.hoverWord || m.key === root.hoverWord)).map(m => root.describe(m))
+
+    function showAyah(key: string): void {
+        const p = key.split(":");
+        root.showVerse(+p[0], +p[1]);
+    }
+
+    // ── the right-click menu ──
+    function openAyahMenu(key: string, x: real, y: real): void {
+        root.selectedKey = key;
+        root.menuAt = Qt.point(x, y);
+        root.menuKey = key;
+    }
+    readonly property var menuActions: {
+        if (root.menuKey === "")
+            return [];
+        const p = root.menuKey.split(":");
+        const repeating = root.player.repeatAyah && root.player.repeatKey === root.menuKey;
+        const stored = root.downloads.surahStored(Config.options.quran.recitation, +p[0]);
+        const out = [
+            { id: "play", icon: "play_arrow", text: Translation.tr("Play from here") },
+            { id: "repeat", icon: "repeat_one", text: repeating ? Translation.tr("Stop repeating") : Translation.tr("Repeat this ayah") },
+            { id: "tafsir", icon: "menu_book", text: Translation.tr("Tafsir") },
+            { id: "copy", icon: "content_copy", text: Translation.tr("Copy") },
+            { id: "bookmark", icon: "bookmark", text: root.savedMap[root.menuKey] === true ? Translation.tr("Remove bookmark") : Translation.tr("Bookmark") }
+        ];
+        if (!stored)
+            out.push({ id: "download", icon: "download", text: Translation.tr("Download this surah's audio") });
+        return out;
+    }
+    function ayahAction(id: string): void {
+        const key = root.menuKey;
+        const p = key.split(":");
+        root.menuKey = "";
+        root.forceActiveFocus();
+        if (id === "play") {
+            root.player.setRepeat(false);
+            root.playKey(key);
+        } else if (id === "repeat") {
+            if (root.player.repeatAyah && root.player.repeatKey === key) {
+                root.player.setRepeat(false);
+            } else {
+                root.player.repeatKey = "";
+                root.player.repeatAyah = true;
+                root.playKey(key);
+            }
+        } else if (id === "tafsir") {
+            root.openTafsir(key);
+        } else if (id === "copy") {
+            root.copyKey(key);
+        } else if (id === "bookmark") {
+            root.toggleBookmark(key);
+        } else if (id === "download") {
+            const code = Config.options.quran.recitation;
+            const name = Core.RECITATIONS.find(r => r.code === code)?.nameAr ?? code;
+            root.downloads.add("audio", code, name + " · " + Core.SURAH_NAMES_AR[+p[0]], [+p[0]]);
+            root.downloadsOpen = true;
+        }
+    }
+    /// The ayah with its reference; in the verse view the shown translation goes with it
+    function copyKey(key: string): void {
+        const p = key.split(":");
+        if (p.length !== 2)
+            return;
+        const text = Core.ayahText(+p[0], +p[1]);
+        if (text === "")
+            return;
+        const tr = !root.reading && Config.options.quran.showTranslation ? Verses.translationFor(+p[0], +p[1]) : "";
+        Quickshell.clipboardText = text + " ﴿" + Core.toArabicDigits(+p[1]) + "﴾" + (tr !== "" ? "\n" + tr + "\n" : " ")
+            + "[" + Core.SURAH_NAMES_AR[+p[0]] + ": " + p[1] + "]";
+        root.copied = true;
+        copiedReset.restart();
+    }
+
     function mistakeRef(key: string): string {
         const p = key.split(":");
         return Core.SURAH_NAMES_AR[+p[0]] + " " + Core.toArabicDigits(+p[1]);
@@ -724,7 +830,13 @@ FocusScope {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
-            if (root.searchOpen)
+            if (root.menuKey !== "")
+                root.menuKey = "";
+            else if (root.downloadsOpen)
+                root.downloadsOpen = false;
+            else if (root.mistakesOpen)
+                root.mistakesOpen = false;
+            else if (root.searchOpen)
                 root.searchOpen = false;
             else if (root.settingsOpen)
                 root.settingsOpen = false;
@@ -767,6 +879,11 @@ FocusScope {
             root.toggleBookmark(root.selectedKey !== "" ? root.selectedKey : player.currentKey);
         } else if (event.key === Qt.Key_G || event.key === Qt.Key_Slash || (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier))) {
             jumpField.forceActiveFocus();
+        } else if (event.key === Qt.Key_D) {
+            root.downloadsOpen = !root.downloadsOpen;
+        } else if ((event.key === Qt.Key_M || event.key === Qt.Key_Menu) && root.selectedKey !== "") {
+            const at = pageArea.mapToItem(null, pageArea.width / 2 - 140, pageArea.height / 3);
+            root.openAyahMenu(root.selectedKey, at.x, at.y);
         } else if (event.key === Qt.Key_T) {
             root.setMode(root.reading ? "translation" : "reading");
         } else if (event.key === Qt.Key_C && (event.modifiers & Qt.ControlModifier)) {
@@ -868,9 +985,8 @@ FocusScope {
                 Layout.minimumWidth: 100
                 implicitHeight: 32
                 radius: Appearance.rounding.full
-                color: Appearance.colors.colLayer1
-                border.width: jumpField.activeFocus || root.jumpFailed ? 2 : 0
-                border.color: root.jumpFailed ? Appearance.m3colors.m3error : Appearance.colors.colPrimary
+                color: root.jumpFailed ? Appearance.colors.colErrorContainer
+                    : jumpField.activeFocus ? Appearance.colors.colLayer2 : Appearance.colors.colLayer1
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 11
@@ -992,7 +1108,7 @@ FocusScope {
                         playingKey: root.tracking ? recite.currentKey : player.currentKey
                         activeWordKey: root.tracking ? recite.activeWordKey : player.activeWordKey
                         // pronunciation remarks arrive a stretch behind, the last one after the microphone stops
-                        mistakeKeys: root.tracking || recite.tajweed.length > 0 ? recite.mistakeKeys : ({})
+                        mistakeKeys: recite.mistakeKeys
                         provisionalKeys: root.tracking ? recite.provisionalKeys : ({})
                         recitedKeys: root.tracking ? recite.recitedKeys : ({})
                         memorize: root.tracking && recite.memorize
@@ -1007,6 +1123,11 @@ FocusScope {
                         onAyahPlayRequested: key => {
                             root.selectedKey = key;
                             root.playKey(key);
+                        }
+                        onAyahMenuRequested: (key, x, y) => root.openAyahMenu(key, x, y)
+                        onMistakeHovered: (wordKey, area) => {
+                            root.hoverRect = area;
+                            root.hoverWord = wordKey;
                         }
                     }
                 }
@@ -1025,14 +1146,13 @@ FocusScope {
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 14
+                anchors.bottomMargin: selectionBar.visible ? 70 : 14
+                z: 4
                 visible: recite.phase === "needs-install" && !root.recitePromptDismissed
                 radius: Appearance.rounding.small
-                color: Appearance.colors.colLayer1
-                border.width: 1
-                border.color: Appearance.colors.colLayer2
+                color: Appearance.colors.colLayer2
                 implicitHeight: askRow.implicitHeight + 24
-                implicitWidth: Math.min(560, askRow.implicitWidth + 32)
+                implicitWidth: askRow.implicitWidth + 32
 
                 Row {
                     id: askRow
@@ -1056,7 +1176,8 @@ FocusScope {
                             color: Appearance.colors.colOnLayer0
                         }
                         StyledText {
-                            text: Translation.tr("The recitation engine runs here: about 120 MB, downloaded once, then offline. Your audio never leaves this machine.")
+                            text: root.downloads.find("model", "tilawa")?.error || root.downloads.find("model", "tilawa")?.detail
+                                || Translation.tr("The word tracking model runs here: 68 MB, downloaded once, then offline. Your audio never leaves this machine.")
                             font.pixelSize: Appearance.font.pixelSize.small
                             color: Appearance.colors.colSubtext
                             wrapMode: Text.WordWrap
@@ -1066,7 +1187,7 @@ FocusScope {
                     QuranPill {
                         icon: "download"
                         text: Translation.tr("Download once")
-                        onClicked: recite.confirmInstall()
+                        onClicked: root.downloads.add("model", "tilawa", Translation.tr("Word tracking model (Tilawa)"), null)
                     }
                     QuranPill {
                         text: Translation.tr("Not now")
@@ -1173,81 +1294,6 @@ FocusScope {
                 }
             }
 
-            // Recitation notes: what the tracker confirmed while you recite
-            Column {
-                anchors.right: parent.right
-                anchors.rightMargin: 72
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 18
-                spacing: 8
-                z: 4
-                visible: (root.tracking || (recite.tajweed.length > 0 && !root.memReviewOpen)) && recite.confirmedMistakes.length > 0
-
-                Repeater {
-                    model: recite.confirmedMistakes.slice(-3).reverse()
-
-                    delegate: Rectangle {
-                        id: note
-                        required property var modelData
-                        readonly property color cls: root.mistakeColor(Core.mistakeKind(modelData.errorClass))
-                        radius: Appearance.rounding.large
-                        color: Appearance.colors.colLayer2
-                        anchors.right: parent.right
-                        implicitHeight: noteRow.implicitHeight + 20
-                        implicitWidth: Math.min(Math.max(noteRow.implicitWidth + 32, 260), 360)
-
-                        // once the microphone is off, a click puts the pronunciation remarks away
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: !root.tracking
-                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            onClicked: recite.tajweed = []
-                        }
-
-                        Row {
-                            id: noteRow
-                            anchors.centerIn: parent
-                            spacing: 10
-                            // The word itself, in the colour of its mark
-                            Text {
-                                visible: note.modelData.text !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: note.modelData.text
-                                color: note.cls
-                                font.family: hafsFont.name !== "" ? hafsFont.name : "serif"
-                                font.pixelSize: 26
-                                textFormat: Text.PlainText
-                            }
-                            Column {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 1
-                                StyledText {
-                                    text: root.mistakeLabel(note.modelData.errorClass) + " · " + root.mistakeRef(note.modelData.key)
-                                    color: Appearance.colors.colOnLayer0
-                                    font.weight: Font.Medium
-                                    font.pixelSize: Appearance.font.pixelSize.small
-                                }
-                                StyledText {
-                                    width: Math.min(implicitWidth, 270)
-                                    wrapMode: Text.Wrap
-                                    text: note.modelData.hint ?? root.mistakeHint(note.modelData.errorClass)
-                                    color: Appearance.colors.colSubtext
-                                    font.pixelSize: Appearance.font.pixelSize.smaller
-                                }
-                            }
-                        }
-                    }
-                }
-
-                StyledText {
-                    anchors.right: parent.right
-                    visible: recite.confirmedMistakes.length > 3
-                    text: Translation.tr("+ %1 more").arg(recite.confirmedMistakes.length - 3)
-                    color: Appearance.colors.colSubtext
-                    font.pixelSize: Appearance.font.pixelSize.small
-                }
-            }
-
             // Left is forward in a right-to-left book
             QuranButton {
                 anchors.left: parent.left
@@ -1287,8 +1333,6 @@ FocusScope {
                 implicitWidth: selectionRow.implicitWidth + 24
                 radius: Appearance.rounding.full
                 color: Appearance.colors.colLayer2
-                border.width: 1
-                border.color: Appearance.colors.colLayer0Border
                 z: 5
                 RowLayout {
                     id: selectionRow
@@ -1349,14 +1393,8 @@ FocusScope {
                     onPlayRequested: key => root.playKey(key)
                     onBookmarkRequested: key => root.toggleBookmark(key)
                     onTafsirRequested: key => root.openTafsir(key)
-                    onCopyRequested: key => {
-                        const p = key.split(":");
-                        const text = Core.ayahText(+p[0], +p[1]);
-                        const tr = Verses.translationFor(+p[0], +p[1]);
-                        Quickshell.clipboardText = text + " ﴿" + Core.toArabicDigits(+p[1]) + "﴾\n" + (Config.options.quran.showTranslation && tr !== "" ? tr + "\n" : "") + "[" + Core.SURAH_NAMES_AR[+p[0]] + ": " + p[1] + "]";
-                        root.copied = true;
-                        copiedReset.restart();
-                    }
+                    onCopyRequested: key => root.copyKey(key)
+                    onMenuRequested: (key, x, y) => root.openAyahMenu(key, x, y)
                     onTopVerseChanged: (s, a) => {
                         if (!root.reading) {
                             root.topSurah = s;
@@ -1408,14 +1446,11 @@ FocusScope {
             // on: it only dismisses. Below every menu, above the pages.
             MouseArea {
                 anchors.fill: parent
-                visible: root.settingsOpen || root.contentsOpen || root.reciterOpen || root.tafsirOpen || root.searchOpen || jumpField.activeFocus
+                visible: root.anyMenu || jumpField.activeFocus
                 z: 9
                 acceptedButtons: Qt.AllButtons
                 onPressed: mouse => {
-                    root.settingsOpen = false;
-                    root.contentsOpen = false;
-                    root.reciterOpen = false;
-                    root.tafsirOpen = false;
+                    root.closeMenus("search");
                     // The search field keeps focus when the click lands on something that takes none,
                     // so it is closed and emptied here, like Escape does
                     if (root.searchOpen || jumpField.activeFocus) {
@@ -1460,11 +1495,17 @@ FocusScope {
                     downloading: root.downloading
                     error: root.translationError
                     pageFontsPresent: root.pageFontsPresent
-                    pageFontsBusy: pagesFetcher.running
+                    pageFontsBusy: root.downloads.busy("fonts", "")
                     pageFontsProgress: root.qcfProgress
                     pageFontsOn: Config.options.quran.pageFonts
                     onPageFontsToggled: on => root.setPageFonts(on)
-                    onPageFontsRemoveRequested: root.removePageFonts()
+                    onDownloadsRequested: root.downloadsOpen = true
+                    downloadsNote: {
+                        const t = root.downloads.current;
+                        if (t)
+                            return t.title + " · " + Math.round(t.progress * 100) + "%";
+                        return root.downloads.tasks.some(x => x.state === "error") ? Translation.tr("A download failed") : "";
+                    }
                     mushaf: root.reading
                     onMushafToggled: on => root.setMode(on ? "reading" : "translation")
                     onTranslationPicked: id => root.pickTranslation(id)
@@ -1487,13 +1528,14 @@ FocusScope {
  anchors.fill: parent
 
                 QuranContents {
+                    id: contentsPanel
                     visible: root.contentsOpen
                     anchors.top: parent.top
                     anchors.topMargin: 2
                     anchors.right: parent.right
                     anchors.rightMargin: 4
                     width: Math.min(parent.width - 16, 380)
-                    height: Math.min(parent.height - 8, 460)
+                    height: Math.min(parent.height - 8, 460, contentsPanel.wantedHeight)
                     z: 10
                     ready: root.loaded
                     savedMap: root.savedMap
@@ -1568,6 +1610,143 @@ FocusScope {
 }
             }
 
+            Loader {
+                anchors.fill: parent
+                z: 12
+                active: root.downloadsOpen || item !== null
+                sourceComponent: Component {
+                    Item {
+                        QuranDownloadsPanel {
+                            id: downloadsPanel
+                            visible: root.downloadsOpen
+                            anchors.top: parent.top
+                            anchors.topMargin: 2
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            width: Math.min(parent.width - 16, 440)
+                            height: Math.min(parent.height - 8, downloadsPanel.wantedHeight)
+                            downloads: root.downloads
+                            surah: root.selectedKey !== "" ? +root.selectedKey.split(":")[0]
+                                : root.player.currentKey !== "" ? +root.player.currentKey.split(":")[0]
+                                : root.reading && root.loaded ? root.firstAyahOnPage(root.leadPage).surah : root.topSurah
+                            translations: root.translationList
+                            tafsirs: root.tafsirList
+                            reciting: recite.listening
+                            onCloseRequested: {
+                                root.downloadsOpen = false;
+                                root.forceActiveFocus();
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Every mistake of the session, each spelled out
+            Rectangle {
+                visible: root.mistakesOpen
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                anchors.margins: 4
+                width: Math.min(parent.width - 16, 460)
+                height: Math.min(parent.height - 8, 600, 28 + mistakesHeader.implicitHeight + 10 + mistakesColumn.implicitHeight)
+                z: 12
+                radius: Appearance.rounding.verylarge
+                color: Appearance.colors.colLayer1
+                MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 14
+                    spacing: 10
+                    RowLayout {
+                        id: mistakesHeader
+                        Layout.fillWidth: true
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: Translation.tr("Mistakes · %1").arg(root.mistakeEntries.length)
+                            font.pixelSize: Appearance.font.pixelSize.larger
+                            font.weight: Font.DemiBold
+                            color: Appearance.colors.colOnLayer0
+                        }
+                        QuranButton { icon: "close"; onClicked: root.mistakesOpen = false }
+                    }
+                    StyledFlickable {
+                        id: mistakesFlick
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        contentHeight: mistakesColumn.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
+                        Column {
+                            id: mistakesColumn
+                            width: mistakesFlick.width
+                            spacing: 8
+                            Repeater {
+                                model: root.mistakesOpen ? root.mistakeEntries : []
+                                delegate: QuranMistakeDetail {
+                                    id: listed
+                                    required property var modelData
+                                    width: mistakesColumn.width
+                                    info: modelData
+                                    wordFont: hafsFont.name !== "" ? hafsFont.name : "serif"
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            root.showAyah(listed.modelData.key);
+                                            root.mistakesOpen = false;
+                                            root.forceActiveFocus();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Over a marked word: what is wrong with it
+            Column {
+                id: hoverCard
+                visible: root.hoverEntries.length > 0 && !root.anyMenu && root.reading
+                z: 13
+                spacing: 6
+                width: Math.min(420, parent.width - 16)
+                readonly property point at: {
+                    root.hoverRect;
+                    return pageArea.mapFromItem(null, root.hoverRect.x, root.hoverRect.y);
+                }
+                x: Math.max(8, Math.min(parent.width - width - 8, at.x + root.hoverRect.width / 2 - width / 2))
+                // above the word, or below it when there is no room above
+                y: at.y - height - 8 >= 0 ? at.y - height - 8 : Math.max(0, Math.min(parent.height - height, at.y + root.hoverRect.height + 8))
+                Repeater {
+                    model: root.hoverEntries
+                    delegate: QuranMistakeDetail {
+                        required property var modelData
+                        width: hoverCard.width
+                        info: modelData
+                        wordFont: hafsFont.name !== "" ? hafsFont.name : "serif"
+                    }
+                }
+            }
+
+            QuranAyahMenu {
+                visible: root.menuKey !== ""
+                z: 14
+                readonly property point at: {
+                    root.menuAt;
+                    return pageArea.mapFromItem(null, root.menuAt.x, root.menuAt.y);
+                }
+                x: Math.max(4, Math.min(parent.width - width - 4, at.x))
+                y: Math.max(4, Math.min(parent.height - height - 4, at.y))
+                title: root.menuKey === "" ? "" : root.mistakeRef(root.menuKey)
+                actions: root.menuActions
+                onPicked: id => root.ayahAction(id)
+                onDismissed: {
+                    root.menuKey = "";
+                    root.forceActiveFocus();
+                }
+            }
+
             // Reciter menu, under the player cluster: filter field, then the scrolling list
             Rectangle {
                 id: reciterMenu
@@ -1579,11 +1758,9 @@ FocusScope {
                     return Math.max(0, Math.min(parent.width - width, pageArea.mapFromItem(controls, 0, 0).x));
                 }
                 width: 320
-                height: Math.min(parent.height - 8, 520)
+                height: Math.min(parent.height - 8, 520, 62 + Math.max(1, reciterList.count) * 46)
                 radius: Appearance.rounding.large
                 color: Appearance.colors.colLayer1
-                border.width: 1
-                border.color: Appearance.colors.colLayer0Border
                 z: 10
 
                 onVisibleChanged: {
@@ -1608,9 +1785,7 @@ FocusScope {
                         Layout.fillWidth: true
                         implicitHeight: 40
                         radius: Appearance.rounding.full
-                        color: Appearance.colors.colLayer2
-                        border.width: recFilter.activeFocus ? 2 : 0
-                        border.color: Appearance.colors.colPrimary
+                        color: recFilter.activeFocus ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 14
@@ -1633,10 +1808,10 @@ FocusScope {
                                         event.accepted = false;
                                     }
                                 }
-                                Keys.onReturnPressed: {
-                                    if (reciterList.count > 0)
-                                        reciterList.itemAtIndex(0)?.choose();
-                                }
+                                onTextChanged: reciterList.currentIndex = 0
+                                Keys.onDownPressed: reciterList.incrementCurrentIndex()
+                                Keys.onUpPressed: reciterList.decrementCurrentIndex()
+                                Keys.onReturnPressed: reciterList.currentItem?.choose()
                                 StyledText {
                                     width: parent.width
                                     visible: !recFilter.text
@@ -1673,6 +1848,7 @@ FocusScope {
                         delegate: Rectangle {
                             id: rec
                             required property var modelData
+                            required property int index
                             readonly property bool current: Config.options.quran.recitation === modelData.code
                             function choose(): void {
                                 root.noteRecentReciter(rec.modelData.code);
@@ -1684,7 +1860,7 @@ FocusScope {
                             height: 44
                             radius: Appearance.rounding.normal
                             color: rec.current ? Appearance.colors.colSecondaryContainer
-                                : recArea.containsMouse ? Appearance.colors.colLayer2 : "transparent"
+                                : recArea.containsMouse || (recFilter.activeFocus && reciterList.currentIndex === rec.index) ? Appearance.colors.colLayer2 : "transparent"
                             RowLayout {
                                 z: 2  // above the row's own click area, so the star gets its clicks
                                 anchors.fill: parent
@@ -1712,6 +1888,13 @@ FocusScope {
                                     opacity: rec.current ? 1 : 0
                                     color: Appearance.colors.colOnSecondaryContainer
                                 }
+                                // On disk, at least in part
+                                MaterialSymbol {
+                                    visible: root.downloads.inventory.audio[rec.modelData.code] !== undefined
+                                    text: "download_done"
+                                    iconSize: 18
+                                    color: rec.current ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colSubtext
+                                }
                                 Item { Layout.fillWidth: true }
                                 StyledText {
                                     text: rec.modelData.nameAr
@@ -1728,6 +1911,26 @@ FocusScope {
                         }
                     }
                 }
+            }
+        }
+
+        QuranMistakeBar {
+            Layout.fillWidth: true
+            Layout.leftMargin: 56
+            Layout.rightMargin: 56
+            visible: (root.tracking || root.mistakeEntries.length > 0) && !root.memReviewOpen
+            entries: root.mistakeEntries
+            listening: root.tracking
+            listOpen: root.mistakesOpen
+            wordFont: hafsFont.name !== "" ? hafsFont.name : "serif"
+            onListToggled: root.mistakesOpen = !root.mistakesOpen
+            onClearRequested: {
+                recite.clearMistakes();
+                root.forceActiveFocus();
+            }
+            onJumpRequested: key => {
+                root.showAyah(key);
+                root.forceActiveFocus();
             }
         }
     }

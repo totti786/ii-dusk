@@ -25,6 +25,16 @@ Scope {
 
     /// Outlives the overlay: hiding the reader leaves the recitation playing
     QuranPlayer { id: quranPlayer }
+    /// So do downloads
+    QuranDownloads {
+        id: quranDownloads
+        onAudioChanged: code => quranPlayer.forget(code)
+        // the parsed page data outlives the reader, so it goes with the files
+        onRemoved: kind => {
+            if (kind === "fonts")
+                Qcf.clear();
+        }
+    }
     Component.onCompleted: GlobalStates.quranPlayer = quranPlayer
     Component.onDestruction: GlobalStates.quranPlayer = null
 
@@ -46,6 +56,7 @@ Scope {
         active: GlobalStates.quranOpen && !GlobalStates.quranWindowed
         sourceComponent: QuranOverlay {
             player: quranPlayer
+            downloads: quranDownloads
             onCloseRequested: GlobalStates.quranOpen = false
             onWindowRequested: GlobalStates.quranWindowed = true
         }
@@ -55,6 +66,7 @@ Scope {
         active: GlobalStates.quranOpen && GlobalStates.quranWindowed
         sourceComponent: QuranWindow {
             player: quranPlayer
+            downloads: quranDownloads
             onCloseRequested: GlobalStates.quranOpen = false
             onOverlayRequested: GlobalStates.quranWindowed = false
         }

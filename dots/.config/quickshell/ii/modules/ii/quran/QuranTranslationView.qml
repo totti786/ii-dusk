@@ -37,6 +37,8 @@ Item {
     signal bookmarkRequested(string key)
     signal copyRequested(string key)
     signal tafsirRequested(string key)
+    /// x, y in window coordinates
+    signal menuRequested(string key, real x, real y)
     /// The verse nearest the top of the page, reported once scrolling settles
     signal topVerseChanged(int surah, int ayah)
 
@@ -228,6 +230,10 @@ Item {
 
                 HoverHandler { id: hover }
                 TapHandler { onTapped: root.verseSelected(verse.key) }
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: eventPoint => root.menuRequested(verse.key, eventPoint.scenePosition.x, eventPoint.scenePosition.y)
+                }
 
                 ColumnLayout {
                     id: col

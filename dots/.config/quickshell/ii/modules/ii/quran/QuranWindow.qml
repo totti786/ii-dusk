@@ -14,6 +14,7 @@ FloatingWindow {
     signal closeRequested()
     signal overlayRequested()
     required property var player
+    required property var downloads
 
     readonly property real screenWidth: root.screen?.width ?? 1920
     readonly property real screenHeight: root.screen?.height ?? 1080
@@ -38,6 +39,7 @@ FloatingWindow {
 
     QuranReader {
         player: root.player
+        downloads: root.downloads
         anchors { fill: parent; leftMargin: 16; rightMargin: 16; topMargin: 8; bottomMargin: 4 }
         focus: true
         windowed: true

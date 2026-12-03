@@ -24,8 +24,6 @@ Rectangle {
 
     radius: Appearance.rounding.verylarge
     color: Appearance.colors.colLayer1
-    border.width: 1
-    border.color: Appearance.colors.colLayer0Border
 
     property var result: ({ jump: null, surahs: [], verses: [], total: 0, arabic: false, words: [] })
     // A search costs a few ms, so only the typing burst is debounced; the first character goes straight through

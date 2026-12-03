@@ -58,6 +58,10 @@ Item {
 
     signal ayahClicked(string key)
     signal ayahPlayRequested(string key)
+    /// x, y in window coordinates
+    signal ayahMenuRequested(string key, real x, real y)
+    /// The pointer is on a marked word ("surah:ayah:index", with its rectangle in the window), or left it ("")
+    signal mistakeHovered(string wordKey, rect area)
 
     readonly property string fontFamily: quranFont.name
     /// The page is drawn in quran.com's per-page Madani font when its data is on disk
@@ -503,16 +507,40 @@ Item {
                                 const i = ql.wordAt(x);
                                 return i >= 0 ? ql.words[i].key : "";
                             }
-                            onPositionChanged: mouse => ql.hoverKey = keyAt(mouse.x)
-                            onExited: ql.hoverKey = ""
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            function pointAt(x: real): void {
+                                const i = ql.wordAt(x);
+                                const w = i >= 0 ? ql.words[i] : null;
+                                const id = w && w.i >= 0 ? w.key + ":" + w.i : "";
+                                if (id !== "" && root.mistakeKeys[id] !== undefined && !root.covered(w.key, w.i)) {
+                                    const item = wordRep.itemAt(i);
+                                    root.mistakeHovered(id, item.mapToItem(null, 0, 0, item.width, item.height));
+                                } else {
+                                    root.mistakeHovered("", Qt.rect(0, 0, 0, 0));
+                                }
+                            }
+                            onPositionChanged: mouse => {
+                                ql.hoverKey = keyAt(mouse.x);
+                                pointAt(mouse.x);
+                            }
+                            onExited: {
+                                ql.hoverKey = "";
+                                root.mistakeHovered("", Qt.rect(0, 0, 0, 0));
+                            }
                             onClicked: mouse => {
                                 const k = keyAt(mouse.x);
-                                if (k !== "")
+                                if (k === "")
+                                    return;
+                                if (mouse.button === Qt.RightButton) {
+                                    const p = mapToItem(null, mouse.x, mouse.y);
+                                    root.ayahMenuRequested(k, p.x, p.y);
+                                } else {
                                     root.ayahClicked(k);
+                                }
                             }
                             onDoubleClicked: mouse => {
                                 const k = keyAt(mouse.x);
-                                if (k !== "")
+                                if (k !== "" && mouse.button === Qt.LeftButton)
                                     root.ayahPlayRequested(k);
                             }
                         }
@@ -643,8 +671,24 @@ Item {
                                                 enabled: partBox.key !== ""
                                                 hoverEnabled: true
                                                 cursorShape: partBox.key !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                                onClicked: root.ayahClicked(partBox.key)
-                                                onDoubleClicked: root.ayahPlayRequested(partBox.key)
+                                                // the Hafs lines mark whole ayahs, so the ayah explains itself
+                                                onContainsMouseChanged: {
+                                                    const marked = containsMouse && Object.keys(root.mistakeKeys).some(k => k === partBox.key || k.startsWith(partBox.key + ":"));
+                                                    root.mistakeHovered(marked ? partBox.key : "", partBox.mapToItem(null, 0, 0, partBox.width, partBox.height));
+                                                }
+                                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                onClicked: mouse => {
+                                                    if (mouse.button === Qt.RightButton) {
+                                                        const p = mapToItem(null, mouse.x, mouse.y);
+                                                        root.ayahMenuRequested(partBox.key, p.x, p.y);
+                                                    } else {
+                                                        root.ayahClicked(partBox.key);
+                                                    }
+                                                }
+                                                onDoubleClicked: mouse => {
+                                                    if (mouse.button === Qt.LeftButton)
+                                                        root.ayahPlayRequested(partBox.key);
+                                                }
                                             }
                                         }
                                     }

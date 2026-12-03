@@ -32,13 +32,13 @@ Rectangle {
     signal transSizeChanged2(int size)
     signal mushafToggled(bool on)
     signal pageFontsToggled(bool on)
-    signal pageFontsRemoveRequested()
+    signal downloadsRequested()
+    /// What is downloading right now, "" when nothing is
+    property string downloadsNote: ""
     signal closeRequested()
 
     radius: Appearance.rounding.verylarge
     color: Appearance.colors.colLayer1
-    border.width: 1
-    border.color: Appearance.colors.colLayer0Border
 
     MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
 
@@ -266,7 +266,7 @@ Rectangle {
                         StyledText {
                             Layout.fillWidth: true
                             text: root.pageFontsBusy ? (root.pageFontsProgress || Translation.tr("Downloading…"))
-                                : Translation.tr("The printed Madani page glyphs. Needs a one-time download of about 200 MB; until then the Hafs font is used.")
+                                : Translation.tr("The printed Madani page glyphs. Needs a one-time download of about 110 MB; until then the Hafs font is used.")
                             wrapMode: Text.WordWrap
                             font.pixelSize: Appearance.font.pixelSize.smaller
                             color: Appearance.colors.colSubtext
@@ -281,23 +281,47 @@ Rectangle {
                         onClicked: root.pageFontsToggled(true)
                     }
                 }
-                // Downloaded: a plain switch, and a way to free the space
-                RowLayout {
+                // Downloaded: a plain switch; the space is freed from Downloads
+                SwitchRow {
                     visible: root.pageFontsPresent
+                    label: Translation.tr("Madani mushaf font")
+                    hint: root.pageFontsOn ? Translation.tr("quran.com page glyphs") : Translation.tr("Off, using the Hafs font (the download is kept)")
+                    checked: root.pageFontsOn
+                    onToggled: on => root.pageFontsToggled(on)
+                }
+            }
+
+            Card {
+                id: downloadsCard
+                RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
-                    SwitchRow {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        label: Translation.tr("Madani mushaf font")
-                        hint: root.pageFontsOn ? Translation.tr("quran.com page glyphs, ~200 MB on disk") : Translation.tr("Off, using the Hafs font (the download is kept)")
-                        checked: root.pageFontsOn
-                        onToggled: on => root.pageFontsToggled(on)
+                        spacing: 1
+                        StyledText {
+                            text: Translation.tr("Downloads and storage")
+                            color: Appearance.colors.colOnLayer1
+                        }
+                        StyledText {
+                            Layout.fillWidth: true
+                            text: root.downloadsNote || Translation.tr("Offline audio, fonts, tafsir and models")
+                            elide: Text.ElideRight
+                            font.pixelSize: Appearance.font.pixelSize.smaller
+                            color: Appearance.colors.colSubtext
+                        }
                     }
-                    QuranButton {
-                        enabled: !root.pageFontsBusy
-                        icon: "delete"
-                        onClicked: root.pageFontsRemoveRequested()
+                    MaterialSymbol {
+                        text: "chevron_right"
+                        iconSize: Appearance.font.pixelSize.larger
+                        color: Appearance.colors.colSubtext
                     }
+                }
+                MouseArea {
+                    parent: downloadsCard
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.downloadsRequested()
                 }
             }
 

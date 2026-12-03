@@ -23,10 +23,29 @@ Rectangle {
     signal pageRequested(int page, string key)
     signal surahRequested(int surah)
 
+    /// Tabs, filter and the rows; a short tab or a narrow filter makes a short drawer
+    readonly property real wantedHeight: 28 + 100 + Math.max(90, root.rows.length * 54)
+
+    /// The row the arrow keys are on
+    property int cursor: 0
+    onRowsChanged: root.cursor = 0
+    function choose(row: var): void {
+        if (!row)
+            return;
+        if (row.surah)
+            root.surahRequested(row.surah);
+        else
+            root.pageRequested(row.page, row.key);
+    }
+    function moveCursor(delta: int): void {
+        root.cursor = Math.max(0, Math.min(root.rows.length - 1, root.cursor + delta));
+        list.positionViewAtIndex(root.cursor, ListView.Contain);
+    }
+    onVisibleChanged: if (visible) filter.forceActiveFocus()
+    Component.onCompleted: if (visible) Qt.callLater(() => filter.forceActiveFocus())
+
     radius: Appearance.rounding.verylarge
     color: Appearance.colors.colLayer1
-    border.width: 1
-    border.color: Appearance.colors.colLayer0Border
 
     readonly property var savedKeys: {
         const keys = Object.keys(root.savedMap);
@@ -108,9 +127,7 @@ Rectangle {
             Layout.fillWidth: true
             implicitHeight: 40
             radius: Appearance.rounding.full
-            color: Appearance.colors.colLayer2
-            border.width: filter.activeFocus ? 2 : 0
-            border.color: Appearance.colors.colPrimary
+            color: filter.activeFocus ? Appearance.colors.colLayer3 : Appearance.colors.colLayer2
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 14
@@ -125,6 +142,9 @@ Rectangle {
                     selectByMouse: true
                     clip: true
                     font.pixelSize: Appearance.font.pixelSize.normal
+                    Keys.onDownPressed: root.moveCursor(1)
+                    Keys.onUpPressed: root.moveCursor(-1)
+                    Keys.onReturnPressed: root.choose(root.rows[root.cursor])
                     Keys.onEscapePressed: event => {
                         if (text !== "") {
                             text = "";
@@ -158,11 +178,12 @@ Rectangle {
             delegate: Rectangle {
                 id: row
                 required property var modelData
+                required property int index
                 readonly property bool here: modelData.page === root.currentPage || modelData.page === root.currentPage - 1
                 width: ListView.view.width
                 height: 52
                 radius: Appearance.rounding.normal
-                color: area.containsMouse ? Appearance.colors.colLayer2 : "transparent"
+                color: area.containsMouse || (filter.activeFocus && root.cursor === row.index) ? Appearance.colors.colLayer2 : "transparent"
 
                 RowLayout {
                     anchors.fill: parent
@@ -223,7 +244,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: row.modelData.surah ? root.surahRequested(row.modelData.surah) : root.pageRequested(row.modelData.page, row.modelData.key)
+                    onClicked: root.choose(row.modelData)
                 }
             }
 

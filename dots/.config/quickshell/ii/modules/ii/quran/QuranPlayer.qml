@@ -78,12 +78,49 @@ Item {
         x.send();
     }
 
+    readonly property string audioHome: Quickshell.env("HOME") + "/.local/share/ii-quran/audio/"
+    Component {
+        id: localMeta
+        FileView {
+            blockLoading: true
+            printErrors: false
+        }
+    }
+    /// A downloaded surah (see storage.py): the same entry as from the network, with the file on disk
+    function localEntry(code: string, surah: int): var {
+        const dir = root.audioHome + code + "/";
+        const view = localMeta.createObject(root, { path: dir + String(surah).padStart(3, "0") + ".json" });
+        const text = view.text();
+        view.destroy();
+        if (!text)
+            return null;
+        try {
+            const e = JSON.parse(text);
+            e.url = dir + e.audio;
+            return e;
+        } catch (err) {
+            return null;
+        }
+    }
+    /// Downloads of this reciter changed: look at the disk again next time
+    function forget(code: string): void {
+        for (const k of Object.keys(root.cache))
+            if (k.startsWith(code + "|"))
+                delete root.cache[k];
+    }
+
     /// The surah's file url and its ayah and word timings, cached per recitation.
     function loadSurah(surah: int, cb: var): void {
         const code = root.recitation;
         const ck = code + "|" + surah;
         if (root.cache[ck]) {
             cb(root.cache[ck]);
+            return;
+        }
+        const local = root.localEntry(code, surah);
+        if (local) {
+            root.cache[ck] = local;
+            cb(local);
             return;
         }
         const base = "/v4/recitations/" + code + "/surahs/" + surah;
