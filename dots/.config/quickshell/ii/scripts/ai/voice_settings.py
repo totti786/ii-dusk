@@ -20,6 +20,13 @@ SHELL = Path(__file__).resolve().parents[2]
 SURE = 0.75          # this much of a setting's label said, and no rival: act
 MAYBE = 0.5          # less than SURE: ask first
 CHOICE_SECONDS = 25
+FOLLOW_SECONDS = 120                  # how long "it" still means the setting just talked about
+GENERIC = frozenset({"enable", "enabled"})     # a switch labelled only this is named by its page
+DIMENSIONS = {"bigger": {"size", "height", "scale"}, "larger": {"size", "height", "scale"},
+              "smaller": {"size", "height", "scale"}, "taller": {"height"}, "shorter": {"height"},
+              "wider": {"width"}, "narrower": {"width"}}
+RAISE = frozenset("higher bigger larger taller wider more".split())
+DIRECTION = r"(higher|lower|bigger|smaller|larger|taller|shorter|wider|narrower|more|less)"
 
 NOISE = frozenset("the a an my of in on for to setting settings option options feature mode please is are".split())
 _cache = {"stamp": None, "entries": []}
@@ -118,9 +125,12 @@ def live_value(key):
         return None
 
 
-def shown(value):
+def shown(value, entry=None):
     if isinstance(value, bool):
         return "on" if value else "off"
+    for option in (entry or {}).get("options") or []:
+        if isinstance(option, dict) and option.get("value") == value:
+            return str(option.get("label"))
     return str(value)
 
 
@@ -279,6 +289,17 @@ def parse(t):
 class Memory:
     def __init__(self):
         self.choice = None      # {request, options, until}
+        self.last = None        # (setting, when): what "it" means until the talk moves on
+
+    def forget(self):
+        """Something else was said, so "it" no longer means a setting."""
+        self.choice = self.last = None
+
+    def remember(self, entry):
+        self.last = (entry, time.monotonic())
+
+    def recalled(self):
+        return self.last[0] if self.last and time.monotonic() - self.last[1] <= FOLLOW_SECONDS else None
 
     def answer_choice(self, raw):
         choice, self.choice = self.choice, None
@@ -329,9 +350,202 @@ def act(request, entry, certainty):
     current = live_value(key)
     if way == "inverted" and isinstance(current, bool):
         current = not current
-    now = f" It is {shown(current)} now." if current is not None else ""
-    return {"say": f"Set {label}, in {place(entry)}, to {shown(value)}?{now} Say yes to confirm.",
+    now = f" It is {shown(current, entry)} now." if current is not None else ""
+    # "Enable" on its own says nothing: such a switch is the page's or section's own.
+    what = f"the {place(entry)} switch" if entry.get("_label") and entry["_label"] <= GENERIC else f"{label}, in {place(entry)},"
+    return {"say": f"Set {what} to {shown(value, entry)}?{now} Say yes to confirm.",
             "actions": action, "confirm": True, "done": ""}
+
+
+def nudge(entry, direction):
+    """(request, entry) moving a number one visible step, or what to say instead."""
+    label = entry["label"]
+    if entry.get("type") not in ("int", "real") or not readable(entry):
+        return say(f"{label} is not a number I can move.")
+    current = live_value(entry["key"])
+    # Computed or negative ("use the default") values are not what the page shows.
+    if shape(entry) != "plain" or not only_writes_itself(entry) or not isinstance(current, (int, float)) or current < 0:
+        return act({"op": "open"}, entry, "sure")
+    limits = entry.get("range") or {}
+    low, high = limits.get("from"), limits.get("to")
+    step = limits.get("step") or (1 if entry["type"] == "int" else 0.1)
+    amount = max(1, round(abs(current) * 0.1 / step)) * step
+    new = current + amount if direction in RAISE else current - amount
+    if isinstance(low, (int, float)):
+        new = max(low, new)
+    if isinstance(high, (int, float)):
+        new = min(high, new)
+    new = int(round(new)) if entry["type"] == "int" else round(new, 3)
+    if new == current:
+        return say(f"{label} is already as {'high' if direction in RAISE else 'low'} as it goes.")
+    return act({"op": "set", "value": str(new)}, entry, "maybe")
+
+
+def follow_up(t):
+    """What a sentence about "it" asks, or None."""
+    m = re.fullmatch(r"(?:turn|switch) (?:it|that) (?:back )?(on|off)(?: again)?", t) \
+        or re.fullmatch(r"(?:turn|switch) (on|off) (?:it|that)", t)
+    if m:
+        return {"op": "set", "value": m.group(1), "explicit": True}
+    m = re.fullmatch(r"(enable|disable) (?:it|that)(?: again)?", t)
+    if m:
+        return {"op": "set", "value": "on" if m.group(1) == "enable" else "off", "explicit": True}
+    m = re.fullmatch(r"(?:(?:make|turn) (?:it|that) )?(?:(?:a )?(?:bit|little|lot) )?" + DIRECTION + r"(?: still| again)?", t)
+    if m:
+        return {"op": "nudge", "direction": m.group(1)}
+    m = re.fullmatch(r"(?:set|change|make) (?:it|that) (?:back )?to (.+)", t)
+    if m:
+        return {"op": "set", "value": m.group(1)}
+    if re.fullmatch(r"what(?:'s| is) (?:it|that)(?: set to| now)?|is (?:it|that) (?:on|off)", t):
+        return {"op": "read"}
+    return None
+
+
+def generic_entries(phrase):
+    """Switches called only "Enable", reached by what their page or section is called: "hide the dock"."""
+    words = set(tokens(phrase))
+    found = []
+    for entry in entries():
+        if entry.get("type") != "bool" or not entry["_label"] or not entry["_label"] <= GENERIC:
+            continue
+        if words == set(tokens(entry.get("sectionTitle"))) \
+                or words == set(tokens(entry.get("pageName"))) and len(entry["key"].split(".")) == 2:
+            found.append(entry)
+    return found
+
+
+def offer(request, found, memory):
+    """Ask which of a few, or put the one to the user before changing it."""
+    if not found or len(found) > 3:
+        return None
+    if len(found) > 1:
+        memory.choice = {"request": request, "options": found, "until": time.monotonic() + CHOICE_SECONDS}
+        return say("Which one: " + ", or ".join(f"{e['label']} in {place(e)}" for e in found) + "?")
+    return perform(request, found[0], "maybe", memory)
+
+
+def perform(request, entry, certainty, memory):
+    outcome = nudge(entry, request["direction"]) if request["op"] == "nudge" else act(request, entry, certainty)
+    if outcome is not None:
+        memory.remember(entry)
+    return outcome
+
+
+def sized(noun, direction):
+    """The numbers that make `noun` bigger, taller or wider, the plainest names first."""
+    words, wanted = set(tokens(noun)), DIMENSIONS[direction]
+    found = []
+    for entry in entries():
+        if entry.get("type") not in ("int", "real") or not readable(entry):
+            continue
+        label = entry["_label"]
+        if words and words <= (label | entry["_place"]) and label & wanted:
+            # "the font" is not "the lyrics font": the label may say nothing else, and what was named has to be
+            # visible on the page, not only buried in the stored key.
+            named = label | set(tokens(f"{entry.get('pageName', '')} {entry.get('sectionTitle', '')}"))
+            if label - words - wanted or not words <= named:
+                continue
+            found.append((0, 0 if words & set(tokens(entry.get("pageName"))) else 1, entry))
+    if not found:
+        return []
+    best = min(item[:2] for item in found)
+    return [item[2] for item in found if item[:2] == best]
+
+
+def everyday(t, memory):
+    """Ways of saying it that name no setting's label. All of these ask before changing anything."""
+    m = re.fullmatch(r"(?:make )?(?:the )?corners (less|more) round(?:ed)?", t)
+    if m:
+        found = [item[2] for item in search("corner radius", ("int",))[:1]]
+        return offer({"op": "nudge", "direction": "less" if m.group(1) == "less" else "more"}, found, memory)
+    m = re.fullmatch(r"make (?:the )?(.+?) (?:(?:a )?(?:bit|little|lot) )?(bigger|larger|smaller|taller|shorter|wider|narrower)", t)
+    if m:
+        return offer({"op": "nudge", "direction": m.group(2)}, sized(m.group(1), m.group(2)), memory)
+    m = re.fullmatch(r"stop (?:the )?(.+?) (?:from )?(?:auto ?)?hiding(?: itself)?", t) \
+        or re.fullmatch(r"stop (?:auto ?)?hiding (?:the )?(.+)", t)
+    value = "off"
+    if not m:
+        m = re.fullmatch(r"(?:make (?:the )?(.+?) (?:auto ?hide|hide (?:itself|automatically))|auto ?hide (?:the )?(.+))", t)
+        value = "on"
+    if m:
+        noun = next(g for g in m.groups() if g)
+        found = [item[2] for item in search(f"automatically hide {noun}", ("bool",)) if item[1] >= MAYBE]
+        return offer({"op": "set", "value": value, "explicit": True}, found[:1], memory)
+    m = re.fullmatch(r"(?:use|switch to) (?:a |the )?(.+)", t)
+    if m:
+        return choice_by_option(re.sub(r"\b(\d+)[ -]?hours?\b", r"\1h", m.group(1)), memory)
+    return None
+
+
+def choice_by_option(phrase, memory):
+    """"Use 24h time": a choice named by one of its options, with the rest saying which setting."""
+    words = set(tokens(phrase))
+    found = []
+    for entry in entries():
+        if entry.get("type") != "enum" or not readable(entry):
+            continue
+        for option in entry.get("options") or []:
+            name = set(tokens(option.get("label"))) if isinstance(option, dict) else set()
+            rest = words - name
+            if not name or not name <= words or not rest:
+                continue
+            known = entry["_label"] | entry["_place"]
+            if "time" in rest and "clock" in known:
+                rest = rest - {"time"}
+            if rest <= known:
+                found.append((entry, str(option.get("label"))))
+    if len(found) != 1:
+        return None
+    return perform({"op": "set", "value": found[0][1]}, found[0][0], "maybe", memory)
+
+
+def described(phrase, kinds):
+    """Settings whose label and description together hold every word, for when no label does."""
+    words = set(tokens(phrase))
+    if len(words) < 2:
+        return []
+    found = []
+    for entry in entries():
+        if kinds and entry.get("type") not in kinds:
+            continue
+        text = entry["_label"] | set(tokens(entry.get("description")))
+        if words <= (text | entry["_place"]) and len(words & text) >= 2 and words - entry["_place"] - entry["_label"]:
+            found.append(entry)
+    return found
+
+
+def listing(t):
+    """"What can I change about the dock": a few of a page's settings with their values."""
+    m = re.fullmatch(r"what (?:can i|could i) (?:change|set|adjust|configure) (?:about|on|in|for) (?:the |my )?(.+)", t) \
+        or re.fullmatch(r"what (?:settings|options) (?:are there|do you have|are available|can i change) (?:for|about|on|in) (?:the |my )?(.+)", t) \
+        or re.fullmatch(r"(?:list|read)(?: me)? (?:the )?(.+?) (?:settings|options)", t)
+    if not m:
+        return None
+    words = tokens(m.group(1))
+    usable = [e for e in entries() if readable(e)]
+    found = [e for e in usable if tokens(e.get("pageName")) == words] \
+        or [e for e in usable if tokens(e.get("sectionTitle")) == words] \
+        or [e for e in usable if words and set(words) <= e["_place"]]
+    if not found:
+        return None
+    found.sort(key=lambda e: (bool(e.get("subPage")), bool(e["_label"] <= GENERIC)))
+    named, seen = [], set()
+    for entry in found:
+        label = entry["label"]
+        if label in seen or entry["_label"] <= GENERIC:
+            continue
+        seen.add(label)
+        way, value = shape(entry), live_value(entry["key"])
+        if way == "inverted" and isinstance(value, bool):
+            value = not value
+        named.append(label if way == "computed" or value is None else f"{label}, {shown(value, entry)}")
+        if len(named) == 5:
+            break
+    if not named:
+        return None
+    name = place(found[0])
+    return say(f"There are {len(found)} {m.group(1)} settings. For example: " + "; ".join(named)
+               + f". Say open {name} settings to see them all.")
 
 
 def respond(text, memory):
@@ -339,10 +553,27 @@ def respond(text, memory):
     t = voice_rules.normalise(text)
     chosen = memory.answer_choice(text)
     if chosen:
-        return act(chosen[0], chosen[1], "maybe")
+        return perform(chosen[0], chosen[1], "maybe", memory)
+    entry = memory.recalled()
+    request = follow_up(t) if entry else None
+    if request:
+        outcome = perform(request, entry, "sure", memory)
+        if outcome is not None:
+            return outcome
+    outcome = fresh(t, memory)
+    if outcome is None:
+        memory.forget()
+    return outcome
+
+
+def fresh(t, memory):
+    """A sentence that names its own setting."""
+    listed = listing(t)
+    if listed:
+        return listed
     request = parse(t)
     if request is None:
-        return None
+        return everyday(t, memory)
     if request["op"] == "undo":
         return {"say": "", "actions": [("setting", ["undo"])]}
     phrase = request["phrase"]
@@ -355,6 +586,8 @@ def respond(text, memory):
         kinds, implied = ("bool",), ("enable",)
     elif request["op"] == "set":
         kinds = ("bool", "int", "real", "enum")
+    elif request["op"] == "read":
+        kinds = KINDS
     found = search(phrase, kinds, implied=implied)
     if request["op"] == "open":
         pages = {}
@@ -369,6 +602,12 @@ def respond(text, memory):
         return act(request, found[0][2], "sure")
     certainty, entry = pick(found)
     if certainty is None:
+        # "hide the dock" names a page's own switch; other words may only be in a description.
+        general = generic_entries(phrase) if kinds and "bool" in kinds else []
+        if general:
+            return offer(request, general, memory)
+        if request.get("explicit"):
+            return offer(request, described(phrase, kinds), memory)
         return None
     # "hide the window" is not about a setting: a bare show or hide has to name one clearly.
     if request.get("verb") == "show" and certainty != "sure" and not named:
@@ -376,4 +615,4 @@ def respond(text, memory):
     if certainty == "several":
         memory.choice = {"request": request, "options": entry, "until": time.monotonic() + CHOICE_SECONDS}
         return say("Which one: " + ", or ".join(f"{e['label']} in {place(e)}" for e in entry) + "?")
-    return act(request, entry, certainty)
+    return perform(request, entry, certainty, memory)

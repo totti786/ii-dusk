@@ -478,10 +478,18 @@ fix the build", "give what damarkets found to the file manager one", "which one 
 ## Settings, undo and read-outs by voice (`voice_settings.py`, `voice_rules.py`)
 
 - "Turn on dim inactive dock icons", "set dock height to 60", "what is the dock height set to",
-  "open bar settings". Matched against the Settings search index. A clearly named switch flips at once;
-  numbers, choices and looser matches wait for yes. Switches the page draws inverted are handled; ones
-  it computes are only opened. Writes use the assistant's settings path, so protected keys are refused.
-  No model marker reaches this.
+  "open bar settings". Matched against the Settings search index (labels, then descriptions). A clearly
+  named switch flips at once; numbers, choices and looser matches wait for yes.
+- Voice writes only what its page simply stores. A scaled number, a choice made of two keys (bar
+  position) or a control that changes other things as well opens the page instead. `time.format` is
+  the exception: the shell repeats the page's hyprlock step (`settleSetting`). Switches drawn inverted
+  are handled. Writes use the assistant's settings path; protected, text and list settings are neither
+  read nor written. No model marker reaches this.
+- "Turn it off", "a bit higher", "set it to 40", "is it on" refer to the setting just talked about
+  (2 minutes, and only until something else is said). A step is about a tenth of the value.
+- Everyday words, always confirmed: "make the dock bigger", "make the bar taller", "hide the dock",
+  "stop the bar from hiding", "use 24 hour time". "What can I change about the dock" lists a few
+  settings with their values.
 - "Undo that" reverses the last volume, brightness, theme, toggle, power, wallpaper or setting change
   (10 minutes). "Again" repeats the last plain command. "Volume 30 and turn on night light" runs both.
 - More toggles (reduce motion, system sounds, auto DND, on-screen keyboard, screen filter, VPN,

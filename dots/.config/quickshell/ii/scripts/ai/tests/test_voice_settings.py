@@ -101,9 +101,51 @@ class Settings(unittest.TestCase):
         for text in ("turn on dock click command", "is dock click command on"):
             self.assertEqual(self.ask(text)["actions"], [], text)
 
+    def live(self, values):
+        path = Path(settings.SHELL, "config.json")
+        path.write_text(json.dumps(values))
+        patcher = mock.patch.object(settings, "CONFIG", path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def talk(self, memory, text):
+        found = settings.respond(text, memory)
+        return found and ([a for _, a in found["actions"]], bool(found.get("confirm")), found["say"])
+
+    def test_it_means_the_setting_just_talked_about(self):
+        self.live({"dock": {"height": 56, "dimIcons": True}})
+        memory = settings.Memory()
+        self.talk(memory, "turn on dim inactive dock icons")
+        self.assertEqual(self.talk(memory, "turn it off")[0], [["set", "dock.dimIcons", "false", "Dim inactive dock icons"]])
+        self.talk(memory, "what is the dock height set to")
+        self.assertEqual(self.talk(memory, "a bit higher")[:2], ([["set", "dock.height", "62", "Dock height"]], True))
+        self.assertEqual(self.talk(memory, "set it to 40")[0], [["set", "dock.height", "40", "Dock height"]])
+
+    def test_it_means_nothing_after_other_talk(self):
+        memory = settings.Memory()
+        self.talk(memory, "turn on dim inactive dock icons")
+        self.assertIsNone(self.talk(memory, "tell me a joke"))
+        self.assertIsNone(self.talk(memory, "turn it off"))
+
+    def test_everyday_words_ask_first(self):
+        self.live({"dock": {"height": 56}})
+        self.assertEqual(self.talk(settings.Memory(), "make the dock bigger")[:2],
+                         ([["set", "dock.height", "62", "Dock height"]], True))
+        self.assertEqual(self.talk(settings.Memory(), "make the dock shorter")[0], [["set", "dock.height", "50", "Dock height"]])
+
+    def test_listing_gives_values_and_no_protected_ones(self):
+        self.live({"dock": {"height": 56, "dimIcons": False, "position": "left", "userCommand": True}})
+        said = self.talk(settings.Memory(), "what can i change about the dock")[2]
+        self.assertIn("Dock height, 56", said)
+        self.assertIn("Dock position, Left", said)
+        self.assertNotIn("command", said)
+
     def test_sentences_that_name_no_setting_are_left_alone(self):
         for text in ("turn off the lights", "turn off the tv", "hide the window", "set an alarm to wake me",
-                     "show me the money", "enable it", "make dinner"):
+                     "show me the money", "enable it", "make dinner", "turn it off", "a bit higher", "make it bigger",
+                     "make me a sandwich bigger", "stop hiding the truth", "use the force", "use your head",
+                     "what can i change about my life", "what settings are there for happiness",
+                     "choose a nice restaurant", "make the text of my email shorter"):
             self.assertIsNone(self.ask(text), text)
 
     def test_pages_open_by_name(self):

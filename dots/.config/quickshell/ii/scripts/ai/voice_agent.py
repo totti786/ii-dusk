@@ -353,11 +353,13 @@ class Model:
         if REPEAT_RE.fullmatch(voice_rules.normalise(text)):
             if not self.done or time.monotonic() - self.done[1] > REPEAT_SECONDS:
                 return False
+            self.setting_talk.forget()
             actions = self.done[0]
             self.finish(ident, {"actions": actions, "say": "Again."}, began, via, target)
             return True
         hit = voice_rules.match(text, RULES_OFF, RULES_CUSTOM, RULES_LEARNED)
         if self.ask_sessions(ident, text, hit, context, via, target, began):
+            self.setting_talk.forget()
             return True
         if hit is None:
             if "settings" in RULES_OFF:
@@ -370,6 +372,8 @@ class Model:
                 return False
             self.finish(ident, outcome, began, via, target)
             return True
+        # Anything else said in between takes "it" away from the last setting.
+        self.setting_talk.forget()
         if hit["actions"] and hit["actions"][0][0] == "session":
             return False
         if hit.get("info"):
