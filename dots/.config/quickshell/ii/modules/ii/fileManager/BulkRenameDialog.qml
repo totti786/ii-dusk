@@ -16,6 +16,19 @@ FmDialog {
     property string caseMode: "keep"   // keep, lower, upper, title
     property bool numbering: false
     property bool keepExt: true
+    property bool useRegex: false
+
+    /// The search as a regular expression; null while it is unfinished or wrong
+    readonly property var pattern: {
+        if (!root.useRegex || find.text.length === 0)
+            return null;
+        try {
+            return new RegExp(find.text, "g");
+        } catch (e) {
+            return null;
+        }
+    }
+    readonly property bool badPattern: root.useRegex && find.text.length > 0 && root.pattern === null
 
     signal accepted(var pairs)
 
@@ -29,7 +42,10 @@ FmDialog {
             dot = name.length;
         let stem = name.slice(0, dot);
         const ext = name.slice(dot);
-        if (find.text.length > 0)
+        if (root.useRegex) {
+            if (root.pattern)
+                stem = stem.replace(root.pattern, repl.text);
+        } else if (find.text.length > 0)
             stem = stem.split(find.text).join(repl.text);
         if (root.caseMode === "lower")
             stem = stem.toLowerCase();
@@ -48,7 +64,7 @@ FmDialog {
     readonly property var pairs: root.entries.map((e, i) => ({ path: e.path, from: e.name, to: root.renamed(e.name, i) }))
     readonly property bool valid: {
         const names = root.pairs.map(p => p.to);
-        return new Set(names).size === names.length && names.every(n => n.length > 0 && !n.includes("/"));
+        return !root.badPattern && new Set(names).size === names.length && names.every(n => n.length > 0 && !n.includes("/"));
     }
     readonly property bool changes: root.pairs.some(p => p.from !== p.to)
 
@@ -62,8 +78,8 @@ FmDialog {
         columns: 2
         columnSpacing: 12
         rowSpacing: 8
-        FmField { id: find; Layout.fillWidth: true; label: Translation.tr("Find"); placeholder: Translation.tr("text to replace") }
-        FmField { id: repl; Layout.fillWidth: true; label: Translation.tr("Replace with") }
+        FmField { id: find; Layout.fillWidth: true; label: Translation.tr("Find"); placeholder: root.useRegex ? "(\\d+)" : Translation.tr("text to replace") }
+        FmField { id: repl; Layout.fillWidth: true; label: Translation.tr("Replace with"); placeholder: root.useRegex ? "$1" : "" }
         FmField { id: prefix; Layout.fillWidth: true; label: Translation.tr("Add before") }
         FmField { id: suffix; Layout.fillWidth: true; label: Translation.tr("Add after") }
     }
@@ -89,6 +105,7 @@ FmDialog {
         FmField { id: start; visible: root.numbering; Layout.preferredWidth: 100; label: Translation.tr("Start at"); text: "1" }
         FmField { id: digits; visible: root.numbering; Layout.preferredWidth: 100; label: Translation.tr("Digits"); text: "2" }
         Item { Layout.fillWidth: true }
+        FmChip { text: Translation.tr("Regular expression"); checked: root.useRegex; onClicked: root.useRegex = !root.useRegex }
     }
 
     Rectangle {
@@ -132,7 +149,7 @@ FmDialog {
     }
     StyledText {
         visible: !root.valid
-        text: Translation.tr("Some names would clash or be empty.")
+        text: root.badPattern ? Translation.tr("That regular expression is not complete.") : Translation.tr("Some names would clash or be empty.")
         font.pixelSize: Appearance.font.pixelSize.smaller
         color: ClockStyle.colError
     }

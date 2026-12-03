@@ -17679,5 +17679,7 @@
   "No matching applications": "No matching applications",
   "Opened with %1": "Opened with %1",
   "Opened with %1 (set as default)": "Opened with %1 (set as default)",
-  "Show all applications": "Show all applications"
+  "Show all applications": "Show all applications",
+  "Regular expression": "Regular expression",
+  "That regular expression is not complete.": "That regular expression is not complete."
 }

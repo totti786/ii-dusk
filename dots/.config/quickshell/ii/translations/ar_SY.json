@@ -23284,5 +23284,7 @@
   "No matching applications": "لا تطبيقات مطابقة",
   "Opened with %1": "فُتح بواسطة %1",
   "Opened with %1 (set as default)": "فُتح بواسطة %1 (وعُيّن افتراضيًا)",
-  "Show all applications": "عرض كل التطبيقات"
+  "Show all applications": "عرض كل التطبيقات",
+  "Regular expression": "تعبير نمطي",
+  "That regular expression is not complete.": "التعبير النمطي غير مكتمل."
 }
