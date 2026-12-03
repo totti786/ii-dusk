@@ -8,6 +8,7 @@ import Quickshell.Services.UPower
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 
 /**
  * What the voice orb knows about the desktop, and the few things it may do without
@@ -280,14 +281,20 @@ QtObject {
         if (typeof value === "boolean") return (inverted ? !value : value) ? "on" : "off";
         return String(value);
     }
+    // What a Settings page does besides storing the value, for the keys voice_settings.py writes anyway.
+    function settleSetting(key, value): void {
+        if (key === "time.format") DateUtils.syncHyprlockTimeFormat(value);
+    }
     function writeSetting(key, value, label, inverted): var {
         const result = Ai.opencodeSettingsSet([{key: key, value: value}]);
         if (result.applied.length === 0)
             return root.no(label + ": " + String(result.skipped[0]?.reason ?? "not changed"));
         const previous = result.applied[0].previous;
+        root.settleSetting(key, value);
         if (previous !== null && previous !== value)
             root.pushUndo("setting", () => {
                 const back = Ai.opencodeSettingsSet([{key: key, value: previous}]);
+                if (back.applied.length > 0) root.settleSetting(key, previous);
                 return back.applied.length > 0 ? root.ok(label + " back to " + root.settingText(previous, inverted))
                     : root.no("Could not restore " + label);
             });
@@ -560,6 +567,7 @@ QtObject {
             }
             const key = String(args[1] ?? "");
             if (op === "read") {
+                if (Ai.protectedSettingReason(key).length > 0) return root.no("That setting is only for you to look at");
                 const label = String(args[2] ?? key), inverted = args[3] === "inverted";
                 return root.withSettings(asker, () => {
                     const value = Ai.settingsIntegration.currentValue(key);

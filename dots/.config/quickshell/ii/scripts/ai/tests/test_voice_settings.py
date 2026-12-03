@@ -10,16 +10,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import voice_settings as settings  # noqa: E402
 
 PAGE = '''A {
-  checked: Config.options.dock.dimIcons
+  checked: Config.options.dock.dimIcons; onCheckedChanged: Config.options.dock.dimIcons = checked
 }
 B {
-  checked: !Config.options.island.disableWeather
+  checked: !Config.options.island.disableWeather; onCheckedChanged: Config.options.island.disableWeather = !checked
 }
 C {
   checked: Config.options.bar.shadow && !Policy.blocked
 }
 D {
   checked: Config.options.lock.blur.enable; onCheckedChanged: Config.options.lock.blur.enable = checked
+}
+E {
+  value: Config.options.dock.height; onValueChanged: Config.options.dock.height = value
+}
+F {
+  currentValue: Config.options.dock.position; onSelected: v => { Config.options.dock.position = v }
+}
+G {
+  value: Config.options.overview.scale * 100; onValueChanged: Config.options.overview.scale = value / 100
+}
+H {
+  currentValue: Config.options.bar.corner; onSelected: v => { Config.options.bar.corner = v; Config.options.bar.notch = false }
 }
 '''
 
@@ -42,8 +54,11 @@ class Settings(unittest.TestCase):
             entry("island.disableWeather", "Weather", page="Island", line=1),
             entry("bar.shadow", "Bar drop shadow", page="Bar", line=2),
             entry("lock.blur.enable", "Enable blur", page="Lock Screen", line=3),
-            entry("dock.height", "Dock height", "int", range={"from": 30, "to": 100}),
-            entry("dock.position", "Dock position", "enum", options=[{"label": "Bottom", "value": "bottom"}, {"label": "Left", "value": "left"}]),
+            entry("dock.height", "Dock height", "int", range={"from": 30, "to": 100}, line=4),
+            entry("dock.position", "Dock position", "enum", options=[{"label": "Bottom", "value": "bottom"}, {"label": "Left", "value": "left"}], line=5),
+            entry("overview.scale", "Overview scale", "int", page="Overview", line=6),
+            entry("bar.corner", "Bar corner style", "enum", page="Bar", line=7, options=[{"label": "Float", "value": 1}]),
+            entry("dock.userCommand", "Dock click command", "bool"),
             entry("night.light", "Night light indicator", page="Overlays"),
         ]}))
         for patcher in (mock.patch.object(settings, "INDEX", index), mock.patch.object(settings, "SHELL", Path(root.name)),
@@ -77,6 +92,14 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.args("set dock height to 60"), ([["set", "dock.height", "60", "Dock height"]], True))
         self.assertEqual(self.args("set the dock position to left"), ([["set", "dock.position", '"left"', "Dock position"]], True))
         self.assertIn("30 to 100", self.ask("set dock height to 500")["say"])
+
+    def test_scaled_numbers_and_linked_choices_are_only_opened(self):
+        for text in ("set overview scale to 80", "set bar corner style to float"):
+            self.assertEqual(self.args(text)[0][0][0], "open", text)
+
+    def test_protected_settings_are_neither_read_nor_changed(self):
+        for text in ("turn on dock click command", "is dock click command on"):
+            self.assertEqual(self.ask(text)["actions"], [], text)
 
     def test_sentences_that_name_no_setting_are_left_alone(self):
         for text in ("turn off the lights", "turn off the tv", "hide the window", "set an alarm to wake me",

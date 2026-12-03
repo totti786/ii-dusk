@@ -75,7 +75,8 @@ def search(phrase, kinds=None, pool=None, implied=()):
             continue
         needed = label - set(implied) or label
         coverage = len(words & needed) / len(needed)
-        score = coverage + 0.05 * len(words & place)
+        # Where it lives only counts for words the label does not already explain, so equal labels tie.
+        score = coverage + 0.05 * len((words - label) & place)
         if words == label:
             score += 0.5
         found.append((score, coverage, entry, words))
@@ -123,26 +124,93 @@ def shown(value):
     return str(value)
 
 
-def polarity(entry):
-    """How a switch shows its stored value: "plain", "inverted" (its Settings page draws `!value`, as the
-    ones stored as disableSomething do), or "unclear" when the page computes it some other way."""
-    leaf = entry["key"].rsplit(".", 1)[-1]
+# The same refusals as Ai.qml's settings writer: what only the user may touch is not read out either.
+PROTECTED_PREFIX = re.compile(r"^(ai|policies|apps|lock\.security|dnsOverTls)(\.|$)")
+PROTECTED_WORDS = frozenset("command commands cmd exec execute executable script scripts hook hooks url urls endpoint "
+                            "token tokens secret secrets password passwords credential credentials proxy ssh askpass remote".split())
+KINDS = ("bool", "int", "real", "enum")
+FOLLOWED_UP = frozenset({"time.format"})    # the shell repeats the page's extra step itself (settleSetting)
+SHOWN_BY = {"bool": ("checked", "onCheckedChanged"), "enum": ("currentValue", "onSelected"),
+            "int": ("value", "onValueChanged|onMoved"), "real": ("value", "onValueChanged|onMoved")}
+
+
+def readable(entry):
+    """Switches, numbers and choices the user has not been given sole charge of. Text and lists can hold anything."""
+    key = str(entry.get("key", ""))
+    words = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", key).replace(".", " ").replace("_", " ").replace("-", " ").lower().split()
+    return entry.get("type") in KINDS and not PROTECTED_PREFIX.search(key) and not PROTECTED_WORDS.intersection(words)
+
+
+def block(entry):
     try:
         source = Path(entry["source"])
         text = (source if source.is_absolute() else SHELL / source).read_text(encoding="utf-8")
-        found = re.search(r"^\s*checked\s*:\s*([^;\n]+)", text[entry["blockStart"]:entry["blockEnd"]], re.M)
+        return text[entry["blockStart"]:entry["blockEnd"]]
     except (OSError, KeyError, TypeError, ValueError):
-        found = None
-    if found:
-        expression = found.group(1).strip()
-        path = r"[\w.?]*\b" + re.escape(leaf)
-        default = r"(?:\s*(?:\?\?|\|\|)\s*(?:true|false))?"
-        if re.fullmatch(path + default, expression) or re.fullmatch(path + r"\s*(?:!==\s*false|===\s*true)", expression):
-            return "plain"
-        if re.fullmatch(r"!\s*" + path, expression) or re.fullmatch(r"!\s*\(\s*" + path + default + r"\s*\)", expression) \
-                or re.fullmatch(path + r"\s*(?:!==\s*true|===\s*false)", expression):
-            return "inverted"
-    return "unclear"
+        return ""
+
+
+def shape(entry):
+    """How the Settings page shows the stored value: "plain", "inverted" (a switch drawn as `!value`, as the ones
+    stored as disableSomething are), or "computed" (scaled, combined with other keys, or anything else)."""
+    if entry.get("type") not in SHOWN_BY:
+        return "computed"
+    found = re.search(r"^\s*%s\s*:\s*([^;\n]+)" % SHOWN_BY[entry["type"]][0], block(entry), re.M)
+    if not found:
+        return "computed"
+    expression = found.group(1).strip()
+    path = r"[\w.?]*\b" + re.escape(entry["key"].rsplit(".", 1)[-1])
+    default = r"(?:\s*(?:\?\?|\|\|)\s*(?:true|false|-?[\d.]+|\"[^\"]*\"))?"
+    if re.fullmatch(path + default, expression):
+        return "plain"
+    if entry["type"] != "bool":
+        return "computed"
+    if re.fullmatch(path + r"\s*(?:!==\s*false|===\s*true)", expression):
+        return "plain"
+    if re.fullmatch(r"!\s*" + path, expression) or re.fullmatch(r"!\s*\(\s*" + path + default + r"\s*\)", expression) \
+            or re.fullmatch(path + r"\s*(?:!==\s*true|===\s*false)", expression):
+        return "inverted"
+    return "computed"
+
+
+def balanced(text, start, opening, closing):
+    """The index just past the bracket that closes the one at `start`, or -1."""
+    depth = 0
+    for index in range(start, len(text)):
+        depth += (text[index] == opening) - (text[index] == closing)
+        if depth == 0:
+            return index + 1
+    return -1
+
+
+def only_writes_itself(entry):
+    """True when changing the control does nothing but store this key. A page that also changes other settings,
+    warns, or calls something would be skipped by a direct write, so those are only opened."""
+    if entry.get("key") in FOLLOWED_UP:
+        return True
+    if entry.get("type") not in SHOWN_BY:
+        return False
+    text = re.sub(r"//[^\n]*", "", block(entry))
+    found = re.search(r"\b(?:%s)\s*:\s*(?:(?:\(\s*\w*\s*\)|\w+)\s*=>\s*)?" % SHOWN_BY[entry["type"]][1], text)
+    if not found:
+        return False
+    rest = text[found.end():]
+    if rest.startswith("{"):
+        end = balanced(rest, 0, "{", "}")
+        body = rest[1:end - 1] if end > 0 else rest
+    else:
+        body = re.split(r"[;\n}]", rest, maxsplit=1)[0]
+    while True:                       # guards such as `if (a !== checked)` change nothing
+        guard = re.search(r"\bif\s*\(", body)
+        if not guard:
+            break
+        end = balanced(body, guard.end() - 1, "(", ")")
+        if end < 0:
+            return False
+        body = body[:guard.start()] + " " + body[end:]
+    leaf = re.escape(entry["key"].rsplit(".", 1)[-1])
+    statements = [s.strip() for s in re.split(r"[;\n{}]", body) if s.strip() and s.strip() not in ("return", "else")]
+    return bool(statements) and all(re.fullmatch(r"(?:return\s+)?[\w.?]*\b%s\s*=(?!=)\s*[^=].*" % leaf, s) for s in statements)
 
 
 def value_for(entry, spoken):
@@ -239,18 +307,20 @@ def act(request, entry, certainty):
     if request["op"] == "open":
         return {"say": f"Opening {place(entry)} settings.",
                 "actions": [("setting", ["open", entry.get("pageId", ""), entry.get("subPage", ""), entry.get("sectionTitle", "")])]}
-    way = polarity(entry) if entry.get("type") == "bool" else "plain"
+    if not readable(entry):
+        return say(f"I don't read or change {label} by voice. Say open {place(entry)} settings.")
+    way = shape(entry)
     flip = ["inverted"] if way == "inverted" else []
     if request["op"] == "read":
-        if way == "unclear":
+        if way == "computed":
             return say(f"I can't tell what {label} shows. Say open {place(entry)} settings.")
         return {"say": "", "actions": [("setting", ["read", key, label, *flip])]}
     value, problem = value_for(entry, request["value"])
     if problem:
         # "set an alarm to wake me" is not about a switch that happens to be called Alarms.
         return None if entry.get("type") == "bool" and not request.get("explicit") else say(problem)
-    if way == "unclear":
-        return {"say": f"I can't tell which way {label} is wired, so I'm opening {place(entry)} settings.",
+    if way == "computed" or not only_writes_itself(entry):
+        return {"say": f"{label} does more than store one value, so I'm opening {place(entry)} settings.",
                 "actions": [("setting", ["open", entry.get("pageId", ""), entry.get("subPage", ""), entry.get("sectionTitle", "")])]}
     stored = (not value) if way == "inverted" else value
     action = [("setting", ["set", key, json.dumps(stored), label, *flip])]
