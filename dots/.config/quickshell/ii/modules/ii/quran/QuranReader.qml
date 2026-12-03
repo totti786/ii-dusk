@@ -714,7 +714,7 @@ FocusScope {
         if (kind === 6) return "#6fc7b4";
         if (kind === 7) return "#c39bf0";
         if (kind === 10) return "#6aa9f0";
-        return Appearance.colors.m3colors.m3error;
+        return Appearance.m3colors.m3error;
     }
 
     function mistakeRef(key: string): string {

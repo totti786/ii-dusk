@@ -96,7 +96,7 @@ Item {
         if (kind === 6) return "#6fc7b4";      // added word: teal
         if (kind === 7) return "#c39bf0";      // skipped passage: violet
         if (kind === 10) return "#6aa9f0";     // pronunciation remark: blue
-        return Appearance.colors.m3colors.m3error; // wrong word (4)
+        return Appearance.m3colors.m3error; // wrong word (4)
     }
 
     FontLoader {
