@@ -216,6 +216,7 @@ PROTECTED_PATTERNS=(
     "scripts/iiLink/ii_link"
     "scripts/quickshare/ii-quickshare"
     "scripts/mediatorRs/mediator-rs"
+    "scripts/quran/ii-tilawa"
     # Built from the user's own books-cli checkout; nothing in this repo can bring it back.
     "vendor/books-rs"
     # What each of those was built from. Carried for the same reason the binaries
