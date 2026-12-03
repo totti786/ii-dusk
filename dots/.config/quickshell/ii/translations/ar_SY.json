@@ -23273,5 +23273,7 @@
   "Mount ISO image": "ضمّ صورة ISO",
   "Mounted": "تم الضم",
   "ISO attached": "تم إرفاق صورة ISO",
-  "Failed to mount ISO": "تعذّر ضم صورة ISO"
+  "Failed to mount ISO": "تعذّر ضم صورة ISO",
+  "Switch to a tab (9 is the last)": "الانتقال إلى لسان (9 هو الأخير)",
+  "Show or hide the sidebar labels": "إظهار أسماء الشريط الجانبي أو إخفاؤها"
 }

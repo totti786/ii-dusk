@@ -363,6 +363,14 @@ ApplicationWindow {
     Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+Shift+T"; onActivated: store.reopenClosedTab() }
     Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+Tab"; onActivated: store.cycleTab(1) }
     Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+Shift+Tab"; onActivated: store.cycleTab(-1) }
+    Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+B"; onActivated: store.toggleSidebar() }
+    Repeater {
+        model: 9
+        delegate: Item {
+            required property int index
+            Shortcut { enabled: !fileUi.modal; sequence: "Alt+" + (index + 1); onActivated: store.switchTabIndex(index + 1) }
+        }
+    }
     Shortcut { enabled: !fileUi.modal; sequence: "Ctrl+,"; onActivated: store.navigate(store.currentLocation === "settings" ? "home" : "settings") }
 
     ScreenFitScale {

@@ -1338,7 +1338,7 @@ Item {
                     ["F5 / Ctrl+R", Translation.tr("Refresh")], ["F3", Translation.tr("Split view; Tab switches pane")], ["Shift+F5 / F6", Translation.tr("Copy / move to the other pane")],
                     ["Ctrl+A", Translation.tr("Select all")], ["Ctrl+S", Translation.tr("Select by pattern")], ["Ctrl+I", Translation.tr("Invert selection")],
                     ["Middle click", Translation.tr("Open a directory in a new tab")], ["Ctrl+Shift+N", Translation.tr("New directory")], ["Ctrl+N", Translation.tr("New empty file")],
-                    ["Ctrl+T / W", Translation.tr("New tab / close tab")], ["Ctrl+L", Translation.tr("Edit the path")], ["Ctrl+F", Translation.tr("Search")],
+                    ["Ctrl+T / W", Translation.tr("New tab / close tab")], ["Alt+1 … 9", Translation.tr("Switch to a tab (9 is the last)")], ["Ctrl+B", Translation.tr("Show or hide the sidebar labels")], ["Ctrl+L", Translation.tr("Edit the path")], ["Ctrl+F", Translation.tr("Search")],
                     ["Ctrl+H", Translation.tr("Show hidden files")], ["Ctrl+1 / 2", Translation.tr("Icon / list view")], ["Alt+← → ↑", Translation.tr("Back, forward, up")],
                     ["Alt+Enter", Translation.tr("Properties")], ["F4 / Ctrl+Alt+T", Translation.tr("Open a terminal here")], ["Ctrl+Alt+N", Translation.tr("New window")],
                     ["Menu / Shift+F10", Translation.tr("Context menu")], ["Ctrl+D", Translation.tr("Bookmark")], ["Ctrl++ / −", Translation.tr("Zoom icons")],

@@ -17668,5 +17668,7 @@
   "Mount ISO image": "Mount ISO image",
   "Mounted": "Mounted",
   "ISO attached": "ISO attached",
-  "Failed to mount ISO": "Failed to mount ISO"
+  "Failed to mount ISO": "Failed to mount ISO",
+  "Switch to a tab (9 is the last)": "Switch to a tab (9 is the last)",
+  "Show or hide the sidebar labels": "Show or hide the sidebar labels"
 }
