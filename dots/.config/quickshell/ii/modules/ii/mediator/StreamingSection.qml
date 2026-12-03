@@ -151,12 +151,15 @@ Item {
         function onViewChanged() { titlePage.cursor = -1; }
     }
     property bool filtersOpen: false
+    property string filterGroup: "genres"
+    readonly property int filterCount: AnimeBrowseService.fieldCount
+        + AnimeBrowseService.filters.genres.length + AnimeBrowseService.filters.tags.length
     // Billboard candidates: the first entries that have a banner. A filtered list or a search
     // is being looked through, so its results come first.
     readonly property var featured: AnimeBrowseService.mode === "search" || AnimeBrowseService.filtered ? []
         : AnimeBrowseService.items.slice(0, 14).filter(i => i.banner).slice(0, 5)
     property int featuredIndex: 0
-    readonly property bool billboardShown: AnimeBrowseService.view === "home" && root.featured.length > 0
+    readonly property bool billboardShown: AnimeBrowseService.view === "home" && !root.filtersOpen && root.featured.length > 0
     onFeaturedChanged: if (root.featuredIndex >= root.featured.length) root.featuredIndex = 0
     readonly property int cursorColumns: Math.max(2, Math.floor(scroll.width / 186))
     readonly property int cursorCount: AnimeBrowseService.items.length
@@ -408,15 +411,30 @@ Item {
                     color: Appearance.colors.colSubtext
                     font.pixelSize: Appearance.font.pixelSize.smaller
                 }
+
+                ClockButton {
+                    visible: AnimeBrowseService.filtered
+                    label: Translation.tr("Clear filters")
+                    variant: "text"
+                    onClicked: AnimeBrowseService.clearFilters()
+                }
+                ClockButton {
+                    label: root.filterCount > 0
+                        ? Translation.tr("Filters (%1)").arg(root.filterCount) : Translation.tr("Filters")
+                    symbol: root.filtersOpen ? "expand_less" : "tune"
+                    onClicked: {
+                        if (root.billboardShown)
+                            root.scrollTop();
+                        root.filtersOpen = !root.filtersOpen;
+                    }
+                }
             }
 
-            // Categories, then genres and themes, each one sideways-scrolling row
             ChipRow {
                 id: categoryRow
                 Layout.fillWidth: true
 
                 Repeater {
-                    id: categoryChips
                     model: AnimeBrowseService.categories
                     FilterChip {
                         required property var modelData
@@ -428,89 +446,101 @@ Item {
                 }
             }
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 6
-
-                FilterChip {
-                    label: AnimeBrowseService.fieldCount > 0
-                        ? Translation.tr("Filters (%1)").arg(AnimeBrowseService.fieldCount) : Translation.tr("Filters")
-                    selected: root.filtersOpen || AnimeBrowseService.fieldCount > 0
-                    onClicked: root.filtersOpen = !root.filtersOpen
-                }
-                FilterChip {
-                    visible: AnimeBrowseService.filtered
-                    label: Translation.tr("Clear")
-                    onClicked: AnimeBrowseService.clearFilters()
-                }
-                Item {
-                    Layout.preferredWidth: 6
-                }
-                ChipRow {
-                    Layout.fillWidth: true
-
-                    Repeater {
-                        model: AnimeBrowseService.genreOptions
-                        FilterChip {
-                            required property string modelData
-                            label: Translation.tr(modelData)
-                            selected: AnimeBrowseService.filters.genres.includes(modelData)
-                            onClicked: AnimeBrowseService.toggleFilter("genres", modelData)
-                        }
-                    }
-                }
-            }
-
-            ChipRow {
-                Layout.fillWidth: true
-
-                Repeater {
-                    model: AnimeBrowseService.tagOptions
-                    FilterChip {
-                        required property string modelData
-                        label: Translation.tr(modelData)
-                        selected: AnimeBrowseService.filters.tags.includes(modelData)
-                        onClicked: AnimeBrowseService.toggleFilter("tags", modelData)
-                    }
-                }
-            }
-
-            Flow {
+            Rectangle {
                 visible: root.filtersOpen
                 Layout.fillWidth: true
-                spacing: 10
+                implicitHeight: filterPanel.implicitHeight + 32
+                radius: Appearance.rounding.normal
+                color: Appearance.colors.colLayer0
+                border.color: Appearance.colors.colLayer0Border
+                border.width: 1
 
-                Repeater {
-                    model: AnimeBrowseService.filterFields
-                    ColumnLayout {
-                        id: field
-                        required property var modelData
-                        width: 176
-                        spacing: 3
+                ColumnLayout {
+                    id: filterPanel
+                    anchors.fill: parent
+                    anchors.margins: 16
+                    spacing: 14
 
-                        StyledText {
-                            text: field.modelData.label
-                            color: Appearance.colors.colSubtext
-                            font.pixelSize: Appearance.font.pixelSize.smaller
-                        }
-                        StyledComboBox {
-                            id: choice
-                            Layout.fillWidth: true
-                            implicitHeight: 36
-                            textRole: "t"
-                            model: field.modelData.options
-                            readonly property int chosen: Math.max(0, field.modelData.options.findIndex(
-                                o => o.v === String(AnimeBrowseService.filters[field.modelData.key] ?? "")))
-                            currentIndex: chosen
-                            Accessible.name: field.modelData.label
-                            onActivated: index => {
-                                AnimeBrowseService.setFilter(field.modelData.key, field.modelData.options[index].v);
-                                choice.currentIndex = Qt.binding(() => choice.chosen);
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                { key: "genres", label: Translation.tr("Genres") },
+                                { key: "tags", label: Translation.tr("Themes") },
+                                { key: "details", label: Translation.tr("Details") }
+                            ]
+
+                            delegate: ClockButton {
+                                required property var modelData
+                                readonly property int count: modelData.key === "details" ? AnimeBrowseService.fieldCount
+                                    : AnimeBrowseService.filters[modelData.key].length
+                                label: count > 0 ? Translation.tr("%1 (%2)").arg(modelData.label).arg(count) : modelData.label
+                                variant: root.filterGroup === modelData.key ? "tonal" : "text"
+                                onClicked: root.filterGroup = modelData.key
                             }
-                            // typing goes back to the search box once the list closes
-                            Connections {
-                                target: choice.popup
-                                function onClosed() { root.refocusRequested(); }
+                        }
+                    }
+
+                    Flow {
+                        visible: root.filterGroup !== "details"
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Repeater {
+                            model: root.filterGroup === "genres" ? AnimeBrowseService.genreOptions
+                                : root.filterGroup === "tags" ? AnimeBrowseService.tagOptions : []
+
+                            delegate: FilterChip {
+                                required property string modelData
+                                label: Translation.tr(modelData)
+                                selected: (AnimeBrowseService.filters[root.filterGroup] ?? []).includes(modelData)
+                                onClicked: AnimeBrowseService.toggleFilter(root.filterGroup, modelData)
+                            }
+                        }
+                    }
+
+                    Flow {
+                        visible: root.filterGroup === "details"
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Repeater {
+                            model: AnimeBrowseService.filterFields
+
+                            delegate: ColumnLayout {
+                                id: field
+                                required property var modelData
+                                width: Math.min(parent.width, 176)
+                                spacing: 3
+
+                                StyledText {
+                                    Layout.fillWidth: true
+                                    text: field.modelData.label
+                                    wrapMode: Text.Wrap
+                                    color: Appearance.colors.colSubtext
+                                    font.pixelSize: Appearance.font.pixelSize.smaller
+                                }
+                                StyledComboBox {
+                                    id: choice
+                                    Layout.fillWidth: true
+                                    implicitHeight: 36
+                                    textRole: "t"
+                                    model: field.modelData.options
+                                    readonly property int chosen: Math.max(0, field.modelData.options.findIndex(
+                                        o => o.v === String(AnimeBrowseService.filters[field.modelData.key] ?? "")))
+                                    currentIndex: chosen
+                                    Accessible.name: field.modelData.label
+                                    onActivated: index => {
+                                        AnimeBrowseService.setFilter(field.modelData.key, field.modelData.options[index].v);
+                                        choice.currentIndex = Qt.binding(() => choice.chosen);
+                                    }
+                                    Connections {
+                                        target: choice.popup
+                                        function onClosed() { root.refocusRequested(); }
+                                    }
+                                }
                             }
                         }
                     }
