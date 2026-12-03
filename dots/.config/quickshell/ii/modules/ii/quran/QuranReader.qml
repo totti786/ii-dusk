@@ -50,8 +50,28 @@ FocusScope {
     /// The first page on show: the page itself when single, the right-hand page of the spread otherwise
     readonly property int leadPage: root.single ? root.page : root.spreadRight
     /// How much of the top bar fits: 0 everything, 1 no progress line, 2 no volume or follow
-    /// toggle, 3 only the essentials
-    readonly property int barLevel: root.width >= 1620 ? 0 : root.width >= 1380 ? 1 : root.width >= 1090 ? 2 : 3
+    /// toggle, 3 only the essentials. Measured, since labels differ by language and state.
+    property int barLevel: 0
+    /// The width each level was last found to need, once it did not fit
+    property var barNeeds: ({})
+    function fitBar(): void {
+        const need = topRow.implicitWidth + controls.implicitWidth + 32;
+        if (need > topRow.width && root.barLevel < 3) {
+            root.barNeeds[root.barLevel] = need;
+            root.barLevel++;
+        } else if (root.barLevel > 0 && (root.barNeeds[root.barLevel - 1] ?? 0) <= topRow.width) {
+            root.barLevel--;
+        } else {
+            return;
+        }
+        barFit.restart();
+    }
+    // after the layouts have settled at the level in force
+    Timer {
+        id: barFit
+        interval: 40
+        onTriggered: if (topRow.width > 0) root.fitBar()
+    }
     readonly property var tView: tLoader.item
     FontLoader { id: hafsFont; source: Qt.resolvedUrl("../../../assets/quran/quran-hafs.ttf") }
     property var pageModel: null
@@ -791,14 +811,18 @@ FocusScope {
                 }
                 player: root.player
                 level: root.barLevel
+                onImplicitWidthChanged: barFit.restart()
                 reciterOpen: root.reciterOpen
                 onPlayRequested: root.playSelectedOrFirst()
                 onReciterToggled: root.reciterOpen = !root.reciterOpen
             }
 
         RowLayout {
+            id: topRow
             anchors.fill: parent
             spacing: 10
+            onWidthChanged: barFit.restart()
+            onImplicitWidthChanged: barFit.restart()
 
             QuranButton { icon: "close"; onClicked: root.closeRequested() }
             QuranButton {
