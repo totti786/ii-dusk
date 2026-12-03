@@ -45,6 +45,7 @@ Item {
     signal contextMenuRequested(real globalX, real globalY)
     signal renameCommitted(string newName)
     signal renameCancelled()
+    signal dragPrepared(bool copyMode)
     signal dragStarted(real winX, real winY, bool copyMode)
 
     readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
@@ -158,6 +159,8 @@ Item {
                 if (mouse.button === Qt.LeftButton && !root.renaming) {
                     pressX = mouse.x;
                     pressY = mouse.y;
+                    if (root.dragEnabled)
+                        root.dragPrepared((mouse.modifiers & Qt.ControlModifier) !== 0);
                 }
             }
             onPositionChanged: mouse => {

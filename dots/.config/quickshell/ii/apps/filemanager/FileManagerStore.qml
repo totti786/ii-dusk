@@ -126,6 +126,7 @@ QtObject {
     property bool dragInside: false
     property string dragTargetLabel: ""
 
+    signal dragChipRequested(int count, string label, bool copyMode)
     signal systemDragRequested(var paths)
     signal dragMoved(real winX, real winY, bool copyMode)
     signal dragDropped(real winX, real winY, bool copyMode)

@@ -114,6 +114,8 @@ ApplicationWindow {
         onDetailsVisibilityChanged: if (!store.detailsVisible) gcTimer.restart()
         onTypeToSearchRequested: ch => toolbar.focusSearchWithText(ch)
 
+        onDragChipRequested: (count, label, copyMode) => dragChip.prepare(count, label, copyMode)
+
         // A real system drag from the first pixels, so other programs and windows can take the files.
         // Drops back on this window come in through ownDrag below.
         onSystemDragRequested: paths => {
@@ -569,16 +571,87 @@ ApplicationWindow {
                 Drag.onDragFinished: {
                     nativeDrag.Drag.active = false;
                     nativeDrag.Drag.mimeData = ({});
+                    nativeDrag.Drag.imageSource = "";
                     store.cancelDrag();
                 }
             }
 
-            // Floating M3E Drag Ghost Pill (Phase 5)
+            // The picture that follows the cursor, in and out of the window. Drawn off screen and grabbed.
+            Rectangle {
+                id: dragChip
+                property int count: 1
+                property string label: ""
+                property bool copying: false
+                property var grab: null // the image lives as long as this does
+
+                function prepare(count: int, label: string, copying: bool): void {
+                    nativeDrag.Drag.imageSource = "";
+                    dragChip.count = count;
+                    dragChip.label = label;
+                    dragChip.copying = copying;
+                    dragChipTimer.restart();
+                }
+
+                x: -2000
+                y: -2000
+                implicitHeight: 40
+                implicitWidth: dragChipRow.implicitWidth + 24
+                width: implicitWidth
+                height: implicitHeight
+                radius: 20
+                color: dragChip.copying ? FileManagerStyle.colTertiaryContainer : FileManagerStyle.colPrimaryContainer
+
+                Timer {
+                    id: dragChipTimer
+                    interval: 1 // one turn for the new text to be laid out
+                    onTriggered: dragChip.grabToImage(result => {
+                        dragChip.grab = result;
+                        if (!nativeDrag.Drag.active)
+                            nativeDrag.Drag.imageSource = result.url;
+                    })
+                }
+
+                Row {
+                    id: dragChipRow
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 24
+                        height: 24
+                        radius: 12
+                        color: dragChip.copying ? FileManagerStyle.colTertiary : FileManagerStyle.colPrimary
+
+                        StyledText {
+                            anchors.centerIn: parent
+                            text: String(dragChip.count)
+                            font.pixelSize: 12
+                            font.weight: Font.Bold
+                            font.variableAxes: FileManagerStyle.axesDigits
+                            color: dragChip.copying ? FileManagerStyle.colOnTertiary : FileManagerStyle.colOnPrimary
+                        }
+                    }
+
+                    StyledText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(180, implicitWidth)
+                        elide: Text.ElideRight
+                        text: dragChip.label
+                        font.pixelSize: 13
+                        font.weight: Font.Bold
+                        font.variableAxes: FileManagerStyle.axesRound
+                        color: dragChip.copying ? FileManagerStyle.colOnTertiaryContainer : FileManagerStyle.colOnPrimaryContainer
+                    }
+                }
+            }
+
+            // Inside the window, says what letting go here would do, below the cursor's picture
             Rectangle {
                 id: dragGhost
-                visible: store.dragActive && store.dragInside
+                visible: store.dragActive && store.dragInside && store.dragTargetLabel.length > 0
                 x: Math.max(8, Math.min(windowSurface.width - width - 8, store.dragWindowX + 14))
-                y: Math.max(8, Math.min(windowSurface.height - height - 8, store.dragWindowY + 14))
+                y: Math.max(8, Math.min(windowSurface.height - height - 8, store.dragWindowY + 48))
                 implicitHeight: 40
                 implicitWidth: Math.min(280, dragGhostRow.implicitWidth + 24)
                 radius: 20

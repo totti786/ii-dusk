@@ -784,6 +784,14 @@ FocusScope {
     }
 
     // ── Drag-and-drop initiation & target hit-testing ───────────────────
+    /// On press, so the picture for the cursor is ready by the time the drag starts
+    function prepareItemDrag(item, copyMode: bool): void {
+        if (!item || !item.path || root.isTrash)
+            return;
+        const count = root.selMap[item.path] ? (root.selList ?? []).length : 1;
+        root.store.dragChipRequested(count, String(item.name ?? ""), copyMode);
+    }
+
     function startItemDrag(item, winX: real, winY: real, copyMode: bool): void {
         if (!item || !item.path || root.isTrash)
             return;
@@ -1616,6 +1624,7 @@ FocusScope {
                     onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                     onRenameCommitted: newName => root.commitRename(modelData, newName)
                     onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
+                    onDragPrepared: copyMode => root.prepareItemDrag(modelData, copyMode)
                     onDragStarted: (wx, wy, copyMode) => root.startItemDrag(modelData, wx, wy, copyMode)
                 }
             }
@@ -1746,6 +1755,7 @@ FocusScope {
                         onContextMenuRequested: (gx, gy) => root.openItemContextMenu(modelData, gx, gy)
                         onRenameCommitted: newName => root.commitRename(modelData, newName)
                         onRenameCancelled: root.store.setPane({ renaming: "" }, root.paneIndex)
+                        onDragPrepared: copyMode => root.prepareItemDrag(modelData, copyMode)
                         onDragStarted: (wx, wy, copyMode) => root.startItemDrag(modelData, wx, wy, copyMode)
                     }
                 }
