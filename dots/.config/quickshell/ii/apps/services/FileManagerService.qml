@@ -760,10 +760,7 @@ Singleton {
     }
 
     function openRcloneConfigTerminal(): void {
-        // The apps have no terminal setting, so the first one installed is used
-        Quickshell.execDetached(["bash", "-c",
-            'for t in "$TERMINAL" alacritty kitty foot; do command -v "$t" >/dev/null 2>&1 && exec "$t" -e bash -c "$1"; done',
-            "rclone-config", 'rclone config; echo; read -rp "Press Enter to close..."']);
+        root.openTerminalWithCommand('rclone config; echo; read -rp "Press Enter to close..."');
     }
 
     function _runExtraOp(pyCode: string, args, cb): void {

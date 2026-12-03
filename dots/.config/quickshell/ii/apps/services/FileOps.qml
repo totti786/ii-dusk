@@ -686,8 +686,31 @@ Singleton {
         }
     }
 
+    /// The terminal chosen in Settings, started in `dir`; the helper picks one when none is set
     function openTerminal(dir: string): void {
-        root.request("terminal", { dir: dir }, { error: m => root._fail(m) });
+        const chosen = String(Config.options?.apps?.terminal ?? "").trim();
+        if (chosen.length === 0) {
+            root.request("terminal", { dir: dir }, { error: m => root._fail(m) });
+            return;
+        }
+        // The setting may carry arguments ("kitty -1"), and a single-instance terminal
+        // ignores the working directory it is started in, so each one is told where to open
+        Quickshell.execDetached(["bash", "-c",
+            'd=$1; [ -d "$d" ] || d=$(dirname -- "$d"); [ -d "$d" ] || d=$HOME; cd -- "$d" || exit 1\n'
+            + 'read -r -a cmd <<< "$2"\n'
+            + 'for t in "${cmd[0]}" alacritty kitty foot wezterm ghostty konsole gnome-terminal xterm; do\n'
+            + '  command -v "$t" >/dev/null 2>&1 || continue\n'
+            + '  [ "$t" = "${cmd[0]}" ] || cmd=("$t")\n'
+            + '  case ${t##*/} in\n'
+            + '    kitty) exec "${cmd[@]}" --directory "$d" ;;\n'
+            + '    alacritty) exec "${cmd[@]}" --working-directory "$d" ;;\n'
+            + '    foot|ghostty) exec "${cmd[@]}" "--working-directory=$d" ;;\n'
+            + '    wezterm) exec "${cmd[@]}" start --cwd "$d" ;;\n'
+            + '    konsole) exec "${cmd[@]}" --workdir "$d" ;;\n'
+            + '    *) exec "${cmd[@]}" ;;\n'
+            + '  esac\n'
+            + 'done',
+            "open-terminal", dir, chosen]);
     }
 
     function setWallpaper(path: string): void {
