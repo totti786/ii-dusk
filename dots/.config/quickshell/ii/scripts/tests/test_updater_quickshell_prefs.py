@@ -83,6 +83,11 @@ class QuickshellPlanTest(unittest.TestCase):
         self.assertNotIn("ASKED", self.plan(fork="end4", OWNER="quickshell-git"))
         self.assertNotIn("ASKED", self.plan(OWNER="quickshell-ii-git"))
 
+    def test_another_fork_is_not_offered_a_newer_build(self):
+        out = self.plan(fork="end4", DUSK="abc1234", REMOTE="def5678ffff")
+        self.assertNotIn("ASKED", out)
+        self.assertIn("BUILD=false", out)
+
     def test_the_build_is_forced_from_the_aur(self):
         out = self.run_script("aur_dusk_build", DUSK="abc1234")
         self.assertIn("YAY -S --rebuild aur/quickshell-dusk-git", out)

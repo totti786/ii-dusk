@@ -89,9 +89,9 @@
 # quickshellRebuild is "ask" (default), "auto" or "never". The script only reads
 # them: a running shell would write over anything put there.
 #
-# apply, update and switch on Arch offer to rebuild quickshell-dusk-git when it
-# is behind its dusk branch or no longer matches the installed Qt, and for this
-# fork when another Quickshell is installed. With -y only a Qt mismatch rebuilds
+# apply, update and switch on Arch offer to rebuild quickshell-dusk-git when it no
+# longer matches the installed Qt, and on this fork when it is behind its dusk
+# branch or another Quickshell is installed. With -y only a Qt mismatch rebuilds
 # unless the preference is "auto".
 #
 # On Arch, `install` selects the AUR quickshell-dusk-git package: the base
@@ -2402,7 +2402,7 @@ plan_quickshell() {
         if have quickshell && ! quickshell --private-check-compat >>"$LOG_FILE" 2>&1; then
             reason="it does not match the installed Qt"
             urgent=true
-        else
+        elif [[ "$fork" == dusk || "$fork" == local ]]; then
             have_sha="$(pacman -Q quickshell-dusk-git 2>/dev/null | sed -nE 's/.*\.g([0-9a-f]+)-[0-9.]+$/\1/p')"
             remote_sha="$(GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote "$QS_DUSK_REPO" refs/heads/dusk 2>>"$LOG_FILE" | cut -f1 || true)"
             [[ -n "$have_sha" && -n "$remote_sha" && "$remote_sha" != "$have_sha"* ]] &&
