@@ -3914,7 +3914,9 @@ agree_plan() {
     local answer=yes
     if [[ "$CONFIRMED" != true || "$choosable" == true || "$edits" == true ]]; then
         if [[ "$edits" == true ]]; then
-            answer="$(ui_plan "Go ahead? This replaces ${#LOCAL_EDITS[@]} files changed here; a backup is kept." no "$choosable")"
+            local files="${#LOCAL_EDITS[@]} files"
+            ((${#LOCAL_EDITS[@]} == 1)) && files="1 file"
+            answer="$(ui_plan "Go ahead? This replaces $files changed here; a backup is kept." no "$choosable")"
         else
             answer="$(ui_plan "Go ahead?" yes "$choosable")"
         fi

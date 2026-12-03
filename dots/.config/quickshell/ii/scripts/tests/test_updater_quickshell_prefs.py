@@ -180,6 +180,14 @@ echo "rc=$rc hypr=$OPT_HYPR build=${{HELPERS_TO_BUILD[*]}} skip=$SKIP_DEPS reset
         self.assertIn("rc=1", self.agree("yes", edits))
         self.assertIn("rc=0", self.agree("yes", edits + "OPT_FORCE=true;"))
 
+    def test_a_handover_is_a_yes_only_from_a_copy_that_had_asked(self):
+        self.assertIn("true", self.run_script('echo $CONFIRMED', II_SETUP_HANDOFF="1"))
+        self.assertIn("false", self.run_script('echo $CONFIRMED', II_SETUP_HANDOFF="1", II_SETUP_UNCONFIRMED="1"))
+
+    def test_an_earlier_yes_does_not_cover_local_edits(self):
+        out = self.agree("no", "CONFIRMED=true; LOCAL_BASE=true; LOCAL_EDITS=(a.qml);")
+        self.assertIn("rc=2", out)
+
     def test_preferences_keep_false_apart_from_unset(self):
         out = self.run_script('echo "[$(read_pref replaceHyprConfig)][$(read_pref missing)]"',
                               update={"replaceHyprConfig": False})
