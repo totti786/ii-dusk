@@ -151,6 +151,35 @@ find_local_edits "$l" "$s" ""; echo "$LOCAL_BASE ${LOCAL_EDITS[*]}" """
 find_local_edits "$l" "$s" ""; edits_at_risk && echo risk || echo "$LOCAL_BASE" """
         self.assertEqual(self.run_script(body).split(), ["false"])
 
+    def agree(self, answer, setup="", confirm="y"):
+        body = f"""STAGE_DIR="$HOME/stage"; {setup}
+ui_plan() {{ echo "PLANNED $2 $3" >&2; echo {answer}; }}
+sudo_prime() {{ echo SUDO; }}
+rc=0; agree_plan dusk/dev || rc=$?
+echo "rc=$rc hypr=$OPT_HYPR build=${{HELPERS_TO_BUILD[*]}} skip=$SKIP_DEPS reset=$RESET_ANSWER hook=$HOOK_ANSWER" """
+        return self.run_script(body, answer=confirm)
+
+    EXTRAS = 'PLAN_HYPR=true; PLAN_PACKAGES=(jq); HELPERS_TO_BUILD=(x); PLAN_RESET=true; PLAN_HOOK=outdated;'
+
+    def test_one_yes_accepts_the_plan_but_never_resets(self):
+        out = self.agree("yes", self.EXTRAS)
+        self.assertIn("rc=0 hypr=true build=x skip=false reset=no hook=yes", out)
+        self.assertNotIn("ASKED", out)
+        self.assertIn("SUDO", out)
+
+    def test_choosing_asks_about_each(self):
+        out = self.agree("choose", self.EXTRAS, confirm="n")
+        self.assertEqual(out.count("ASKED"), 5)
+        self.assertIn("rc=0 hypr=false build= skip=true reset=no hook=no", out)
+
+    def test_no_cancels(self):
+        self.assertIn("rc=2", self.agree("no"))
+
+    def test_unattended_local_edits_need_force(self):
+        edits = "OPT_ASSUME_YES=true; LOCAL_BASE=true; LOCAL_EDITS=(a.qml);"
+        self.assertIn("rc=1", self.agree("yes", edits))
+        self.assertIn("rc=0", self.agree("yes", edits + "OPT_FORCE=true;"))
+
     def test_preferences_keep_false_apart_from_unset(self):
         out = self.run_script('echo "[$(read_pref replaceHyprConfig)][$(read_pref missing)]"',
                               update={"replaceHyprConfig": False})

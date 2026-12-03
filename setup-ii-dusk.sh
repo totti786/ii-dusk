@@ -82,6 +82,12 @@
 # `install` also makes Alacritty the terminal, in place of the base's kitty: it
 # is one of the core packages, and kitty is the fallback when it is missing.
 #
+# apply, install, update and switch fetch first, then show one plan (files changed
+# here, helpers, packages, Quickshell, Hyprland, the Qt hook) and ask once; "c"
+# there asks about each. Files changed here since the last deploy make the answer
+# default to no, and an unattended run stops over them unless given --force. Only
+# read access to crash dumps is asked separately.
+#
 # Saved preferences are the `update` keys of config.json, edited in Settings >
 # About; flags win over them, and a missing key or no jq means the default.
 # helperSource "download" (default) fetches published helpers without asking and
@@ -279,6 +285,16 @@ OPT_LOG=true
 LOG_FILE="$DEFAULT_LOG_FILE"
 LOG_READY=false
 PASSTHRU_ARGS=()
+# The plan: what a deployment found to do, decided before anything changes
+PLANNING=false     # planners record instead of asking
+QS_DUSK_ASK=""     # why quickshell-dusk-git would be rebuilt, when it is a choice
+PLAN_PACKAGES=()   # missing core packages
+PLAN_HYPR=false    # the Hyprland config is a choice this run
+PLAN_RESET=false   # config.json could be reset
+PLAN_HOOK=""       # missing | outdated: the pacman Qt hook
+SKIP_DEPS=false
+RESET_ANSWER=""    # yes | no, once decided
+HOOK_ANSWER=""
 DEPS_ACTION=""       # deps: "" (table, then pick) | list | add | remove
 DEPS_IDS=""          # deps: comma-separated feature ids
 DEPS_PRECONFIRMED=false
@@ -306,8 +322,10 @@ CACHE_LOCK_FD=""
 # environment so the shell started at the end does not pass it on to the next
 # update.
 HANDED_OVER="${II_SETUP_HANDOFF:-}"
-unset II_SETUP_HANDOFF
-[[ -n "$HANDED_OVER" ]] && CONFIRMED=true
+# An older copy asked before it fetched, so its handover is a yes. This one asks
+# after, and says so when it hands over before the question.
+[[ -n "$HANDED_OVER" && -z "${II_SETUP_UNCONFIRMED:-}" ]] && CONFIRMED=true
+unset II_SETUP_HANDOFF II_SETUP_UNCONFIRMED
 
 #══════════════════════════════════════════════════════════════════════════════
 # UI layer
@@ -1778,13 +1796,9 @@ plan_helper_rebuild() {
     local count=${#compile[@]}
     ((count > 0)) || return 0
     ui_note "Compiled here: an update replaces their sources, not the binary."
-    # Default yes: the reason they are listed is that they are behind or wanted, and
-    # saying yes costs little against a helper that stays wrong.
-    if ui_confirm "Build $count helper$( ((count == 1)) || printf 's') here? About a minute each." yes; then
-        HELPERS_TO_BUILD+=("${compile[@]}")
-    else
-        ui_note "Left as they are. Settings can install them later."
-    fi
+    # Part of the plan: they are behind or wanted, and building costs little
+    # against a helper that stays wrong.
+    HELPERS_TO_BUILD+=("${compile[@]}")
     return 0
 }
 
@@ -1814,11 +1828,14 @@ offer_qt_hook() {
     local shipped
     shipped="$(qt_hook_stamp "$1")"
     [[ -f "$declined" && "$(<"$declined")" == "$shipped" ]] && return 0
+    [[ "$HOOK_ANSWER" == no ]] && return 0
     [[ "$OPT_ASSUME_YES" == true || ! -t 0 ]] && {
         ui_note "Recommended: Settings > System Health can install a pacman hook that warns when Quickshell needs a rebuild for a new Qt."
         return 0
     }
-    if [[ "$status" == outdated ]]; then
+    if [[ "$HOOK_ANSWER" == yes ]]; then
+        :
+    elif [[ "$status" == outdated ]]; then
         if ! ui_confirm "Update the pacman hook that checks Quickshell after Qt updates?" yes; then
             decline_qt_hook "$shipped"
             return 0
@@ -2613,6 +2630,8 @@ plan_quickshell() {
                 ui_note "Not rebuilt unattended. Later: $CLI_NAME quickshell rebuild"
                 return 0
             }
+        elif [[ "$PLANNING" == true ]]; then
+            QS_DUSK_ASK="$reason"
         elif ! ui_confirm "Rebuild quickshell-dusk-git from the AUR? A few minutes." yes; then
             ui_note "Later: $CLI_NAME quickshell rebuild"
             return 0
@@ -3416,6 +3435,7 @@ self_update() {
     # exec skips the EXIT trap, which would have removed it.
     rm -rf "$CLONE_DIR"
     ui_info "Updater" "changed upstream — continuing on the new one"
+    [[ "$CONFIRMED" == true ]] || export II_SETUP_UNCONFIRMED=1
     II_SETUP_HANDOFF="$((START_US + PROMPT_US))" exec bash "$MIRROR_DIR/$SCRIPT_SELF" "${ORIGINAL_ARGS[@]}"
 }
 
@@ -3798,6 +3818,152 @@ install_matugen_config() {
     return 0
 }
 
+# ── The plan ─────────────────────────────────────────────────────────────────
+
+# plan_extras <verb> <repo_root> <prev_fork> <fork>
+plan_extras() {
+    local verb="$1" repo_root="$2" prev_fork="$3" fork="$4"
+    PLAN_PACKAGES=()
+    PLAN_HYPR=false
+    PLAN_RESET=false
+    PLAN_HOOK=""
+    if deps_available "$STAGE_DIR"; then
+        mapfile -t PLAN_PACKAGES < <(deps_run "$STAGE_DIR" plan --tier required 2>>"$LOG_FILE" |
+            awk -F'\t' '$1 == "repo" || $1 == "aur" { print $3 }' || true)
+    fi
+    if [[ -z "$OPT_HYPR" && -n "$repo_root" && -d "$repo_root/dots/.config/hypr" ]]; then
+        case "$(read_pref replaceHyprConfig)" in
+        true) OPT_HYPR=true ;;
+        false) OPT_HYPR=false ;;
+        *) PLAN_HYPR=true ;;
+        esac
+    fi
+    [[ "$verb" == switch && "$prev_fork" != "$fork" && -z "$OPT_KEEP_CONFIG" && -f "$BASE_CONFIG_FILE" ]] &&
+        PLAN_RESET=true
+    local hook="$STAGE_DIR/scripts/quickshell-guard/install-hook.sh" status declined
+    [[ -f "$hook" ]] || return 0
+    status="$(bash "$hook" status 2>/dev/null || true)"
+    declined="$SETUP_STATE_DIR/qt-hook-declined"
+    [[ "$status" == missing || "$status" == outdated ]] || return 0
+    [[ -f "$declined" && "$(<"$declined")" == "$(qt_hook_stamp "$STAGE_DIR")" ]] && return 0
+    PLAN_HOOK="$status"
+}
+
+show_plan() {
+    local with="$1"
+    show_local_edits
+    ui_frame_open "Plan"
+    ui_kv "replace" "$(tilde "$TARGET_DIR") with $with"
+    ((${#HELPERS_TO_FETCH[@]} > 0)) && ui_kv "download" "${HELPERS_TO_FETCH[*]}"
+    ((${#HELPERS_TO_BUILD[@]} > 0)) && ui_kv "build here" "${HELPERS_TO_BUILD[*]} (about a minute each)"
+    ((${#PLAN_PACKAGES[@]} > 0)) && ui_kv "install" "${PLAN_PACKAGES[*]}"
+    [[ "$QS_DUSK_BUILD" == true ]] && ui_kv "rebuild" "quickshell-dusk-git, a few minutes"
+    if [[ "$OPT_HYPR" == true || "$PLAN_HYPR" == true ]]; then
+        ui_kv "Hyprland" "this fork's config, changed files backed up"
+    fi
+    [[ "$PLAN_RESET" == true ]] &&
+        ui_kv "config.json" "$([[ "$OPT_ASSUME_YES" == true ]] && printf 'reset, a backup kept' || printf 'kept')"
+    [[ -n "$PLAN_HOOK" && "$OPT_ASSUME_YES" != true ]] &&
+        ui_kv "pacman hook" "$([[ "$PLAN_HOOK" == outdated ]] && printf 'update' || printf 'install') the Qt check"
+    ui_frame_close
+}
+
+# ui_plan <question> <yes|no> <choosable> — prints yes, no or choose.
+ui_plan() {
+    if [[ ! -t 0 ]]; then
+        ui_die "Confirmation required" "stdin is not a terminal — re-run with --yes"
+    fi
+    local hint='(y/N)' reply asked_us
+    [[ "$2" == yes ]] && hint='(Y/n)'
+    [[ "$3" == true ]] && hint="${hint%)}, c to choose)"
+    ui_clear_line >&2
+    printf '  %s%-*s%s %s %s%s%s ' "$C_WARN" "$G_W" "$G_WARN" "$C_RST" "$1" "$C_SUB" "$hint" "$C_RST" >&2
+    asked_us="$(ui_now_us)"
+    [[ "$UI_TTY" == true ]] && printf '\033[?25h' >&2
+    read -r reply || reply=""
+    [[ "$UI_TTY" == true ]] && printf '\033[?25l' >&2
+    printf '\n' >&2
+    case "$reply" in
+    [Yy]) printf 'yes' ;;
+    [Cc]) [[ "$3" == true ]] && printf 'choose' || printf 'no' ;;
+    "") printf '%s' "$2" ;;
+    *) printf 'no' ;;
+    esac
+}
+
+# agree_plan <what is deployed> — one question for the whole run. 0 go, 2 cancelled,
+# 1 refused: unattended, and files changed here would be lost.
+agree_plan() {
+    local edits=false
+    edits_at_risk && edits=true
+    show_plan "$1"
+    if [[ "$OPT_ASSUME_YES" == true ]]; then
+        if [[ "$edits" == true && "$OPT_FORCE" != true ]]; then
+            ui_fail "Local changes" "not replaced unattended; run again without --yes, or add --force"
+            return 1
+        fi
+        return 0
+    fi
+
+    local choosable=false
+    if ((${#HELPERS_TO_BUILD[@]} + ${#PLAN_PACKAGES[@]} > 0)) || [[ -n "$QS_DUSK_ASK$PLAN_HOOK" ||
+        "$PLAN_HYPR" == true || "$PLAN_RESET" == true ]]; then
+        choosable=true
+    fi
+    # An older copy or "Redeploy anyway" already said yes to replacing, and no more.
+    local answer=yes
+    if [[ "$CONFIRMED" != true || "$choosable" == true || "$edits" == true ]]; then
+        if [[ "$edits" == true ]]; then
+            answer="$(ui_plan "Go ahead? This replaces ${#LOCAL_EDITS[@]} files changed here; a backup is kept." no "$choosable")"
+        else
+            answer="$(ui_plan "Go ahead?" yes "$choosable")"
+        fi
+    fi
+    [[ "$answer" == no ]] && return 2
+
+    if [[ "$answer" == choose ]]; then
+        if [[ "$edits" == true ]]; then
+            ui_confirm "Replace the files changed here? A backup is kept." || return 2
+        fi
+        if [[ "$PLAN_HYPR" == true ]]; then
+            ui_confirm "Install this fork's Hyprland config? (recommended)" yes && OPT_HYPR=true || OPT_HYPR=false
+        fi
+        if ((${#HELPERS_TO_BUILD[@]} > 0)); then
+            ui_confirm "Build ${HELPERS_TO_BUILD[*]} here?" yes || HELPERS_TO_BUILD=()
+        fi
+        if ((${#PLAN_PACKAGES[@]} > 0)); then
+            ui_confirm "Install ${PLAN_PACKAGES[*]}?" yes || SKIP_DEPS=true
+        fi
+        if [[ -n "$QS_DUSK_ASK" ]]; then
+            ui_confirm "Rebuild quickshell-dusk-git from the AUR?" yes || QS_DUSK_BUILD=false
+        fi
+        if [[ "$PLAN_RESET" == true ]]; then
+            ui_confirm "Reset config.json? A backup is kept." && RESET_ANSWER=yes || RESET_ANSWER=no
+        fi
+        if [[ -n "$PLAN_HOOK" ]]; then
+            if ui_confirm "$([[ "$PLAN_HOOK" == outdated ]] && printf 'Update' || printf 'Install') the pacman Qt hook?" yes; then
+                HOOK_ANSWER=yes
+            else
+                HOOK_ANSWER=no
+                decline_qt_hook "$(qt_hook_stamp "$STAGE_DIR")"
+            fi
+        fi
+    else
+        [[ "$PLAN_HYPR" == true ]] && OPT_HYPR=true
+        # A reset loses settings, so only choosing it does that.
+        [[ "$PLAN_RESET" == true ]] && RESET_ANSWER=no
+        [[ -n "$PLAN_HOOK" ]] && HOOK_ANSWER=yes
+    fi
+
+    [[ "$SKIP_DEPS" == true ]] || DEPS_PRECONFIRMED=true
+    # Asked now, so nothing later stops for the password.
+    if [[ "$QS_DUSK_BUILD" == true || "$HOOK_ANSWER" == yes ]] ||
+        { [[ "$SKIP_DEPS" != true ]] && ((${#PLAN_PACKAGES[@]} > 0)); }; then
+        sudo_prime || true
+    fi
+    return 0
+}
+
 # apply_config <url> <branch> <fork_id> <verb>
 #
 # Prints the banner itself unless the caller already did (install does, before
@@ -3880,15 +4046,6 @@ apply_config() {
         fi
     fi
 
-    if [[ "$OPT_ASSUME_YES" != true && "$CONFIRMED" != true ]]; then
-        local with="$fork/$branch"
-        [[ -n "$LOCAL_SRC" ]] && with="$(tilde "$LOCAL_SRC")"
-        ui_confirm "Replace $(tilde "$TARGET_DIR") with $with?" yes || {
-            ui_info "Cancelled"
-            return 0
-        }
-    fi
-
     mkdir -p "$QS_DIR"
     # Not created yet: the source tree is renamed onto this path when it can be.
     STAGE_DIR="$QS_DIR/.ii-stage-$$-$RANDOM"
@@ -3944,41 +4101,42 @@ apply_config() {
     chmod 0755 "$STAGE_DIR"
     ui_ok "Staged" "$carried protected file$([[ "$carried" == "1" ]] || printf 's') carried"
 
-    # Whatever -y or an earlier yes covered, it did not cover losing these.
-    find_local_edits "$TARGET_DIR" "$STAGE_DIR" "$ii_rel"
-    show_local_edits
-    if edits_at_risk; then
-        if [[ "$OPT_ASSUME_YES" == true ]]; then
-            [[ "$OPT_FORCE" == true ]] || {
-                ui_fail "Local changes" "not replaced unattended; run again without --yes, or add --force"
-                return 1
-            }
-        elif ! ui_confirm "Replace these local changes? A backup is kept."; then
-            ui_info "Cancelled" "nothing was changed"
-            return 0
-        fi
-    fi
     if have python3; then
         tree_files manifest "$STAGE_DIR" >"$STAGE_DIR/.active-manifest" 2>>"$LOG_FILE" ||
             rm -f "$STAGE_DIR/.active-manifest"
     fi
 
-    # Built here, before the swap: a few seconds each, and the shell then starts
-    # on C++ helpers that match the QML it runs.
-    native_helpers_step "$TARGET_DIR" "$STAGE_DIR"
-
-    # Asked here, while the shell is still up and the user is still reading, and
-    # acted on after it comes back. The staged tree is the right thing to ask:
-    # new sources, and the binaries that were just carried onto them.
+    # Everything this run would do, worked out while nothing has changed, then
+    # asked about once.
+    find_local_edits "$TARGET_DIR" "$STAGE_DIR" "$ii_rel"
+    PLANNING=true
     plan_helper_rebuild "$STAGE_DIR"
     # install chose its Quickshell before getting here.
     [[ "$verb" == install ]] || plan_quickshell "$fork"
+    plan_extras "$verb" "$repo_root" "$prev_fork" "$fork"
+    PLANNING=false
+    local with="$fork/$branch"
+    [[ -n "$LOCAL_SRC" ]] && with="$(tilde "$LOCAL_SRC")"
+    local agreed=0
+    agree_plan "$with" || agreed=$?
+    case "$agreed" in
+    0) ;;
+    2)
+        ui_info "Cancelled" "nothing was changed"
+        return 0
+        ;;
+    *) return 1 ;;
+    esac
+
+    # Built here, before the swap: a few seconds each, and the shell then starts
+    # on C++ helpers that match the QML it runs.
+    native_helpers_step "$TARGET_DIR" "$STAGE_DIR"
 
     ui_section "Deploy"
 
     # Installed now rather than after the restart: the shell probes for most of
     # these once, when it starts, and would come up thinking they are missing.
-    deps_required_step "$STAGE_DIR"
+    [[ "$SKIP_DEPS" == true ]] || deps_required_step "$STAGE_DIR"
 
     # Before the restart below, so the shell comes back on the new build and its
     # start guard finds nothing to offer. The old shell keeps running meanwhile:
@@ -4148,7 +4306,8 @@ handle_base_config() {
     fi
 
     if [[ "$OPT_ASSUME_YES" != true ]]; then
-        ui_confirm "Reset $(tilde "$BASE_CONFIG_FILE")? A backup is kept." || {
+        [[ "$RESET_ANSWER" == yes ]] ||
+            { [[ -z "$RESET_ANSWER" ]] && ui_confirm "Reset $(tilde "$BASE_CONFIG_FILE")? A backup is kept."; } || {
             ui_ok "Config" "kept the existing one"
             return 0
         }
