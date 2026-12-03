@@ -415,6 +415,22 @@ Item {
         });
     }
 
+    function mountIso(v: var): void {
+        const sel = root.selection(v);
+        if (sel.length !== 1)
+            return;
+        const pane = v.paneIndex;
+        FileManagerService.mountIso(sel[0].path, res => {
+            if (res && res.ok) {
+                root.store.showToast(res.mount ? `${Translation.tr("Mounted")} → ${res.mount}` : Translation.tr("ISO attached"), "album", "", null);
+                if (res.mount)
+                    root.store.navigate(res.mount, pane);
+            } else {
+                root.store.showToast(String(res?.error ?? Translation.tr("Failed to mount ISO")), "error", "", null);
+            }
+        });
+    }
+
     function checksums(v: var): void {
         const sel = root.selection(v);
         if (sel.length !== 1 || sel[0].isDir) {
@@ -685,6 +701,8 @@ Item {
                 list.push({ id: "openWith", text: Translation.tr("Other application…"), icon: "more_horiz" });
                 m.push({ text: Translation.tr("Open with"), icon: "apps", submenu: list });
             }
+            if (single && !entry.isDir && !v.isTrash && /\.iso$/i.test(entry.name))
+                m.push({ id: "mountIso", text: Translation.tr("Mount ISO image"), icon: "album" });
             if (single && entry.isDir) {
                 m.push({ id: "newTab", text: Translation.tr("Open in new tab"), icon: "tab" });
                 if (peer.length > 0)
@@ -964,6 +982,7 @@ Item {
         case "newTab": root.store.newTab(sel[0].path); break;
         case "otherPane": root.store.navigate(sel[0].path, v.paneIndex === 0 ? 1 : 0); break;
         case "openWith": root.openWithDialog(v); break;
+        case "mountIso": root.mountIso(v); break;
         case "execOn": FileOps.setExecutable(root.paths(v), true); break;
         case "execOff": FileOps.setExecutable(root.paths(v), false); break;
         case "quickShare": root.quickShare(root.paths(v)); break;

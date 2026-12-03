@@ -23269,5 +23269,9 @@
     "Open Quick Share on the phone and let it receive from everyone, then pick it from the device list.": "افتح Quick Share على الهاتف واسمح له بالاستقبال من الجميع، ثم اختره من قائمة الأجهزة.",
   "Text file": "ملف نصي",
   "Markdown note": "ملاحظة Markdown",
-  "Python script": "سكربت Python"
+  "Python script": "سكربت Python",
+  "Mount ISO image": "ضمّ صورة ISO",
+  "Mounted": "تم الضم",
+  "ISO attached": "تم إرفاق صورة ISO",
+  "Failed to mount ISO": "تعذّر ضم صورة ISO"
 }
