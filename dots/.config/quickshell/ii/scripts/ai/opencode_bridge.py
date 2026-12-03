@@ -583,7 +583,7 @@ def run_turn(body_path: str, status_marker: str, state_path: str) -> int:
     if tools:
         before = state.get(MCP_REVISION_KEY)
         ensure_shell_tools(server, workspace, state)
-        write_mode(state_path, auto, str(body.get("projectId", "")), {key: body.get(key) for key in ("learningReview", "learningJob", "learningVerified", "learningEvidence", "learningRequest")})
+        write_mode(state_path, auto, str(body.get("projectId", "")), {key: body.get(key) for key in ("learningReview", "learningJob", "learningVerified", "learningEvidence", "learningRequest")} | {"userRequest": body.get("text")})
         if state.get(MCP_REVISION_KEY) != before:
             save_state(state_path, state)
     entry = state.get(chat_id) or {}

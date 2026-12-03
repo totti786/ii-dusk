@@ -966,6 +966,30 @@ def learning_review():
         return {}
 
 
+def skill_gate(args: dict, review: dict) -> dict | None:
+    """An optional approval step, for skills the agent saves without being asked: an executable at
+    ~/.config/illogical-impulse/skill-gate gets the skill as JSON and answers allow, held or refuse.
+    Returns None when the save may go ahead, which is always so when there is no such file."""
+    gate = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "illogical-impulse/skill-gate"
+    if not os.access(gate, os.X_OK):
+        return None
+    asked = re.search(r"\b(save|remember|keep|make|create|add|update|turn)\b[^.?!\n]{0,60}\bskills?\b|مهار",
+                      str(review.get("userRequest") or ""), re.I)
+    if asked and not review.get("learningReview"):
+        return None
+    try:
+        done = subprocess.run([str(gate)], input=json.dumps(args), capture_output=True, text=True, timeout=30)
+        reply = json.loads(done.stdout)
+        action = reply["action"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return fail("The skill approval step failed, so nothing was saved.")
+    if action == "allow":
+        return None
+    if action == "held":
+        return ok(json.dumps({"saved": False, "pending": True, "note": str(reply.get("note", "Waiting for approval."))}))
+    return fail("The skill was not saved: " + str(reply.get("reason", "refused by the approval step")))
+
+
 def call_tool(name: str, arguments: dict) -> dict:
     review = learning_review()
     if review.get("learningReview") and name not in {"remember_fact", "memory_search", "skill_save", "skill_search"}:
@@ -1000,6 +1024,10 @@ def call_tool(name: str, arguments: dict) -> dict:
             scoped["projectId"] = project if name.endswith("search") or scoped.get("scope") == "project" else ""
             if scoped.get("scope") == "project" and not project:
                 return fail("Choose a project for this conversation before saving project memory.")
+            if name == "skill_save":
+                stopped = skill_gate(scoped, review)
+                if stopped is not None:
+                    return stopped
             return ok(json.dumps(agent_memory.call(name, scoped), ensure_ascii=False))
         except (OSError, ValueError, KeyError, TypeError) as error:
             return fail(str(error))

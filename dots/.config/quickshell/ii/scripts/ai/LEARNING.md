@@ -31,6 +31,14 @@ and errors are visible in Settings. Failed reviews have a bounded retry policy
 and do not spin indefinitely. Reviews cannot recursively enqueue more reviews.
 The newest 100 completed/skipped jobs are retained as an audit trail.
 
+## Optional approval step
+
+If `~/.config/illogical-impulse/skill-gate` is an executable, skills the agent saves without being asked
+(from the post-task review, or on its own during a task) are first piped to it as JSON. It answers
+`{"action": "allow"}`, `{"action": "held", "note": ".."}` or `{"action": "refuse", "reason": ".."}`; a
+gate that fails saves nothing. A save the user asked for ("save this as a skill") goes straight through,
+as do the sidebar's native tool calls, which already show an approval card. Without the file, nothing changes.
+
 ## Controls and review
 
 Open **AI Assistant → Context & Memory**:

@@ -41,6 +41,7 @@ def main():
     request = json.loads((directory / "request.json").read_text())
     os.environ["II_AGENT_PROJECT"] = str(request.get("projectId", ""))
     mcp.LEARNING_REVIEW = {key: request.get(key) for key in ("learningReview", "learningJob", "learningVerified", "learningEvidence", "learningRequest")}
+    mcp.LEARNING_REVIEW["userRequest"] = request.get("text")
     enabled = set(request.get("tools", [])) & mcp.TOOL_NAMES
     mcp.TOOLS = [tool for tool in mcp.TOOLS if tool["name"] in enabled]
     mcp.TOOL_NAMES = enabled

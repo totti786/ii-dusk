@@ -22,6 +22,10 @@ class Sandbox(unittest.TestCase):
     """A fake home, so no test touches the real one."""
 
     def setUp(self):
+        # never consult an approval gate installed on this machine
+        isolated = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "/nonexistent"})
+        isolated.start()
+        self.addCleanup(isolated.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = os.path.realpath(self.tmp.name)
