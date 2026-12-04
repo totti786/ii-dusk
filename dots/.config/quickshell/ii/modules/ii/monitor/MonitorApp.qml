@@ -43,8 +43,9 @@ Scope {
     }
 
     // The full-screen presentation, built only while it is open
-    Loader {
-        active: GlobalStates.monitorOpen && GlobalStates.monitorOverlay
+    OverlayLoader {
+        wanted: GlobalStates.monitorOpen && GlobalStates.monitorOverlay
+        replaced: GlobalStates.monitorOpen && !GlobalStates.monitorOverlay
         sourceComponent: MonitorOverlay {
             onCloseRequested: root.requestClose()
         }

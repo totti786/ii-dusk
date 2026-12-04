@@ -7,6 +7,7 @@ import Quickshell.Hyprland
 
 import qs
 import qs.modules.common
+import qs.modules.common.widgets
 import "QuranQcf.js" as Qcf
 
 /**
@@ -52,8 +53,9 @@ Scope {
         }
     }
 
-    Loader {
-        active: GlobalStates.quranOpen && !GlobalStates.quranWindowed
+    OverlayLoader {
+        wanted: GlobalStates.quranOpen && !GlobalStates.quranWindowed
+        replaced: GlobalStates.quranOpen && GlobalStates.quranWindowed
         sourceComponent: QuranOverlay {
             player: quranPlayer
             downloads: quranDownloads

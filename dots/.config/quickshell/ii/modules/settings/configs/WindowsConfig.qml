@@ -469,6 +469,46 @@ Item {
             }
         }
 
+        ContentSection {
+            title: Translation.tr("Overlay animation")
+            icon: "layers"
+
+            ContentSubsection {
+                title: Translation.tr("How full-screen overlays open and close")
+                icon: "animation"
+                Layout.fillWidth: true
+
+                ConfigSelectionArray {
+                    currentValue: Config.options.appearance.overlayAnimation.style
+                    onSelected: newValue => Config.options.appearance.overlayAnimation.style = newValue
+                    options: [
+                        { displayName: Translation.tr("Fade and scale"), icon: "zoom_in_map", value: "fadeScale" },
+                        { displayName: Translation.tr("Fade"), icon: "gradient", value: "fade" },
+                        { displayName: Translation.tr("Rise"), icon: "north", value: "rise" },
+                        { displayName: Translation.tr("Slide"), icon: "vertical_align_top", value: "slide" },
+                        { displayName: Translation.tr("Zoom out"), icon: "zoom_out_map", value: "zoomOut" },
+                        { displayName: Translation.tr("Bounce"), icon: "airwave", value: "bounce" },
+                        { displayName: Translation.tr("None"), icon: "block", value: "none" }
+                    ]
+                }
+            }
+
+            ConfigSlider {
+                buttonIcon: "timer"
+                text: Translation.tr("Opening duration")
+                enabled: Config.options.appearance.overlayAnimation.style !== "none"
+                from: 100
+                to: 600
+                stepSize: 10
+                stopIndicatorValues: []
+                usePercentTooltip: false
+                badgeText: `${Math.round(value)} ms`
+                tooltipContent: badgeText
+                value: Config.options.appearance.overlayAnimation.durationMs
+                onMoved: Config.options.appearance.overlayAnimation.durationMs = Math.round(value)
+            }
+        }
+
         // ── Alt+Tab, with its own preview ───────────────────────────────────
         WindowsSwitcherPreview {
             id: switcherHero

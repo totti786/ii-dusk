@@ -14,11 +14,12 @@ import "deck"
 Scope {
     id: root
 
-    Loader {
+    OverlayLoader {
         id: wallpaperSelectorLoader
         // The island draws the picker itself when it owns it; two surfaces showing the
         // same browser is the duplicate-surface bug. See IslandPolicy.ownsWallpaper.
-        active: GlobalStates.wallpaperSelectorOpen && !GlobalStates.islandOwnsWallpaper
+        wanted: GlobalStates.wallpaperSelectorOpen && !GlobalStates.islandOwnsWallpaper
+        replaced: GlobalStates.wallpaperSelectorOpen && GlobalStates.islandOwnsWallpaper
 
         sourceComponent: Config.options.wallpaperSelector.style === "deck" ? deckComponent : gridComponent
 
@@ -44,7 +45,17 @@ Scope {
                 exclusionMode: ExclusionMode.Ignore
                 WlrLayershell.namespace: "quickshell:wallpaperSelector"
                 WlrLayershell.layer: WlrLayer.Overlay
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+                WlrLayershell.keyboardFocus: panelWindow.presented ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+                /// False while the picker animates away; `dismissed()` follows
+                property bool presented: true
+                signal dismissed()
+                onPresentedChanged: {
+                    if (panelWindow.presented)
+                        GlobalFocusGrab.addDismissable(panelWindow);
+                    else
+                        GlobalFocusGrab.removeDismissable(panelWindow);
+                }
                 color: "transparent"
     
                 anchors.top: true
@@ -53,7 +64,7 @@ Scope {
                 }
     
                 mask: Region {
-                    item: content
+                    item: panelWindow.presented ? content : null
                 }
     
                 implicitHeight: Appearance.sizes.wallpaperSelectorHeight
@@ -76,10 +87,16 @@ Scope {
                     }
                 }
     
-                WallpaperSelectorContent {
-                    id: content
-                    anchors {
-                        fill: parent
+                OverlayStage {
+                    anchors.fill: parent
+                    open: panelWindow.presented
+                    onClosed: panelWindow.dismissed()
+
+                    WallpaperSelectorContent {
+                        id: content
+                        anchors {
+                            fill: parent
+                        }
                     }
                 }
             }

@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 
 import qs
+import qs.modules.common.widgets
 
 /**
  * The poetry reader: its lifecycle and its ways in. Same shape as the Quran reader, the open
@@ -14,8 +15,9 @@ import qs
 Scope {
     id: root
 
-    Loader {
-        active: GlobalStates.diwanOpen && !GlobalStates.diwanWindowed
+    OverlayLoader {
+        wanted: GlobalStates.diwanOpen && !GlobalStates.diwanWindowed
+        replaced: GlobalStates.diwanOpen && GlobalStates.diwanWindowed
         sourceComponent: DiwanOverlay {
             onCloseRequested: GlobalStates.diwanOpen = false
             onWindowRequested: GlobalStates.diwanWindowed = true

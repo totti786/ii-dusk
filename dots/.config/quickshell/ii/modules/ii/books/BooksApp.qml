@@ -6,6 +6,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 
 import qs
+import qs.modules.common.widgets
 import qs.services
 
 /**
@@ -46,9 +47,10 @@ Scope {
         }
     }
 
-    Loader {
+    OverlayLoader {
         id: appWindowLoader1
-        active: GlobalStates.booksOverlayOpen
+        wanted: GlobalStates.booksOverlayOpen
+        replaced: GlobalStates.booksOpen
         source: "BooksOverlay.qml"
 
         Connections {

@@ -3842,6 +3842,11 @@ Singleton {
                 property int settingsUnloadDelay: 0 // Seconds Settings stays loaded after closing; 0 = unload at once, -1 = never
                 property string qrStyle: "pixel" // Allowed: pixel, blob, classic
                 property bool qrDecoration: true
+                // How full-screen overlays open and close (OverlayStage)
+                property JsonObject overlayAnimation: JsonObject {
+                    property string style: "fadeScale" // Allowed: fade, fadeScale, rise, slide, zoomOut, bounce, none
+                    property int durationMs: 250 // Opening; closing takes 70 % of it
+                }
                 property JsonObject appLaunchAnimation: JsonObject {
                     property bool enable: true
                     property string style: "slide" // Allowed: scale, slide

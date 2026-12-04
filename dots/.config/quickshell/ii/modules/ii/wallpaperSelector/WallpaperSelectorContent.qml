@@ -768,10 +768,12 @@ function moveToTrashFile(modelData) {
             }
         }
 
+        // Only on the way in: on the way out the contents leave with the surface
         onOpenedChanged: {
+            if (!wallpaperGridBackground.opened)
+                return;
             wallpaperGridBackground.animateIn = false;
-            if (wallpaperGridBackground.opened)
-                wpContentDelayTimer.restart();
+            wpContentDelayTimer.restart();
         }
 
         Timer {
@@ -780,24 +782,6 @@ function moveToTrashFile(modelData) {
             repeat: false
             running: true
             onTriggered: wallpaperGridBackground.animateIn = true
-        }
-
-        // The island's own crossfade carries the whole surface in, so the panel does not
-        // scale or fade a second time inside it - only the contents still stagger.
-        scale: wallpaperSelectorContent.compact || (wallpaperGridBackground.animateIn && wallpaperGridBackground.opened) ? 1.0 : 0.95
-        opacity: wallpaperSelectorContent.compact || (wallpaperGridBackground.animateIn && wallpaperGridBackground.opened) ? 1.0 : 0.0
-
-        Behavior on scale {
-            NumberAnimation {
-                duration: Appearance.dur(260)
-                easing.type: Easing.OutCubic
-            }
-        }
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Appearance.dur(220)
-                easing.type: Easing.OutCubic
-            }
         }
 
         property int calculatedRows: Math.ceil(grid.count / grid.columns)

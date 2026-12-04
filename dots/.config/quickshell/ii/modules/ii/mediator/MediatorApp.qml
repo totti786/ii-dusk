@@ -7,6 +7,7 @@ import Quickshell.Hyprland
 
 import qs
 import qs.modules.common
+import qs.modules.common.widgets
 
 /**
  * The mediator browser: its lifecycle and its ways in. Same shape as the calculator app,
@@ -31,8 +32,9 @@ Scope {
             root.requestOpen(tab, windowed);
     }
 
-    Loader {
-        active: GlobalStates.mediatorAppOpen && !GlobalStates.mediatorWindowed
+    OverlayLoader {
+        wanted: GlobalStates.mediatorAppOpen && !GlobalStates.mediatorWindowed
+        replaced: GlobalStates.mediatorAppOpen && GlobalStates.mediatorWindowed
         sourceComponent: MediatorOverlay {
             onCloseRequested: root.requestClose()
             onWindowRequested: GlobalStates.mediatorWindowed = true
