@@ -28,7 +28,16 @@ Scope {
     property real emergeFromY: 0
     property real returnStartX: 0
     property real returnStartY: 0
-    readonly property var orbitPositions: Placement.orbitOffsets(root.centerX, root.centerY, root.bounds, root.ui.canAttachScreen)
+    readonly property bool salesButton: Config.options.salesHelper?.enable ?? true
+    /// The ring is showing the sales helper's own buttons
+    property bool salesRing: false
+    onExpandedChanged: if (!root.expanded) root.salesRing = false
+    readonly property var orbitPositions: Placement.orbitOffsets(root.centerX, root.centerY, root.bounds, root.ui.canAttachScreen, root.salesButton)
+    readonly property var salesPositions: Placement.orbitOffsets(root.centerX, root.centerY, root.bounds)
+    function openSales(what) {
+        root.salesRing = false;
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "sales", what].concat(what === "notes" ? [""] : []));
+    }
     // Small orbs for live things (timers, alarms, music) that bud off the main one.
     readonly property var satellites: AiCompanionSatellites {}
     readonly property bool satellitesShown: !root.ui.docked && !root.ui.dragging && !dockFade.running
@@ -400,7 +409,7 @@ Scope {
             side: root.centerX > root.bounds.width - 140 ? -1 : 1
             hidden: root.ui.approvalNeeded
             // Steps clear of the buttons while they are fanned out.
-            fan: root.expanded ? root.orbitPositions : []
+            fan: root.expanded ? (root.salesRing ? root.salesPositions : root.orbitPositions) : []
             onPoke: (dx, dy, power) => root.pokeOrb(dx, dy, power)
             downward: root.centerY > root.bounds.height - 140 ? -1 : 1
             orbX: root.centerX
@@ -439,6 +448,7 @@ Scope {
             visible: !root.ui.docked || root.ui.dragging || dockFade.running
             dragging: root.ui.dragging
             interactionHeld: root.ui.controlPressed || chatAction.down || returnAction.down || voiceAction.down || hideAction.down || screenAction.down
+                || salesAction.down || salesTemplates.down || salesNotes.down || salesDraft.down || salesBack.down
             property real displayedCenterX: root.centerX
             property real displayedCenterY: root.centerY
             x: (dockFade.running ? root.returnStartX : displayedCenterX + root.emerge * (root.emergeFromX - displayedCenterX)) - width/2 + root.orbNudgeX
@@ -544,12 +554,14 @@ Scope {
                 Behavior on opacity { NumberAnimation { duration: 120 } }
                 OrbitButton {
                     id: chatAction
+                    visible: !root.salesRing
                     slot: 0
                     text: "chat_bubble"; tip: Translation.tr("Open conversation")
                     onClicked: root.ui.transcript()
                 }
                 OrbitButton {
                     id: returnAction
+                    visible: !root.salesRing
                     slot: 2
                     text: "vertical_align_top"; tip: Translation.tr("Return to island")
                     enabled: root.ui.canDock
@@ -557,6 +569,7 @@ Scope {
                 }
                 OrbitButton {
                     id: voiceAction
+                    visible: !root.salesRing
                     slot: 1
                     colBackground: Appearance.colors.colPrimaryContainer
                     colText: Appearance.colors.colOnPrimaryContainer
@@ -567,13 +580,53 @@ Scope {
                 OrbitButton {
                     id: screenAction
                     slot: 4
-                    visible: root.ui.canAttachScreen
+                    visible: root.ui.canAttachScreen && !root.salesRing
                     text: "screenshot_region"
                     tip: Translation.tr("Attach screen region")
                     onClicked: root.ui.attachScreen()
                 }
                 OrbitButton {
+                    id: salesAction
+                    slot: 5
+                    visible: root.salesButton && !root.salesRing
+                    text: "storefront"; tip: Translation.tr("Sales helper")
+                    onClicked: root.salesRing = true
+                }
+                OrbitButton {
+                    id: salesTemplates
+                    ring: root.salesPositions
+                    slot: 0
+                    visible: root.salesRing
+                    text: "quickreply"; tip: Translation.tr("Sales templates")
+                    onClicked: root.openSales("open")
+                }
+                OrbitButton {
+                    id: salesNotes
+                    ring: root.salesPositions
+                    slot: 1
+                    visible: root.salesRing
+                    text: "sticky_note_2"; tip: Translation.tr("Customer notes")
+                    onClicked: root.openSales("notes")
+                }
+                OrbitButton {
+                    id: salesDraft
+                    ring: root.salesPositions
+                    slot: 2
+                    visible: root.salesRing
+                    text: "auto_awesome"; tip: Translation.tr("Draft a reply to the selected text")
+                    onClicked: root.openSales("draft")
+                }
+                OrbitButton {
+                    id: salesBack
+                    ring: root.salesPositions
+                    slot: 3
+                    visible: root.salesRing
+                    text: "arrow_back"; tip: Translation.tr("Back")
+                    onClicked: root.salesRing = false
+                }
+                OrbitButton {
                     id: hideAction
+                    visible: !root.salesRing
                     slot: 3
                     text: "close"; tip: Translation.tr("Hide companion")
                     onClicked: root.ui.hide()
@@ -584,10 +637,12 @@ Scope {
     component OrbitButton: IconToolbarButton {
         property string tip: ""
         property int slot: 0
-        readonly property real offsetX: (root.orbitPositions[slot]?.x ?? 0)
-        readonly property real offsetY: (root.orbitPositions[slot]?.y ?? 0)
+        property var ring: root.orbitPositions
+        readonly property real offsetX: (ring[slot]?.x ?? 0)
+        readonly property real offsetY: (ring[slot]?.y ?? 0)
         readonly property real reveal: root.ui.reducedMotion ? 1 : .7 + .3*orbit.spread
-        width: 44; height: 44; iconSize: 22
+        width: !root.salesRing && root.salesButton && root.ui.canAttachScreen ? 40 : 44
+        height: width; iconSize: 22
         animationsEnabled: !root.ui.reducedMotion
         x: Math.max(24, Math.min(root.bounds.width-24, surface.x+surface.width/2+offsetX*reveal))-surface.x-width/2
         y: Math.max(24, Math.min(root.bounds.height-24, surface.y+surface.height/2+offsetY*reveal))-surface.y-height/2

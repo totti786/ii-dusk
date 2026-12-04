@@ -139,6 +139,8 @@ hl.bind("CTRL + ALT + B", hl.dsp.global("quickshell:bluetoothManagerToggle"), { 
 hl.bind("CTRL + ALT + G", hl.dsp.global("quickshell:patchbayToggle"), { description = "Patchbay: Toggle the PipeWire patchbay" })
 --##! Shell apps
 hl.bind("SUPER + CTRL + S", hl.dsp.global("quickshell:soundscapesToggle"), { description = "Soundscapes: Toggle the ambient sound mixer" })
+hl.bind("SUPER + ALT + J", hl.dsp.global("quickshell:salesHelperToggle"), { description = "Sales helper: Templates, follow-ups and replies" })
+hl.bind("SUPER + ALT + Q", hl.dsp.global("quickshell:salesNotesToggle"), { description = "Sales helper: Customer notes" })
 hl.bind("SUPER + CTRL + E", hl.dsp.global("quickshell:torrentsToggle"), { description = "Torrents: Toggle the torrent client" })
 hl.bind("SUPER + CTRL + G", hl.dsp.global("quickshell:gameCenterCouchToggle"), { description = "Games: Toggle couch mode" })
 hl.bind("SUPER + CTRL + SHIFT + G", hl.dsp.global("quickshell:gameCenterOpen"), { description = "Games: Open the window view" })

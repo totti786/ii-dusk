@@ -689,6 +689,22 @@ QtObject {
             if (!AiCompanionUi.kittenPlay(name)) return root.no("the kitten is not out (the orb is docked or hidden)");
             return root.ok("Kitten: " + name);
         },
+        // Opens the sales helper with something filled in; it has no verb that pastes.
+        sales: args => {
+            const what = String(args[0] ?? "");
+            if (!["open", "search", "followUp", "draft", "notes", "copy"].includes(what)) return root.no("unknown sales request");
+            if (Config.options.salesHelper?.enable === false) return root.no("the sales helper is switched off");
+            if (what === "copy") {
+                // Copies or opens, decided where the templates are; the helper's notification says which.
+                Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "sales", "copy",
+                    String(args[1] ?? "").slice(0, 60), String(args[2] ?? "").slice(0, 60)]);
+                return root.ok("Looking for the template");
+            }
+            const text = args.slice(1).join(" ").slice(0, 60);
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath(""), "ipc", "call", "sales", what]
+                .concat(["search", "followUp", "notes"].includes(what) ? [text] : []));
+            return root.ok("Opened the sales helper");
+        },
         panel: args => {
             const panels = {settings: ["settings", "open", "toggle"], sidebar: ["sidebarRight", "open", "toggle", "close"],
                             cheatsheet: ["cheatsheet", "open", "toggle", "close"], apps: ["appDrawer", "open", "toggle", "close"],

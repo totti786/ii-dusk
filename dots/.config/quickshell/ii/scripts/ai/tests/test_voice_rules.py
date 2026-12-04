@@ -17,6 +17,17 @@ def actions(text):
 class Matches(unittest.TestCase):
     CASES = [
         ("pause", [("media", ["pause"])]),
+        ("open my sales templates", [("sales", ["open"])]),
+        ("template for the price", [("sales", ["search", "price"])]),
+        ("Follow up with Sara", [("sales", ["followUp", "Sara"])]),
+        ("draft a reply to this customer", [("sales", ["draft"])]),
+        ("customer notes", [("sales", ["notes"])]),
+        ("copy the price template for Sara", [("sales", ["copy", "price", "Sara"])]),
+        ("copy the first reply template and add Sara Ahmad", [("sales", ["copy", "first reply", "Sara Ahmad"])]),
+        ("copy the follow up template", [("sales", ["copy", "follow up", ""])]),
+        ("show my notes for Sara", [("sales", ["notes", "Sara"])]),
+        ("open notes about chemistry", [("open", ["notes", "about", "chemistry"])]),
+        ("take a note buy a lamp", [("note", ["buy", "a", "lamp"])]),
         ("Pause the music.", [("media", ["pause"])]),
         ("can you please stop the song", [("media", ["pause"])]),
         ("play", [("media", ["play"])]),

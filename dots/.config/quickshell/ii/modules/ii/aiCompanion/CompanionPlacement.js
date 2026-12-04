@@ -45,9 +45,12 @@ function fanAxis(x, y, bounds) {
 
 // Keep one evenly spaced fan. Rotate the whole arrangement near edges rather
 // than clamping each button separately and distorting its spacing.
-function orbitOffsets(x, y, bounds, expanded = false) {
+// The list is indexed by button slot: 4 is the screen button, 5 the sales helper's.
+function orbitOffsets(x, y, bounds, expanded = false, sales = false) {
     const base = fanAxis(x, y, bounds);
-    const offsets = expanded ? [76, 38, -38, -76, 0] : [66, 22, -22, -66];
+    // Six buttons are 40 px wide and 26 degrees apart, which still turns to fit at a side edge.
+    const offsets = sales ? (expanded ? [65, 39, -39, -65, 13, -13] : [62, 31, -31, -62, 0, 0])
+        : expanded ? [76, 38, -38, -76, 0] : [66, 22, -22, -66];
     const place = axis => offsets.map(offset => {
         const angle = (axis + offset) * Math.PI / 180;
         return {x: Math.cos(angle)*96, y: Math.sin(angle)*96};

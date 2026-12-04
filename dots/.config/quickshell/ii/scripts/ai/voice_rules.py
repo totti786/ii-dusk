@@ -663,10 +663,43 @@ def kitten_rule(t):
     return None
 
 
+def sales_rule(t):
+    """'sales templates', 'template for the price', 'follow up with Sara', 'draft a reply'.
+
+    These only open the sales helper; pasting stays a key press."""
+    if re.fullmatch(r"(?:(?:open|show)(?: me)? )?(?:the |my )?(?:sales (?:templates?|helper)|templates)", t):
+        return hit([("sales", ["open"])], "")
+    m = re.fullmatch(r"copy(?: me)? (?:the |my |a )?(?:sales )?(.{2,40}?) template"
+                     r"(?: (?:for|to|with(?: the name)?|and add(?: the name)?) ([^\d]{2,30}?))?(?: to it)?", t)
+    if m:
+        name = m.group(2) or ""
+        if len(name.split()) > 3 or re.search(r"\b(?:the|a|an|my|this|that|me|us|it|clipboard|today|tonight|tomorrow|next|later|week|month)\b", name):
+            return None
+        return hit([("sales", ["copy", m.group(1), name.title()])], "")
+    m = re.fullmatch(r"(?:(?:find|show|open|use|get)(?: me)? )?(?:a |the |my )?(?:sales )?templates? (?:for|about) (?:the )?(.{2,40})", t) \
+        or re.fullmatch(r"(?:find|show|use|get)(?: me)? (?:a |the |my )(.{2,40}?) template", t)
+    if m:
+        return hit([("sales", ["search", m.group(1)])], "")
+    m = re.fullmatch(r"follow[ -]?up(?: message)? (?:for|with) ([^\d]{2,30})", t)
+    if m and len(m.group(1).split()) <= 3 and not re.search(r"\b(?:me|us|tomorrow|today|tonight|next|later|on|at|in)\b", m.group(1)):
+        return hit([("sales", ["followUp", m.group(1).title()])], "")
+    if re.fullmatch(r"(?:(?:open|show)(?: me)? )?(?:the |my )?(?:sales|customer|client) notes", t):
+        return hit([("sales", ["notes"])], "")
+    # Without "customer" or "sales", only "notes for <name>": "open notes ..." is the Notes app's.
+    m = re.fullmatch(r"(?:(?:open|show)(?: me)? )?(?:the |my )?(?:sales|customer|client) notes (?:for|on|about) ([^\d]{2,30})", t) \
+        or re.fullmatch(r"(?:show(?: me)? )?(?:the |my )?notes for ([^\d]{2,30})", t)
+    if m and len(m.group(1).split()) <= 3 \
+            and not re.search(r"\b(?:the|a|an|my|this|that|me|us|work|school|class|meeting|today|tonight|tomorrow|yesterday|next|last|week|month)\b", m.group(1)):
+        return hit([("sales", ["notes", m.group(1).title()])], "")
+    if re.fullmatch(r"(?:draft|write)(?: me)? (?:a )?(?:sales reply|reply to (?:this|the) (?:customer|client))", t):
+        return hit([("sales", ["draft"])], "")
+    return None
+
+
 def builtin(t):
     if not t or len(t.split()) > 14:
         return None
-    found = kitten_rule(t) or sessions_rule(t)
+    found = kitten_rule(t) or sales_rule(t) or sessions_rule(t)
     if found:
         return found
     found = extended(t)

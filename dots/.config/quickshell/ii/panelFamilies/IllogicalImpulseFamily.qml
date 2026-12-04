@@ -109,6 +109,11 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/soundscapes/SoundscapesApp.qml")
     }
     PanelUrlLoader {
+        // Sales helper: the Scope holds the keybind and IPC target, the panel is built while open.
+        extraCondition: Config.options.salesHelper?.enable ?? true
+        panelUrl: Qt.resolvedUrl("../modules/ii/salesHelper/SalesHelperApp.qml")
+    }
+    PanelUrlLoader {
         // Habit tracker and focus timer. Its Scope holds the keybind; the window is
         // built only while Panadoro is open, and the timer keeps running without it.
         panelUrl: Qt.resolvedUrl("../modules/ii/panadoro/PanadoroApp.qml")

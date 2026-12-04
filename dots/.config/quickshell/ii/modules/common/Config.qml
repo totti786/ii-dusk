@@ -8070,6 +8070,10 @@ Singleton {
              * The Soundscapes ambient mixer. Volumes, mixes and the sleep timer are saved by its
              * daemon (~/.local/state/soundscapes); only where the sounds live is a setting.
              */
+            // Message templates, follow-ups and drafted replies (Super + Alt + J)
+            property JsonObject salesHelper: JsonObject {
+                property bool enable: true
+            }
             property JsonObject soundscapes: JsonObject {
                 property bool enable: true
                 property string libraryDir: "~/.local/share/soundscapes" // a Noice library: metadata/, audio/, icons/

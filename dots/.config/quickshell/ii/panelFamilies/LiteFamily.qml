@@ -237,6 +237,11 @@ Scope {
         extraCondition: Config.options.soundscapes?.enable ?? true
         panelUrl: Qt.resolvedUrl("../modules/ii/soundscapes/SoundscapesApp.qml")
     }
+    PanelUrlLoader {
+        // Sales helper: the Scope holds the keybind and IPC target, the panel is built while open.
+        extraCondition: Config.options.salesHelper?.enable ?? true
+        panelUrl: Qt.resolvedUrl("../modules/ii/salesHelper/SalesHelperApp.qml")
+    }
 
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/downloads/DownloadsApp.qml")
