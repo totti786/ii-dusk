@@ -20,14 +20,12 @@ Item {
     Component.onDestruction: GlobalStates.mediaModeImmersiveOptionsOpen = false
     property string panelTab: "lyrics"
 
-    // Always light-on-dark over the artwork, whatever the shell theme is. With "match
-    // shell colors to album art" on, text and controls take a faint tint of the cover:
-    // a very light tone of its colour, mixed in at a quarter.
+    // Always light-on-dark over the artwork, whatever the shell theme is. Text and
+    // controls take a faint tint of the cover: a very light tone of its colour, mixed
+    // in at a quarter.
     readonly property color neutralForeground: ColorUtils.getContrastingTextColor(Appearance.m3colors.m3scrim)
-    property color foreground: context.dynamicColorEnabled
-                               ? ColorUtils.mix(neutralForeground, ColorUtils.colorWithLightness(
-                                                    context.albumArtExtractedColor, 0.86), 0.72)
-                               : neutralForeground
+    property color foreground: ColorUtils.mix(neutralForeground, ColorUtils.colorWithLightness(
+                                                  context.albumArtExtractedColor, 0.86), 0.72)
     Behavior on foreground {
         ColorAnimation {
             duration: Appearance.animation.elementMoveEnter.duration
@@ -63,7 +61,7 @@ Item {
     // seeded from this cover, so its dark primary container is the most faithful
     // tone; otherwise fall back to the extracted colour itself, kept dark for the
     // always-light text.
-    property color fieldColor: context.dynamicColorEnabled ? (Appearance.m3colors.darkmode
+    property color fieldColor: Config.options.background.mediaMode.changeShellColor ? (Appearance.m3colors.darkmode
                                                               ? Appearance.m3colors.m3primaryContainer
                                                               : ColorUtils.colorWithLightness(
                                                                     Appearance.m3colors.m3primary, 0.2))

@@ -128,7 +128,6 @@ Item { // Fullscreen MediaMode instance
         && MusicVideoService.videoReady
 
     // Dynamic Color Palette Logic
-    property bool dynamicColorEnabled: Config.options.background.mediaMode.changeShellColor
     property color albumArtExtractedColor: colorQuantizer.colors.length > 0 ? colorQuantizer.colors[0] : Appearance.colors.colPrimary
     property color activeExtractedColor: videoActive ? VideoColorSampler.currentExtractedColor : albumArtExtractedColor
     
@@ -140,14 +139,14 @@ Item { // Fullscreen MediaMode instance
         }
     }
 
-    property color dynamicAccentColor: dynamicColorEnabled ? extractedColor : Appearance.colors.colPrimary
-    property color dynamicAccentContainer: dynamicColorEnabled ? ColorUtils.transparentize(extractedColor, 0.3) : Appearance.colors.colPrimaryContainer
-    property color dynamicOnAccentContainer: dynamicColorEnabled ? ColorUtils.getContrastingTextColor(extractedColor) : Appearance.colors.colOnPrimaryContainer
+    property color dynamicAccentColor: extractedColor
+    property color dynamicAccentContainer: ColorUtils.transparentize(extractedColor, 0.3)
+    property color dynamicOnAccentContainer: ColorUtils.getContrastingTextColor(extractedColor)
 
     Binding {
         target: VideoColorSampler
         property: "active"
-        value: videoActive && root.dynamicColorEnabled
+        value: videoActive
     }
 
     Binding {

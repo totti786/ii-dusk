@@ -5987,7 +5987,7 @@ Singleton {
                     property bool togglePerMonitor: true
                     property string backgroundShape: "Square"
                     property bool enableBackgroundAnimation: true // It **may** cause nausea for someone
-                    property bool changeShellColor: true // Changes the shell color to the album color
+                    property bool changeShellColor: false // Changes the shell color to the album color
                     property int backgroundOpacity: 50 // In percent
                     property int backgroundBlurRadius: 120
                     property int visualizerMode: 0 // 0: Off, 1: Waves, 2: Bars, 3: Radial, 4: Halo, 5: Spectrum
