@@ -12,7 +12,7 @@ Item {
 
 
     readonly property bool isCharging: Battery.isCharging
-    readonly property bool isFull: Battery.isFullyCharged || Battery.chargeLimitReached
+    readonly property bool isFull: Battery.fullOnAc || Battery.chargeLimitReached
     readonly property bool isPluggedIn: Battery.isPluggedIn
     readonly property bool isPowerSaving: PowerProfiles.profile === PowerProfile.PowerSaver
     readonly property bool isPerformance: PowerProfiles.profile === PowerProfile.Performance

@@ -364,8 +364,8 @@ Singleton {
 
     /**
      * The end of charging is announced by the island's own battery banner, so the desktop
-     * notification stands down (`Battery.announceCharged`). Whether the banner is where the
-     * user is looking - a fullscreen window hides the island - is the caller's to check.
+     * notification stands down (`Battery.announceCharged`). This holds under a fullscreen window too,
+     * which hides the island: the charge is then not announced on screen.
      */
     readonly property bool ownsBattery: root.enabled && root.widgetEnabled("battery")
 

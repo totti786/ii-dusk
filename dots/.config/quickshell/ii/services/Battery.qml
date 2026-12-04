@@ -286,21 +286,16 @@ Singleton {
     }
 
     /**
-     * The island announces the end of charging with its own battery banner, so only one of the
-     * two says it: the banner while the island is there to be read, the desktop notification
-     * where it is not - the island off, or hidden under a fullscreen window.
+     * The island announces the end of charging with its own battery banner, and where it does
+     * there is no desktop notification at all - not even under a fullscreen window, which hides
+     * the island. The notification is for when no island is drawn.
      */
     readonly property bool islandAnnouncesCharged: GlobalStates.islandOwnsBattery
         // The island's surface has to exist here at all: the Tablet shell keeps the config
         // but draws no island, and its banner would never appear.
         && StartupState.islandReady
-        && !Notifications.focusedWindowFullscreen
 
-    /**
-     * Offered to the island first; see BatterySource, which falls back to the desktop
-     * notification when the island refuses the banner (the quiet window after a boot, a reload
-     * or an unlock).
-     */
+    /** The end of charging, handed to the island; see BatterySource. */
     signal chargedReached(string title, string body, string icon)
 
     // Pure halves of the arm/fire decision, kept separate so the hysteresis can be checked without
@@ -355,8 +350,22 @@ Singleton {
         SoundService.playEvent("battery", ["battery-caution", "suspend-error", "dialog-error"]);
     }
 
+    // A pack that is already full when the shell starts or reloads has nothing to announce. The
+    // first readings arrive in no particular order, so they get a moment to settle.
+    property bool chargedSettled: false
+    Timer {
+        interval: 3000
+        running: root.available && root.deviceReady && !root.chargedSettled
+        onTriggered: root.chargedSettled = true
+    }
+
     function evaluateChargedNotification(unplugged, level, opts) {
         if (unplugged || !root.chargedArmed) return;
+        if (!root.chargedSettled) {
+            if (root.isFullyCharged || level >= 100 || root.chargeLimitIsHeld())
+                root.chargedArmed = false;
+            return;
+        }
         if (!(Config.options.battery.notifyCharged ?? true)) return;
 
         // A firmware limit holding the pack is the finished state on this machine: saying "unplug"
@@ -373,12 +382,11 @@ Singleton {
                 Translation.tr("You can unplug the charger."), "battery_full", true);
             return;
         }
-        // A pack reporting 100 % while UPower still calls it Charging: the island's banner would
-        // read "Charging" there, so the advice to unplug has to be the notification's to give.
+        // A pack reporting 100 % while UPower still calls it Charging
         if (level >= 100) {
             root.chargedArmed = false;
             root.announceCharged(Translation.tr("Battery full"),
-                Translation.tr("You can unplug the charger."), "battery_full");
+                Translation.tr("You can unplug the charger."), "battery_full", true);
             return;
         }
         // The soft reminder is a level, not the end of the charge: the island's banner would still

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.services
+import qs.modules.ii.dynamicIsland.core
 
 /**
  * The charger was plugged in, the battery filled, or the power profile changed.
@@ -49,12 +50,19 @@ TransientSource {
 
         /**
          * The battery service hands the end of charging over instead of notifying: the banner is
-         * the announcement. Only a refusal - the quiet window after a boot, a reload or an unlock -
-         * sends it back to the desktop, so the event is never lost and never said twice.
+         * the announcement. A refusal - the quiet window after an unlock - gets one more try.
          */
         function onChargedReached(title, body, icon) {
             if (!source.announce("charged"))
-                Battery.notify(title, body, icon);
+                source._retry.restart();
+        }
+    }
+
+    property Timer _retry: Timer {
+        interval: IslandPolicy.quietWindowMs + 100
+        onTriggered: {
+            if (Battery.isPluggedIn)
+                source.announce("charged");
         }
     }
 

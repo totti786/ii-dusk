@@ -1,8 +1,7 @@
 """Contract tests for the battery-full announcement.
 
-The island draws its own battery banner, and the desktop notification used to say the same
-thing on top of it. One event, one announcement - and a refusal (the quiet window after a
-boot, a reload or an unlock) may not swallow it.
+Where an island is drawn, its battery banner is the only announcement: no desktop
+notification, and nothing at all for a pack that was already full when the shell started.
 """
 from pathlib import Path
 import unittest
@@ -26,20 +25,27 @@ class BatteryIslandNotificationTest(unittest.TestCase):
         self.assertIn('property: "islandOwnsBattery"', self.policy)
         self.assertIn("property bool islandOwnsBattery: false", self.states)
 
-    def test_a_full_charge_is_offered_to_the_island_first(self):
+    def test_a_full_charge_goes_to_the_island(self):
         self.assertIn("signal chargedReached(string title, string body, string icon)", self.battery)
-        self.assertIn("GlobalStates.islandOwnsBattery", self.battery)
-        # The island has to be on screen: a fullscreen window hides it, and its banner then
-        # goes unread, so the notification stays.
-        self.assertIn("!Notifications.focusedWindowFullscreen", self.battery)
-        # And its surface has to exist at all (the Tablet shell draws none).
-        self.assertIn("StartupState.islandReady", self.battery)
+        owns = self.battery.split("readonly property bool islandAnnouncesCharged:", 1)[1].split("/**", 1)[0]
+        self.assertIn("GlobalStates.islandOwnsBattery", owns)
+        # Its surface has to exist at all (the Tablet shell draws none).
+        self.assertIn("StartupState.islandReady", owns)
+        # A fullscreen window must not bring the notification back.
+        self.assertNotIn("focusedWindowFullscreen", owns)
+        # Both ways of reaching full go there.
+        self.assertEqual(self.battery.count('"battery_full", true)'), 2)
 
-    def test_the_island_hands_the_event_back_when_it_refuses(self):
+    def test_a_refused_banner_is_retried_not_notified(self):
         self.assertIn("function announce(reason): bool", self.source)
-        self.assertIn("function onChargedReached(title, body, icon)", self.source)
         handler = self.source.split("function onChargedReached", 1)[1].split("}", 1)[0]
-        self.assertIn("Battery.notify(", handler)
+        self.assertIn("source._retry.restart()", handler)
+        self.assertNotIn("Battery.notify(", self.source)
+
+    def test_a_pack_already_full_at_start_is_not_news(self):
+        start = self.battery.split("if (!root.chargedSettled) {", 1)[1].split("return;", 1)[0]
+        self.assertIn("root.chargedArmed = false;", start)
+        self.assertNotIn("announceCharged", start)
 
     def test_the_end_of_charge_is_not_announced_twice(self):
         # The banner must be spent on the service's announcement alone: a second one here
