@@ -3613,6 +3613,8 @@ Singleton {
                     property bool sessionAlerts: true
                     // ...and say it out loud too, when the orb is not already busy.
                     property bool sessionAlertsSpeak: true
+                    // When not spoken (or while other media plays), a soft chime; off leaves only the popup.
+                    property bool sessionAlertsChime: true
                     // Microphone: end a turn after this many seconds of quiet (a short phrase gets a
                     // little more, a long one a little less); the voice-activity model; and the
                     // speech-to-text model: "base", "small" (installed, more accurate, slower) or "auto" for the best installed.

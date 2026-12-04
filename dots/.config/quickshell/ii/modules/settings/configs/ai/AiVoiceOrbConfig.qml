@@ -781,12 +781,31 @@ Item {
                 checked: Config.options.ai.voice.sessionAlerts
                 onCheckedChanged: Config.options.ai.voice.sessionAlerts = checked
             }
-            ConfigSwitch {
-                buttonIcon: "record_voice_over"
+            ContentSubsection {
+                Layout.fillWidth: true
                 enabled: Config.options.ai.voice.sessionAlerts
-                text: Translation.tr("Say session alerts out loud")
-                checked: Config.options.ai.voice.sessionAlertsSpeak
-                onCheckedChanged: Config.options.ai.voice.sessionAlertsSpeak = checked
+                title: Translation.tr("Session alert sound")
+                icon: "volume_up"
+                ConfigSelectionArray {
+                    currentValue: Config.options.ai.voice.sessionAlertsSpeak ? "voice"
+                        : Config.options.ai.voice.sessionAlertsChime ? "chime" : "none"
+                    onSelected: newValue => {
+                        Config.options.ai.voice.sessionAlertsSpeak = newValue === "voice";
+                        Config.options.ai.voice.sessionAlertsChime = newValue !== "none";
+                    }
+                    options: [
+                        {"displayName": Translation.tr("Voice"), "icon": "record_voice_over", "value": "voice"},
+                        {"displayName": Translation.tr("Chime"), "icon": "notifications_active", "value": "chime"},
+                        {"displayName": Translation.tr("None"), "icon": "notifications_off", "value": "none"}
+                    ]
+                }
+                StyledText {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    color: Appearance.colors.colSubtext
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    text: Translation.tr("The popup always shows. While other media is playing, the voice is replaced by the chime.")
+                }
             }
             StyledComboBox {
                 buttonIcon: "hearing"

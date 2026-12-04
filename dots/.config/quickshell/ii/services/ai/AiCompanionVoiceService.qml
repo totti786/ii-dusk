@@ -1075,6 +1075,8 @@ Scope {
         console.log("[voice] session alert:", text);
         Quickshell.execDetached(["notify-send", "-a", Translation.tr("Coding sessions"),
                                  "-i", kind === "done" ? "check_circle" : "contact_support",
+                                 // The alert sound setting below decides what is heard.
+                                 "-h", "boolean:suppress-sound:true",
                                  kind === "done" ? Translation.tr("Session finished") : Translation.tr("Session needs you"), body]);
         root.sessionAlertQueue = root.sessionAlertQueue.concat([text]).slice(-4);
         sessionSpeakTimer.restart();
@@ -1088,10 +1090,12 @@ Scope {
             const lines = root.sessionAlertQueue;
             root.sessionAlertQueue = [];
             running = false;
-            if (Config.options.ai.voice.sessionAlertsSpeak === false)
-                Quickshell.execDetached(["pw-play", "--volume", "0.5", root.chimeFile]);
-            else
+            // Never talk over music or a video.
+            const mediaPlaying = MprisController.players.some(player => player.isPlaying);
+            if (Config.options.ai.voice.sessionAlertsSpeak !== false && !mediaPlaying)
                 Ai.speechService.speak(lines.join(" "), "session-alert");
+            else if (Config.options.ai.voice.sessionAlertsChime !== false)
+                Quickshell.execDetached(["pw-play", "--volume", "0.35", root.chimeFile]);
         }
     }
 
