@@ -401,6 +401,8 @@ Singleton {
         const job = root._queue.shift();
         job.usedCpp = job.allowFallback && root.helperReady;
         root._activeJob = job;
+        workerProc._buf = "";
+        workerProc._awaitingExit = true;
         const cmd = job.usedCpp
             ? [root.helperBinPath].concat(job.args)
             : ["python3", root.helperPyPath].concat(job.args);
@@ -645,6 +647,8 @@ Singleton {
         duProc._seq = req.seq;
         duProc._path = req.path;
         duProc._buf = "";
+        duProc._req = req;
+        duProc._awaitingExit = true;
         const args = ["du", "--path", req.path, "--limit", String(req.limit)];
         duProc.command = root.helperReady
             ? [root.helperBinPath].concat(args)
@@ -1321,13 +1325,23 @@ Singleton {
     Process {
         id: workerProc
         property string _buf: ""
+        property bool _awaitingExit: false
         stdout: StdioCollector {
             onStreamFinished: workerProc._buf = text
         }
         onExited: (exitCode, exitStatus) => {
+            workerProc._awaitingExit = false;
             const out = workerProc._buf;
             workerProc._buf = "";
             root._finishActiveJob(exitCode, out);
+        }
+        // A command that fails to start never reports an exit
+        onRunningChanged: {
+            if (!running && workerProc._awaitingExit) {
+                workerProc._awaitingExit = false;
+                workerProc._buf = "";
+                root._finishActiveJob(127, "");
+            }
         }
     }
 
@@ -1736,11 +1750,25 @@ Singleton {
         property string _buf: ""
         property string _path: ""
         property int _seq: 0
+        property var _req: null
+        property bool _awaitingExit: false
+        // The native helper failed to start: ask the Python one instead
+        onRunningChanged: {
+            if (!running && duProc._awaitingExit) {
+                duProc._awaitingExit = false;
+                if (root.helperReady) {
+                    root.helperReady = false;
+                    root.helperStatusChanged();
+                    root._startDu(root._pendingDu ?? duProc._req);
+                }
+            }
+        }
         stdout: StdioCollector {
             id: duStdout
             onStreamFinished: duProc._buf = text
         }
         onExited: (exitCode, exitStatus) => {
+            duProc._awaitingExit = false;
             const seq = duProc._seq;
             const pth = duProc._path;
             const raw = (duProc._buf || duStdout.text || "").trim();

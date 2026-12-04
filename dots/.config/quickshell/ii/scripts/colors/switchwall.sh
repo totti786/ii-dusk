@@ -771,7 +771,8 @@ report_matugen_failure() {
 render_filemanager_branding_in_background() {
     local fm_script="$SCRIPT_DIR/../filemanager/render_branding.py"
     local gal_script="$SCRIPT_DIR/../gallery/render_icon.py"
-    for script in "$fm_script" "$gal_script"; do
+    local apps_script="$SCRIPT_DIR/../apps/render_app_icons.py"
+    for script in "$fm_script" "$gal_script" "$apps_script"; do
         [[ -f "$script" ]] || continue
         if command -v setsid >/dev/null 2>&1; then
             setsid -f python3 "$script" >/dev/null 2>&1 </dev/null
