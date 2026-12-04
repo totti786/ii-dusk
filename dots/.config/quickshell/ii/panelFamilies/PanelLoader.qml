@@ -20,7 +20,24 @@ LazyLoader {
     /// dock) should set it; everything else keeps 0.
     property int priority: 0
 
-    readonly property bool wanted: Config.ready && root.extraCondition
+    /// Milliseconds the panel outlives its condition, so it can animate itself away
+    property int linger: 0
+    property bool held: false
+    onExtraConditionChanged: {
+        if (root.extraCondition) {
+            lingerTimer.stop();
+            root.held = true;
+        } else if (root.linger > 0) {
+            lingerTimer.restart();
+        }
+    }
+    property Timer lingerTimer: Timer {
+        id: lingerTimer
+        interval: root.linger
+        onTriggered: root.held = false
+    }
+
+    readonly property bool wanted: Config.ready && (root.linger > 0 ? root.held : root.extraCondition)
 
     /// Set by PanelSchedule when this panel's slot comes up. Cleared when the panel is no
     /// longer wanted, so an inactive panel family holds no place in the queue.
@@ -38,6 +55,7 @@ LazyLoader {
         }
     }
     Component.onCompleted: {
+        root.held = root.extraCondition;
         if (root.wanted && !root.granted)
             PanelSchedule.request(root);
     }

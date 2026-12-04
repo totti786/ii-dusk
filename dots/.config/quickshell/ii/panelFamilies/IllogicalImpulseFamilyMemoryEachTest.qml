@@ -139,6 +139,7 @@ Scope {
         component: KeyboardLayoutTransitionPopup {}
     }
     PanelLoader {
+        linger: 1000
         extraCondition: memScope.selectedItem === "LocalSendPopup"
         component: LocalSendPopup {}
     }
@@ -261,6 +262,7 @@ Scope {
         component: WrappedFrame {}
     }
     PanelLoader {
+        linger: 1000
         extraCondition: memScope.selectedItem === "VideoEditorPopup"
         component: VideoEditorPopup {}
     }
@@ -273,10 +275,12 @@ Scope {
         component: ScratchpadOverlay {}
     }
     PanelLoader {
+        linger: 1000
         extraCondition: memScope.selectedItem === "AlarmRingingPopup"
         component: AlarmRingingPopup {}
     }
     PanelLoader {
+        linger: 1000
         extraCondition: memScope.selectedItem === "ScreenshotOverlay"
         component: ScreenshotOverlay {}
     }

@@ -252,16 +252,19 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/keyboardLayoutTransitionPopup/KeyboardLayoutTransitionPopup.qml")
     }
     PanelUrlLoader {
+        linger: 1000
         extraCondition: !IslandPolicy.ownsLocalSendPopup && GlobalStates.localSendPopupOpen
         panelUrl: Qt.resolvedUrl("../modules/ii/localSendPopup/LocalSendPopup.qml")
     }
     PanelUrlLoader {
         // A file from the ii tools app; loaded only while one is shown.
+        linger: 1000
         extraCondition: GlobalStates.phoneFilePopupOpen
         panelUrl: Qt.resolvedUrl("../modules/ii/phoneFilePopup/PhoneFilePopup.qml")
     }
     PanelUrlLoader {
         // Wallpaper upscaling card; switchwall.sh opens it through `ipc call upscayl prompt`.
+        linger: 1000
         extraCondition: Upscayl.popupVisible
         panelUrl: Qt.resolvedUrl("../modules/ii/upscaylPopup/UpscaylPopup.qml")
     }
@@ -399,6 +402,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/wrappedFrame/WrappedFrame.qml")
     }
     PanelUrlLoader {
+        linger: 1000
         extraCondition: GlobalStates.videoEditorPopupOpen
         panelUrl: Qt.resolvedUrl("../modules/ii/videoEditor/VideoEditorPopup.qml")
     }
@@ -410,17 +414,20 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/scratchpadOverlay/ScratchpadOverlay.qml")
     }
     PanelUrlLoader {
+        linger: 1000
         extraCondition: AlarmService.ringingAlarmIndex !== -1 && Config.options.time.alarms.useFullscreenPopup
         panelUrl: Qt.resolvedUrl("../modules/ii/alarmRingingPopup/AlarmRingingPopup.qml")
     }
     PanelUrlLoader {
         // A Medium or Strong reminder taking the screen; built only while one does.
+        linger: 1000
         extraCondition: RemindersService.ringingId.length > 0 && !GlobalStates.islandOwnsReminder
         panelUrl: Qt.resolvedUrl("../modules/ii/reminderAlertPopup/ReminderAlertPopup.qml")
     }
     PanelUrlLoader {
         // The daily-limits block screen; the service names what it covers. Mode
         // blocks (Modes & Routines) show with daily limits switched off too.
+        linger: 1000
         extraCondition: ScreenTimeLimits.activeBlock !== null
             && ((Config.options.screenTime?.enable ?? true) || ScreenTimeLimits.activeBlock.ruleId.startsWith("m:"))
         panelUrl: Qt.resolvedUrl("../modules/ii/screenTimeOverlay/ScreenTimeOverlay.qml")
@@ -436,6 +443,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/timerAlertPopup/TimerAlertPopup.qml")
     }
     PanelUrlLoader {
+        linger: 1000
         extraCondition: GlobalStates.screenshotOverlayOpen
         panelUrl: Qt.resolvedUrl("../modules/ii/screenshotOverlay/ScreenshotOverlay.qml")
     }

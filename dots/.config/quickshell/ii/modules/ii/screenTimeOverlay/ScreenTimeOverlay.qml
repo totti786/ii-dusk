@@ -22,11 +22,15 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    readonly property var block: ScreenTimeLimits.activeBlock
+    readonly property var liveBlock: ScreenTimeLimits.activeBlock
+    /// The block on screen, kept while the overlay fades out
+    property var block: null
+    onLiveBlockChanged: if (root.liveBlock) root.block = root.liveBlock
+    Component.onCompleted: root.block = root.liveBlock
 
     ShellPopupLoader {
         replaced: GlobalStates.screenLocked
-        wanted: root.block !== null && !GlobalStates.screenLocked
+        wanted: root.liveBlock !== null && !GlobalStates.screenLocked
 
         sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl

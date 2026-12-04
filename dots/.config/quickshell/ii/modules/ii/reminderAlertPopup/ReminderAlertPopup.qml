@@ -23,7 +23,11 @@ import Quickshell.Hyprland
 Scope {
     id: root
 
-    readonly property var reminder: RemindersService.ringing
+    readonly property var liveReminder: RemindersService.ringing
+    /// The reminder on screen, kept while the popup fades out
+    property var reminder: null
+    onLiveReminderChanged: if (root.liveReminder) root.reminder = root.liveReminder
+    Component.onCompleted: root.reminder = root.liveReminder
     readonly property var options: Config.options.clockApp.reminders
     readonly property string backgroundImage: root.options?.alertBackgroundImage ?? ""
     readonly property string backgroundColor: root.options?.alertBackgroundColor ?? ""
@@ -67,7 +71,7 @@ Scope {
         SurfaceFade {
             id: motion
             window: popupWindow
-            wanted: root.reminder !== null && !GlobalStates.islandOwnsReminder
+            wanted: root.liveReminder !== null && !GlobalStates.islandOwnsReminder
             replaced: GlobalStates.islandOwnsReminder
         }
         color: "transparent"

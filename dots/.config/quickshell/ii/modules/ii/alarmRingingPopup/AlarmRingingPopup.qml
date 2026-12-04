@@ -16,7 +16,7 @@ Scope {
         contentItem.LayoutMirroring.enabled: Translation.isRtl
         contentItem.LayoutMirroring.childrenInherit: true
         id: popupWindow
-        color: ColorUtils.transparentize(Appearance.m3colors.m3background, 0.35)
+        color: "transparent"
         visible: motion.mapped
 
         SurfaceFade {
@@ -40,6 +40,18 @@ Scope {
             left: true
             right: true
         }
+
+        // The dim is drawn here, not as the window's colour, so it fades with the card
+        Rectangle {
+            anchors.fill: parent
+            color: ColorUtils.transparentize(Appearance.m3colors.m3background, 0.35)
+        }
+
+        /// The alarm on screen, kept while the popup fades out
+        property var alarm: null
+        readonly property var liveAlarm: AlarmService.ringingAlarm
+        onLiveAlarmChanged: if (popupWindow.liveAlarm) popupWindow.alarm = popupWindow.liveAlarm
+        Component.onCompleted: popupWindow.alarm = popupWindow.liveAlarm
 
         // Center card container
         Rectangle {
@@ -94,7 +106,7 @@ Scope {
                 // Time Display
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: AlarmService.ringingAlarm ? AlarmService.ringingAlarm.time : "--:--"
+                    text: popupWindow.alarm ? popupWindow.alarm.time : "--:--"
                     font.pixelSize: 56
                     font.family: Appearance.font.family.title
                     font.weight: Font.ExtraBold
@@ -112,7 +124,7 @@ Scope {
                     StyledText {
                         id: labelText
                         anchors.centerIn: parent
-                        text: AlarmService.ringingAlarm ? (AlarmService.ringingAlarm.label || Translation.tr("Alarm")) : Translation.tr("Alarm")
+                        text: popupWindow.alarm ? (popupWindow.alarm.label || Translation.tr("Alarm")) : Translation.tr("Alarm")
                         font.pixelSize: Appearance.font.pixelSize.normal
                         font.weight: Font.Medium
                         color: Appearance.colors.colSubtext

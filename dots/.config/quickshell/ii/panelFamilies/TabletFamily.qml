@@ -384,10 +384,12 @@ Scope {
         component: BluetoothConnectionPopup {}
     }
     PanelLoader {
+        linger: 1000
         extraCondition: AlarmService.ringingAlarmIndex !== -1 && Config.options.time.alarms.useFullscreenPopup
         component: AlarmRingingPopup {}
     }
     PanelLoader {
+        linger: 1000
         extraCondition: RemindersService.ringingId.length > 0 && !GlobalStates.islandOwnsReminder
         component: ReminderAlertPopup {}
     }
@@ -425,12 +427,14 @@ Scope {
     PanelLoader { component: EasyEffectsApp {} }
     PanelLoader { component: RegionSelector {} }
     PanelLoader {
+        linger: 1000
         extraCondition: GlobalStates.screenshotOverlayOpen
         component: ScreenshotOverlay {}
     }
     PanelLoader { component: ScreenTranslator {} }
     PanelLoader { component: WallpaperSelector {} }
     PanelLoader {
+        linger: 1000
         extraCondition: Config.ready && GlobalStates.localSendPopupOpen
         component: LocalSendPopup {}
     }

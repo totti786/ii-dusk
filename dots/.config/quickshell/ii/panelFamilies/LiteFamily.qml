@@ -115,6 +115,7 @@ Scope {
     }
 
     PanelUrlLoader {
+        linger: 1000
         extraCondition: GlobalStates.screenshotOverlayOpen
         panelUrl: Qt.resolvedUrl("../modules/ii/screenshotOverlay/ScreenshotOverlay.qml")
     }
@@ -265,11 +266,13 @@ Scope {
     }
 
     PanelUrlLoader {
+        linger: 1000
         extraCondition: AlarmService.ringingAlarmIndex !== -1 && Config.options.time.alarms.useFullscreenPopup
         panelUrl: Qt.resolvedUrl("../modules/ii/alarmRingingPopup/AlarmRingingPopup.qml")
     }
 
     PanelUrlLoader {
+        linger: 1000
         extraCondition: RemindersService.ringingId.length > 0
         panelUrl: Qt.resolvedUrl("../modules/ii/reminderAlertPopup/ReminderAlertPopup.qml")
     }
