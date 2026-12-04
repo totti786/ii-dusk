@@ -62,7 +62,14 @@ Scope {
         contentItem.LayoutMirroring.enabled: Translation.isRtl
         contentItem.LayoutMirroring.childrenInherit: true
         id: popupWindow
-        visible: root.reminder !== null && !GlobalStates.islandOwnsReminder
+        visible: motion.mapped
+
+        SurfaceFade {
+            id: motion
+            window: popupWindow
+            wanted: root.reminder !== null && !GlobalStates.islandOwnsReminder
+            replaced: GlobalStates.islandOwnsReminder
+        }
         color: "transparent"
         screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name)
             ?? Quickshell.screens[0] ?? null

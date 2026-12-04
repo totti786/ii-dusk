@@ -21,11 +21,11 @@ Scope {
     readonly property bool popupOnLeftSide: Config.options.bar.vertical && !Config.options.bar.bottom
     readonly property bool popupOnRightSide: !Config.options.bar.vertical || Config.options.bar.bottom
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
-        active: GlobalStates.phoneFilePopupOpen && IiLinkService.transfer !== null
+        wanted: GlobalStates.phoneFilePopupOpen && IiLinkService.transfer !== null
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: popupWindow

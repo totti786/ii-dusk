@@ -22,11 +22,12 @@ Scope {
             Quickshell.execDetached(["rm", "-f", "--", path]);
     }
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
-        active: GlobalStates.screenshotOverlayOpen
+        fadeIn: true
+        wanted: GlobalStates.screenshotOverlayOpen
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             id: popupWindow
             color: "transparent"
             visible: true

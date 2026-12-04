@@ -17,11 +17,11 @@ Scope {
     readonly property bool popupOnLeftSide: BarPlacement.vertical ? !BarPlacement.bottom : root.notifIsRight
     readonly property bool popupOnRightSide: BarPlacement.vertical ? BarPlacement.bottom : root.notifIsLeft
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
-        active: GlobalStates.videoEditorPopupOpen
+        wanted: GlobalStates.videoEditorPopupOpen
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: popupWindow

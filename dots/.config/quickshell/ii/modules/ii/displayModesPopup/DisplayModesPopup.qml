@@ -103,11 +103,12 @@ Scope {
         }
     }
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
-        active: GlobalStates.displayModesPopupOpen && !GlobalStates.islandOwnsDisplayModes && root.enabled
+        replaced: GlobalStates.islandOwnsDisplayModes
+        wanted: GlobalStates.displayModesPopupOpen && !GlobalStates.islandOwnsDisplayModes && root.enabled
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: popupWindow

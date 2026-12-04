@@ -65,15 +65,16 @@ Scope {
     }
 
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
         // The island draws the picked colour itself when it owns it; see
         // IslandPolicy.ownsColorPicker.
-        active: GlobalStates.colorPickerPopupOpen && !GlobalStates.islandOwnsColorPicker
+        replaced: GlobalStates.islandOwnsColorPicker
+        wanted: GlobalStates.colorPickerPopupOpen && !GlobalStates.islandOwnsColorPicker
             && Config.options.bar.tooltips.enablePopups
             && Config.options.bar.tooltips.enableColorPickerPopup
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: popupWindow

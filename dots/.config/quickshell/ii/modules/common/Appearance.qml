@@ -565,9 +565,10 @@ Singleton {
         // surface. Hyprland draws lower orders on top, so -2 clears the default 0 those
         // surfaces sit at (and the -1 overlays), while live draw keeps its -5 ink above all.
         script += "hl.layer_rule({ name = 'ii:appearance:notification-animation', match = { namespace = 'quickshell:notificationPopup' }, no_anim = true, order = -2 }) ";
-        // These layer surfaces animate their own content (the Windows preset, or OverlayStage).
-        // Never also animate the fullscreen transparent layer.
-        script += "hl.layer_rule({ name = 'ii:appearance:window-animation-overlays', match = { namespace = '^quickshell:(usage|modes|cheatsheet|quran|diwan|books|mediator|monitorOverlay|wallpaperSelector)$' }, no_anim = true }) ";
+        // These layer surfaces animate their own content (the Windows preset, OverlayStage,
+        // ShellPopupLoader, SurfaceFade or their own transitions), or must come and go at once
+        // (the recording tools, which would otherwise be filmed). Never animate them twice.
+        script += "hl.layer_rule({ name = 'ii:appearance:window-animation-overlays', match = { namespace = '^quickshell:(usage|modes|cheatsheet|quran|diwan|books|mediator|monitorOverlay|wallpaperSelector|colorPickerPopup|displayModesPopup|localSendPopup|phoneCallPopup|phoneFilePopup|upscaylPopup|videoEditorPopup|bluetoothConnectionPopup|bluetoothPairing|screenTime|screenshotOverlay|passwordManager|mediaControls|alarmRingingPopup|reminderAlert|modeFlashPopup|keyboardLayoutTransitionPopup|popup|shellSwitcher|windowSwitcher|sidebarLeft|sidebarRight|controlCenter|onScreenDisplay|recordingToolbar|recordingCountdown)$' }, no_anim = true }) ";
         // Opaque app windows (Settings > Windows). A named rule cannot be dropped at
         // runtime, so turning it off re-declares it with a match nothing has.
         script += root.opaqueWindows

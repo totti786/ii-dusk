@@ -153,9 +153,10 @@ Scope {
 
 
 
-    Loader {
+    ShellPopupLoader {
         id: mediaControlsLoader
-        active: GlobalStates.mediaControlsOpen
+        fadeIn: true
+        wanted: GlobalStates.mediaControlsOpen
         onActiveChanged: {
             if (!mediaControlsLoader.active) {
                 hoverGraceTimer.stop();
@@ -416,7 +417,7 @@ Scope {
 
         function toggle(): void {
             GlobalStates.toggleBarPopup("media");
-            if (mediaControlsLoader.active)
+            if (GlobalStates.mediaControlsOpen)
                 Notifications.timeoutAll();
         }
 

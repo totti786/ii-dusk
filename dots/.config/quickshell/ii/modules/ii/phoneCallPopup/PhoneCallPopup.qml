@@ -36,11 +36,11 @@ Scope {
     readonly property bool popupOnLeftSide: BarPlacement.vertical && !BarPlacement.bottom
     readonly property bool popupOnRightSide: !BarPlacement.vertical || BarPlacement.bottom
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
-        active: PhoneCallService.active && !root.hiddenForThisCall
+        wanted: PhoneCallService.active && !root.hiddenForThisCall
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: popupWindow

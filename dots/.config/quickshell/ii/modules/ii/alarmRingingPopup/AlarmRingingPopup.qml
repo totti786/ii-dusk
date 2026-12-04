@@ -17,8 +17,15 @@ Scope {
         contentItem.LayoutMirroring.childrenInherit: true
         id: popupWindow
         color: ColorUtils.transparentize(Appearance.m3colors.m3background, 0.35)
-        visible: AlarmService.ringingAlarmIndex !== -1 && Config.options.time.alarms.useFullscreenPopup
-            && !GlobalStates.islandOwnsAlarm
+        visible: motion.mapped
+
+        SurfaceFade {
+            id: motion
+            window: popupWindow
+            wanted: AlarmService.ringingAlarmIndex !== -1 && Config.options.time.alarms.useFullscreenPopup
+                && !GlobalStates.islandOwnsAlarm
+            replaced: GlobalStates.islandOwnsAlarm
+        }
         screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0] ?? null
 
         WlrLayershell.namespace: "quickshell:alarmRingingPopup"

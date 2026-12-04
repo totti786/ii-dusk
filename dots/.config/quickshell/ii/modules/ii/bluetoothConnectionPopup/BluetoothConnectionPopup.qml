@@ -52,13 +52,13 @@ Scope {
     readonly property bool popupOnLeftSide: BarPlacement.vertical && !BarPlacement.bottom
     readonly property bool popupOnRightSide: !BarPlacement.vertical || BarPlacement.bottom
 
-    LazyLoader {
+    ShellPopupLoader {
         id: popupLoader
-        active: GlobalStates.bluetoothConnectionPopupOpen
+        wanted: GlobalStates.bluetoothConnectionPopupOpen
             && Config.options.bar.tooltips.enablePopups
             && Config.options.bar.tooltips.enableBluetoothConnectionPopup
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: popupWindow

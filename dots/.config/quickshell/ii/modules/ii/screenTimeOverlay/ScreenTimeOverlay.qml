@@ -24,10 +24,11 @@ Scope {
 
     readonly property var block: ScreenTimeLimits.activeBlock
 
-    LazyLoader {
-        active: root.block !== null && !GlobalStates.screenLocked
+    ShellPopupLoader {
+        replaced: GlobalStates.screenLocked
+        wanted: root.block !== null && !GlobalStates.screenLocked
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: window

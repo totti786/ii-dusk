@@ -24,10 +24,11 @@ Scope {
         GlobalStates.closeBarPopup("passwords");
     }
 
-    LazyLoader {
-        active: root.wanted
+    ShellPopupLoader {
+        fadeIn: true
+        wanted: root.wanted
 
-        component: PanelWindow {
+        sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl
             contentItem.LayoutMirroring.childrenInherit: true
             id: win
