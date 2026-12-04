@@ -147,7 +147,10 @@ Item {
                     text: line.modelData.text.length > 0 ? line.modelData.text : "♪"
                     wrapMode: Text.WordWrap
                     font.family: Appearance.font.family.title
-                    font.pixelSize: line.now ? 30 : 23
+                    // Animated through a property of its own: a Behavior on a font sub-property
+                    // crashes Qt when a line being thrown away is updated one last time
+                    property real lineSize: line.now ? 30 : 23
+                    font.pixelSize: line.lineSize
                     font.variableAxes: line.now || !line.synced ? AudioPlayerStyle.axesDisplay : AudioPlayerStyle.axesRound
                     color: line.now ? Appearance.colors.colPrimary : Appearance.colors.colOnSurface
                     opacity: line.synced ? (line.now ? 1 : 0.42) : 0.9
@@ -155,7 +158,7 @@ Item {
                     Behavior on opacity {
                         NumberAnimation { duration: Appearance.dur(220) }
                     }
-                    Behavior on font.pixelSize {
+                    Behavior on lineSize {
                         NumberAnimation { duration: Appearance.dur(180) }
                     }
                     MouseArea {

@@ -143,7 +143,9 @@ Item {
 
                     text: wsModel.labelFor(slotItem.wsId)
                     font.family: Appearance.font.family.numbers
-                    font.pixelSize: slotItem.isActive ? root.activePixelSize : root.restPixelSize
+                    // A Behavior on a font sub-property can crash Qt during teardown
+                    property real numeralSize: slotItem.isActive ? root.activePixelSize : root.restPixelSize
+                    font.pixelSize: numeral.numeralSize
                     font.weight: slotItem.isActive ? Font.Bold : (slotItem.isOccupied ? Font.DemiBold : Font.Normal)
                     font.features: ({
                         "tnum": 1
@@ -160,7 +162,7 @@ Item {
                         return slotItem.isOccupied ? 0.75 : 0.32;
                     }
 
-                    Behavior on font.pixelSize {
+                    Behavior on numeralSize {
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(numeral)
                     }
                     Behavior on anchors.verticalCenterOffset {
