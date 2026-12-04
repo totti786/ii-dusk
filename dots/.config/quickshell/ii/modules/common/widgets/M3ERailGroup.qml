@@ -39,7 +39,8 @@ Item {
     property bool dragging: false
 
     readonly property int rowCount: (root.rows ?? []).length
-    readonly property real entryH: 46
+    // Must match M3ERailItem's height, or the rows after this group overlap it and clip
+    readonly property real entryH: root.collapsed ? 52 : 46
     readonly property real rowSpacing: 3
     readonly property real totalH: rowCount <= 0 ? 0 : (rowCount * entryH + (rowCount - 1) * rowSpacing)
 
