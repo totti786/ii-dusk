@@ -636,7 +636,7 @@ Item {
                 wrapMode: Text.WordWrap
                 color: Appearance.colors.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                text: Translation.tr("When you ask about your screen, the orb captures the focused monitor and sends it to Claude without showing it to you first. The chat notes each time. Needs quick answers with Claude, and never runs in Local only or on the lock screen.")
+                text: Translation.tr("When you ask about your screen, the orb captures the focused monitor and sends it to Claude without showing it to you first. The chat notes each time. Desktop tasks from the orb may then look too, after asking you. Needs quick answers with Claude, and never runs in Local only or on the lock screen.")
             }
             ConfigSwitch {
                 buttonIcon: "screenshot_monitor"

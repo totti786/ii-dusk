@@ -156,5 +156,36 @@ class Companion(unittest.TestCase):
             run.assert_not_called()
 
 
+class Hyprland(unittest.TestCase):
+    def test_the_scratchpad_is_never_photographed(self):
+        screen = {"name": "eDP-1", "focused": True, "specialWorkspace": {"name": "special:special"}}
+        with patch.object(c, "desktop_env", return_value={}), patch.object(c, "monitors", return_value=[screen]), patch.object(c, "run") as run:
+            with self.assertRaises(RuntimeError):
+                c.capture({})
+        run.assert_not_called()
+
+    def test_a_refused_dispatch_is_an_error_even_with_exit_status_zero(self):
+        with patch.object(c, "run", return_value=b"warning: =[C]:-1: hl.focus: window not found\n"):
+            with self.assertRaises(RuntimeError):
+                c.dispatch({}, "hl.dsp.focus({})")
+
+    def test_a_window_that_does_not_take_focus_is_left_alone(self):
+        answers = {"clients": b'[{"address": "0xa1", "mapped": true}]', "activewindow": b'{"address": "0xb2"}'}
+        sent = []
+
+        def run(argv, **_):
+            if argv[1] == "dispatch":
+                sent.append(argv[2])
+                return b"ok\n"
+            return answers[argv[-1]]
+        with patch.object(c, "desktop_env", return_value={}), patch.object(c, "run", side_effect=run):
+            with self.assertRaises(RuntimeError):
+                c.window_control({"window": "0xa1", "action": "float"})
+            with self.assertRaises(ValueError):
+                c.window_close({"window": "0xdead"})
+        self.assertEqual(len(sent), 1)
+        self.assertIn("hl.dsp.focus", sent[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -131,6 +131,21 @@ TOOLS = [
         "inputSchema": _schema({}),
     },
     {
+        "name": "desktop_app_open",
+        "description": "Open an installed application by name, for example Telegram or Firefox.",
+        "inputSchema": _schema({"name": {"type": "string"}}, ["name"]),
+    },
+    {
+        "name": "window_focus",
+        "description": "Bring one window to the front, by its exact address from windows_list.",
+        "inputSchema": _schema({"address": {"type": "string"}}, ["address"]),
+    },
+    {
+        "name": "workspace_switch",
+        "description": "Show a workspace.",
+        "inputSchema": _schema({"workspace": {"type": "integer", "minimum": 1, "maximum": 100}}, ["workspace"]),
+    },
+    {
         "name": "windows_list",
         "description": "List the open windows with their workspace, monitor and class. Nothing is changed.",
         "inputSchema": _schema({}),
@@ -1108,6 +1123,8 @@ def call_tool(name: str, arguments: dict) -> dict:
         return shell_ipc("health")
     if name == "windows_list":
         return shell_ipc("windows")
+    if name in ("desktop_app_open", "window_focus", "workspace_switch"):
+        return shell_ipc("desktopTool", json.dumps({"tool": name, "args": arguments}))
     if name == "running_now":
         return tool_running_now()
     if name == "keybinds_search":

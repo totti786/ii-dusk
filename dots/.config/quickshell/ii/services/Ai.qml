@@ -2500,7 +2500,9 @@ Singleton {
      * instructions. Nobody reads a paragraph telling them to type a command.
      */
     function addApiKeyAdvice(model) {
-        root.addMessage(Translation.tr("Sign into %1 using its CLI, then refresh Agent sign-ins.").arg(model.name), root.interfaceRole, {
+        root.addMessage((model.requires_key
+            ? Translation.tr("%1 needs a working API key. Add one in the key panel, or pick a model that uses a sign-in, such as Claude Code.")
+            : Translation.tr("Sign into %1 using its CLI, then refresh Agent sign-ins.")).arg(model.name), root.interfaceRole, {
             "notice": "apiKey"
         });
     }
@@ -3275,6 +3277,26 @@ Singleton {
             return JSON.stringify({ windows: root.windowsIntegration.list() });
         }
 
+        /** The app and window tools for the CLI engines: the same code the API models' tools run. */
+        function desktopTool(argsJson: string): string {
+            let call = null;
+            try {
+                call = JSON.parse(argsJson);
+            } catch (error) {
+                return JSON.stringify({ error: "unreadable request" });
+            }
+            const args = call?.args ?? ({});
+            const run = {
+                "desktop_app_open": () => AiCompanionApps.launch(String(args.name ?? "")),
+                "window_focus": () => root.windowsIntegration.focus(args),
+                "workspace_switch": () => root.windowsIntegration.switchWorkspace(args)
+            }[String(call?.tool ?? "")];
+            if (!run)
+                return JSON.stringify({ error: "unknown tool" });
+            const result = run();
+            return JSON.stringify(result.ok ? result : Object.assign({ error: result.error ?? result.note ?? "refused" }, result));
+        }
+
         function keybinds(query: string, limit: string): string {
             return JSON.stringify({ query: query, matches: root.systemIntegration.keybinds(query, Number(limit) || 12) });
         }
@@ -3652,7 +3674,11 @@ Singleton {
                                         denyScreenCapture ? ["desktop_capture"] : [])
                 : null;
 
-        const data = strategy.buildRequestData(model, windowed.messages, promptWithSummary, pending ? pending.temperature : root.temperature, tools);
+        const desktopGuide = tools && tools.length > 0
+            ? root.toolbox.desktopGuide(model.api_format, toolOverride, pending?.toolDomains ?? null, denyScreenCapture ? ["desktop_capture"] : [])
+            : "";
+        const prompt = desktopGuide.length > 0 ? `${promptWithSummary}\n\n${desktopGuide}` : promptWithSummary;
+        const data = strategy.buildRequestData(model, windowed.messages, prompt, pending ? pending.temperature : root.temperature, tools);
         // console.log("[Ai] Request data: ", JSON.stringify(data, null, 2));
 
         // Fresh response, fresh counters: a dialect that never reports usage

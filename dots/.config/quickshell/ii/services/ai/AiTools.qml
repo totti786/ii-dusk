@@ -212,6 +212,35 @@ Scope {
     }
 
     /**
+     * What a model has to be told about working in other applications, written from the tools
+     * this turn really offers so that it never promises one it was not given. "" without them.
+     */
+    function desktopGuide(format: string, mode: string, domains = null, excluded = []): string {
+        if (mode !== "functions")
+            return "";
+        const offered = root.enabledFor(format, domains).map(def => def.id).filter(id => !excluded.includes(id));
+        const has = id => offered.includes(id);
+        const lines = [];
+        if (has("desktop_app_open"))
+            lines.push("- Open any installed application with desktop_app_open" + (has("app_open") ? ", and the shell's own apps with app_open." : "."));
+        if (has("window_control"))
+            lines.push("- Manage windows with windows_list, window_focus, workspace_switch, window_control (also moves a window) and window_close, and read the monitors with display_info.");
+        if (has("desktop_input")) {
+            lines.push("- You can work inside open applications: " + (has("companion_status") ? "find the window with companion_status, then " : "")
+                + "use desktop_input to focus it, click, type and press keys, one step at a time. The user approves each step.");
+            lines.push(has("desktop_capture")
+                ? "- Look with desktop_capture before acting in an application and again to check the result."
+                : "- You cannot see the screen in this turn. Work by keyboard, for example with the application's search shortcut, never guess coordinates, and have the user confirm what is on screen before you go on.");
+            lines.push("- A line break typed into a chat application sends the message. Type it without line breaks, and ask the user before sending, buying or deleting anything.");
+        } else if (lines.length > 0) {
+            lines.push("- With this model you cannot click or type inside other applications. When asked to, open the application, write out the text for them, and say that the Claude Code, Codex and OpenCode models can do the typing.");
+        }
+        if (lines.length === 0)
+            return "";
+        return "## Working on this desktop\nYou can act on this computer. Never claim you cannot do what these tools allow.\n" + lines.join("\n");
+    }
+
+    /**
      * `domains` optionally narrows the offer to whole domains (["modes"]);
      * null or empty means every tool the policy allows, as always.
      */

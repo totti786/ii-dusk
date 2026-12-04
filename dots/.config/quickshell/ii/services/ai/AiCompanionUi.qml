@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland
 import qs
 import qs.services
 import qs.modules.common
@@ -127,9 +128,17 @@ Singleton {
             return {title: Translation.tr("Write a file"), detail: root.short(input.path, 200),
                     spoken: Translation.tr("write a file"), mono: true};
         case "desktop_input":
-            return {title: Translation.tr("Control mouse and keyboard"),
-                    detail: root.short([input.action, input.key, input.text, input.x !== undefined ? input.x + "," + input.y : ""].filter(Boolean).join(" · "), 200),
-                    spoken: Translation.tr("control the mouse and keyboard"), mono: false};
+            return root.describeInput(input);
+        case "window_close":
+        case "window_control": {
+            const target = HyprlandData.windowList.find(win => win.address === input.window);
+            const name = target?.class || Translation.tr("a window");
+            const title = approval.tool === "window_close" ? Translation.tr("Close %1").arg(name)
+                : input.action === "move" ? Translation.tr("Move %1 to workspace %2").arg(name).arg(String(input.workspace ?? ""))
+                : Translation.tr("Toggle %1 on %2").arg(String(input.action ?? "")).arg(name);
+            return {title: title, detail: root.short(target?.title ?? "", 120), mono: false,
+                    spoken: approval.tool === "window_close" ? Translation.tr("close a window") : Translation.tr("change a window")};
+        }
         case "desktop_capture":
             return {title: Translation.tr("Look at your screen"), detail: String(input.monitor ?? ""),
                     spoken: Translation.tr("take a screenshot"), mono: false};
@@ -144,6 +153,26 @@ Singleton {
                     detail: root.short(JSON.stringify(input), 160),
                     spoken: String(approval?.tool ?? "").replace(/_/g, " "), mono: false};
         }
+    }
+    /** On a spoken turn this card is where the user sees what will be typed, and into which window. */
+    function describeInput(input): var {
+        const here = ToplevelManager.activeToplevel?.appId || Translation.tr("the focused window");
+        const spoken = Translation.tr("control the mouse and keyboard");
+        if (input.action === "type") {
+            // A line break sends the message in most chat applications, so it is shown, not folded away
+            return {title: Translation.tr("Type into %1").arg(here), spoken: spoken, mono: false, full: true,
+                    detail: root.short(String(input.text ?? "").replace(/\r?\n/g, " ⏎ "), 300)};
+        }
+        if (input.action === "key")
+            return {title: Translation.tr("Press %1 in %2").arg(String(input.key ?? "").replace(/^\s*,\s*/, "")).arg(here), detail: "", spoken: spoken, mono: false};
+        if (input.action === "focus") {
+            const target = HyprlandData.windowList.find(win => win.address === input.window);
+            return {title: Translation.tr("Switch to %1").arg(target?.class || String(input.window ?? "")),
+                    detail: root.short(target?.title ?? "", 120), spoken: spoken, mono: false};
+        }
+        return {title: Translation.tr("Control mouse and keyboard"),
+                detail: root.short([input.action, input.x !== undefined ? input.x + "," + input.y : "", here].filter(Boolean).join(" · "), 200),
+                spoken: spoken, mono: false};
     }
     function refreshApproval(): void {
         // Only while the orb's own run is in flight: the run coordinator never marks a

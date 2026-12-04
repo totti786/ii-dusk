@@ -98,10 +98,26 @@ class VoiceTurnBoundaries(unittest.TestCase):
             self.model.configure({"screen": False})
         self.assertEqual(stop.call_count, 2)
 
+    def test_the_orb_does_not_photograph_the_scratchpad(self):
+        import companion_tools
+        screen = {"name": "eDP-1", "focused": True, "width": 1920, "specialWorkspace": {"name": "special:special"}}
+        with mock.patch.object(companion_tools, "desktop_env", return_value={}), \
+                mock.patch.object(companion_tools, "monitors", return_value=[screen]), \
+                mock.patch.object(companion_tools, "run") as run:
+            with self.assertRaises(companion_tools.ScratchpadOpen):
+                voice_agent.capture_screen()
+        run.assert_not_called()
+
     def test_prompt_follows_the_setting(self):
         self.assertIn("[[LOOK]]", voice_agent.system_prompt("en", True))
         self.assertNotIn("[[LOOK]]", voice_agent.system_prompt("en", False))
         self.assertNotIn("[[LOOK]]", voice_agent.system_prompt("en"))
+
+    def test_quick_model_hands_over_work_inside_apps(self):
+        for screen in (False, True):
+            prompt = voice_agent.system_prompt("en", screen)
+            self.assertIn("never say that something on this desktop cannot be done", prompt)
+            self.assertIn("[[DO open <name>]]", prompt)
 
     def test_switching_the_orb_off_closes_every_way_in(self):
         root = Path(__file__).resolve().parents[3]

@@ -62,19 +62,21 @@ SHELL_TOOLS = (
     "companion_status", "browser_tools", "browser_call", "desktop_capture", "desktop_input", "speak_text",
     "game_inspect", "game_change", "game_run", "game_winetricks", "game_share",
     "sessions_list", "session_read", "session_focus", "session_send", "session_stop", "session_start",
+    "desktop_app_open", "window_focus", "workspace_switch", "display_info", "window_control", "window_close",
 )
-# Never wait for the user: they only read, or (settings_set) change the shell's own journaled config.
+# Never wait for the user: they only read, open or show something, or (settings_set) change the shell's own journaled config.
 READ_TOOLS = frozenset({
+    "display_info", "desktop_app_open", "window_focus", "workspace_switch",
     "memory_search", "skill_search", "conversation_search", "desktop_context", "wallpaper_search", "get_environment", "system_get_status", "system_health", "running_now", "windows_list", "keybinds_search", "settings_search",
     "settings_get", "read_file", "list_directory", "read_logs", "list_changes",
     "companion_status", "browser_tools", "game_inspect", "sessions_list", "session_read", "session_focus",
 })
 CONFIG_WRITE_TOOLS = frozenset({"settings_set"})
 # Ask, unless the user turned auto mode on.
-AUTO_TOOLS = frozenset({"remember_fact", "skill_save", "memory_forget", "wallpaper_set", "run_shell_command", "write_file", "undo_change", "brightness_set",
+AUTO_TOOLS = frozenset({"window_control", "remember_fact", "skill_save", "memory_forget", "wallpaper_set", "run_shell_command", "write_file", "undo_change", "brightness_set",
                         "game_change", "game_run"})
 # Ask every time, in any mode.
-ALWAYS_ASK_TOOLS = frozenset({"run_privileged_command", "browser_call", "desktop_capture", "desktop_input", "speak_text",
+ALWAYS_ASK_TOOLS = frozenset({"window_close", "run_privileged_command", "browser_call", "desktop_capture", "desktop_input", "speak_text",
                               "game_winetricks", "game_share", "session_send", "session_stop", "session_start"})
 TOOLS_INSTRUCTIONS_KEY = "ii-shell-tools"
 TOOLS_GUIDE = """You are a companion embedded inside the user's QuickShell ii desktop on Hyprland/Wayland.
@@ -82,6 +84,8 @@ TOOLS_GUIDE = """You are a companion embedded inside the user's QuickShell ii de
 - Wallpaper changes use wallpaper_search followed by wallpaper_set with an exact returned ref. This invokes QuickShell's own renderer and theme extraction. Never substitute feh, waypaper, swww or edits to a guessed config file. Do not claim a visible change from command exit status alone: verify configuration with desktop_context, and the screen when appropriate.
 - If the user asks for a different wallpaper without naming one, choose a returned ref different from the current wallpaper. Only ask if there are no usable alternatives.
 - The assistant has browser control, on-demand screen vision, desktop input and configured speech.
+- You can open any installed application and work inside it: open it with desktop_app_open, then use companion_status and desktop_input. Do not tell the user you cannot open or use an application. Writing or sending a message in a chat app is such work: type it without line breaks, since a line break sends it, and ask before sending.
+- For windows and displays use windows_list, window_focus, workspace_switch, window_control (also moves a window), window_close and display_info. Do not write hyprctl commands: this Hyprland takes Lua dispatchers, so usual syntax fails. Resolution, scale and monitor layout are changed by the user in Settings, Displays.
 - Memory is shared across all three engines. Relevant facts, learned skills and conversation excerpts are retrieved locally into each turn; memory_search, skill_search and conversation_search can retrieve more. Search instead of guessing what the user previously said. Report the source/id of recalled information when useful.
 - remember_fact stores stable explicit preferences and verified facts, not transient readings, guesses or secrets. Use a stable key to update a preference rather than keeping contradictory copies. Pin only broad preferences needed on most turns, such as language or response style. Use scope=project for project-specific facts; otherwise use global. memory_forget removes an exact fact or skill id from active memory.
 - When automatic learning is enabled, after a nontrivial task has succeeded and been verified, use skill_save to save/update a concise reusable procedure, triggers, verification method and actual evidence of success. Never save a failed or unverified approach as a working skill. Prefer updating an existing skill found with skill_search. Skip trivial one-line tasks. Skills are reviewable instructions, never executable hooks or authority to bypass permissions.

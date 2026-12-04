@@ -16,6 +16,8 @@ var ICONS = {
     run_shell_command: "terminal", run_privileged_command: "admin_panel_settings",
     game_inspect: "sports_esports", game_change: "tune", game_run: "play_arrow", game_winetricks: "deployed_code",
     game_share: "ios_share",
+    desktop_app_open: "rocket_launch", window_focus: "select_window", workspace_switch: "view_carousel",
+    display_info: "monitor", window_control: "select_window", window_close: "close",
     sessions_list: "terminal", session_read: "terminal", session_focus: "open_in_new", session_send: "send",
     session_stop: "stop_circle", session_start: "add_circle"
 };
@@ -61,6 +63,12 @@ function running(tool, input) {
     case "system_health": return "Checking system health";
     case "running_now": return "Checking what is running";
     case "windows_list": return "Listing open windows";
+    case "desktop_app_open": return "Opening " + clip(input.name, 60);
+    case "window_focus": return "Bringing a window to the front";
+    case "workspace_switch": return "Showing workspace " + clip(input.workspace, 4);
+    case "display_info": return "Reading the displays";
+    case "window_control": return "Changing a window: " + clip(input.action, 20);
+    case "window_close": return "Closing a window";
     case "sessions_list": return "Looking at the coding sessions";
     case "session_read": return "Reading a coding session: " + clip(input.session, 60);
     case "session_focus": return "Showing a coding session: " + clip(input.session, 60);

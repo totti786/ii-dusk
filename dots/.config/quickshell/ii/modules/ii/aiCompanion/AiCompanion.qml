@@ -275,7 +275,8 @@ Scope {
                 x: ask.cx - width / 2
                 y: ask.labelAbove ? ask.cy - 62 - height : ask.cy + 62
                 width: Math.min(300, Math.max(askTitle.implicitWidth, hasDetail ? askDetail.implicitWidth : 0) + 28)
-                height: hasDetail ? 46 : 30
+                readonly property bool full: ask.about.full === true
+                height: !hasDetail ? 30 : full ? askDetail.implicitHeight + 32 : 46
                 radius: 16
                 color: Appearance.m3colors.m3surfaceContainerHigh
                 opacity: ask.pop
@@ -300,8 +301,9 @@ Scope {
                         visible: askLabel.hasDetail
                         width: parent.width
                         horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideMiddle
-                        maximumLineCount: 1
+                        elide: askLabel.full ? Text.ElideRight : Text.ElideMiddle
+                        wrapMode: askLabel.full ? Text.Wrap : Text.NoWrap
+                        maximumLineCount: askLabel.full ? 8 : 1
                         text: ask.about.detail
                         font.pixelSize: Appearance.font.pixelSize.smaller
                         font.family: ask.about.mono ? Appearance.font.family.monospace : Appearance.font.family.main

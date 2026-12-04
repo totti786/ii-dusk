@@ -393,8 +393,21 @@ Scope {
             const quick = root.quickModelId();
             if (quick.length > 0) return quick;
         }
-        return root.escalationModelId();
+        const chosen = root.escalationModelId();
+        return chosen.length > 0 || unavailable ? chosen : root.desktopModelId();
     }
+    // Used when no desktop-tasks model is picked. The sidebar's model keeps the turn if it can work in
+    // other applications, which only the signed-in CLI engines can. Otherwise the quick model's own
+    // Claude sign-in takes it, this time with tools, each step still asking first.
+    function desktopModelId() {
+        const chat = Ai.catalog.models[Ai.currentModelId];
+        if (chat?.api_format === "opencode" && Ai.canSubmit(Ai.currentModelId).allowed) return "";
+        if (!root.quickReady || Ai.localOnly) return "";
+        const id = root.quickValue.indexOf(":") > 0 ? root.quickValue : "claude:" + (root.quickValue || "haiku");
+        return Ai.catalog.models[id] && Ai.canSubmit(id).allowed ? id : "";
+    }
+    // Desktop tasks may look at the screen only where the user lets the orb do so; each look still asks.
+    readonly property bool taskCapture: Config.options.ai.voice.autoScreen === true
     function askFull(text, unavailable, toolRequired = false) {
         if (Ai.attachmentWorkPending) {
             root.active = true;
@@ -423,8 +436,8 @@ Scope {
         const result = Ai.submit(String(text), {
             modelId: root.handoverModelId(text, unavailable === true),
             attachments: Ai.attachments,
-            denyScreenCapture: true,
-            systemPrompt: Ai.systemPrompt + "\nThis turn is a spoken conversation through the desktop voice orb. Give a natural spoken answer, usually one to three short sentences. Avoid markdown, long lists and code unless explicitly requested. Keep the existing tool and approval rules. For visual questions, ask the user to attach a screen region."
+            denyScreenCapture: !root.taskCapture,
+            systemPrompt: Ai.systemPrompt + "\nThis turn is a spoken conversation through the desktop voice orb. Give a natural spoken answer, usually one to three short sentences. Avoid markdown, long lists and code unless explicitly requested. Keep the existing tool and approval rules. " + (root.taskCapture ? "" : "For visual questions, ask the user to attach a screen region.")
         }, "voice-orb");
         if (!result.accepted) { root.fail("Could not send your voice message. Open the sidebar for details."); return; }
         root.submissionId = String(result.submissionId ?? "");
@@ -943,7 +956,7 @@ Scope {
             root.phase = "idle";
             const result = Ai.submit(text, {
                 modelId: root.handoverModelId(text, !needsTools), attachments: [],
-                denyScreenCapture: true
+                denyScreenCapture: !root.taskCapture
             }, "chat");
             if (!result.accepted) root.fail(Translation.tr("The assistant could not continue this turn."));
             return;

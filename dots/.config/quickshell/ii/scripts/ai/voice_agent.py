@@ -50,6 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import voice_rules  # noqa: E402
+from companion_tools import ScratchpadOpen  # noqa: E402
 import voice_sessions  # noqa: E402
 import voice_settings  # noqa: E402
 
@@ -102,6 +103,10 @@ def system_prompt(language, screen=False):
         + "\nwatch, stream and download finish after your reply: say you are looking for it, never that it is playing, and do not promise to report back. "
         + "A mediator line in the desktop-context says what really happened. To retry, send the action marker again. "
         + "For episode details, a specific streaming provider, or changes to Mediator settings, reply with " + MARKER + " alone so the full assistant can use the Mediator tools. "
+        + "\nThis computer's assistant can open any application and work inside it, clicking and typing with the user's approval, "
+        + "so never say that something on this desktop cannot be done. To only open an application, use [[DO open <name>]]. "
+        + "Anything to be done inside one, such as writing or sending a message in a chat app, searching in it, filling something in or clicking, "
+        + "is work for the full assistant. "
         + "\nFor work requiring the full desktop assistant, reply with " + MARKER + " alone. "
         + "A game that will not start or runs badly, and any change to a game's settings, is such work. "
         + (SCREEN_ALLOWED if screen else SCREEN_DENIED)
@@ -153,12 +158,13 @@ def compose(text, context, via=""):
 
 def capture_screen():
     """The focused monitor as a scaled-down JPEG, base64, or raise."""
-    from companion_tools import desktop_env, monitors, run
+    from companion_tools import desktop_env, monitors, refuse_scratchpad, run
     env = desktop_env()
     screens = monitors(env)
     screen = next((m for m in screens if m.get("focused")), screens[0] if screens else None)
     if screen is None:
         raise RuntimeError("No monitor to capture.")
+    refuse_scratchpad(screen)
     scale = "0.6" if screen.get("width", 1920) > 2200 else "0.75"
     data = run(["grim", "-t", "jpeg", "-q", "72", "-s", scale, "-o", screen["name"], "-"], env=env, timeout=10)
     if len(data) > 4 * 1024 * 1024:
@@ -425,6 +431,12 @@ class Model:
             return
         try:
             picture = capture_screen()
+        except ScratchpadOpen:
+            # Said here rather than reported as a failure, which would hand the request to another model.
+            self.stop()
+            emit({"event": "done", "id": ident, "text": "I won't look while the scratchpad is open. Close it and ask again.",
+                  "firstTokenMs": 0, "totalMs": int((time.monotonic() - began) * 1000)})
+            return
         except Exception as error:
             emit({"event": "error", "id": ident, "message": "Could not capture the screen: " + str(error)[:200]})
             return
