@@ -538,7 +538,12 @@ Singleton {
             "fi; " +
             "if [ ! -d /sys/module/v4l2loopback ]; then " +
             "  command -v pkexec >/dev/null 2>&1 || exit 4; " +
-            "  pkexec modprobe v4l2loopback >/dev/null 2>&1; rc=$?; " +
+            // A bare modprobe also makes an empty "Dummy video device" that apps list
+            // as a camera. Skip it when we add our own device and nothing is configured.
+            "  opts=; " +
+            "  if command -v v4l2loopback-ctl >/dev/null 2>&1 && v4l2loopback-ctl --help 2>&1 | grep -qw add " +
+            "    && ! modprobe -c 2>/dev/null | grep -Eq '^options v4l2loopback '; then opts=devices=0; fi; " +
+            "  pkexec modprobe v4l2loopback $opts >/dev/null 2>&1; rc=$?; " +
             "  if [ $rc -ne 0 ]; then " +
             "    [ $rc -eq 126 ] || [ $rc -eq 127 ] && exit 6; " +
             "    exit 8; " +
