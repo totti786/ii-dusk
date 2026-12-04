@@ -281,7 +281,10 @@ Item {
             if (!local || local.length === 0)
                 return w - 1;
             const ref = root.wordsCache[key];
-            map = ref ? Core.alignWordIndexes(local, ref) : null;
+            // the helper sends an ayah's words when it first leads; until then, count along
+            if (!ref)
+                return w - 1;
+            map = Core.alignWordIndexes(local, ref);
             root.alignCache[key] = map;
         }
         if (!map)
@@ -374,6 +377,13 @@ Item {
                     inPassage = true;
                 }
                 root.debugText = e.state + " · " + (best ? best.word.surah + ":" + best.word.ayah + ":" + best.word.word + " · " + best.confidence.toFixed(2) : "outside the passage") + " · " + e.observed.length + " candidates";
+            } else if (e.state !== "locked" && root.localWordsFor) {
+                // Until the tracker is sure, follow along on the open page
+                const shown = ({});
+                o = Core.pickOnScreen(e.observed, word => {
+                    const k = word.surah + ":" + word.ayah;
+                    return shown[k] ?? (shown[k] = !!root.localWordsFor(k));
+                });
             }
             const w = o.word;
             const key = w.surah + ":" + w.ayah;

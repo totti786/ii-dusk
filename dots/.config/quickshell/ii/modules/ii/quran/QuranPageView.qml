@@ -312,7 +312,7 @@ Item {
 
                         // Runs of words to tint, in row coordinates measured from the row's left edge
                         readonly property var marks: {
-                            const play = root.playingKey, sel = root.selectedKey, hov = ql.hoverKey, act = root.activeWordKey, mis = root.mistakeKeys, done = root.recitedKeys;
+                            const play = root.playingKey, sel = root.selectedKey, hov = ql.hoverKey, mis = root.mistakeKeys, done = root.recitedKeys;
                             const ws = ql.widths, words = ql.words;
                             const out = [], dots = [];
                             if (ws.length !== words.length)

@@ -261,6 +261,25 @@ function pageWords(model) {
     return map;
 }
 
+/**
+ * Which of the tracker's candidates to light up before it has locked: the likeliest
+ * one on the page being read, else its own first. A passage's opening words are often
+ * shared by several, and the tracker's order between equals says nothing about which.
+ * A candidate far behind the leader is not taken.
+ */
+function pickOnScreen(observed, isShown) {
+    var top = 0;
+    for (var i = 0; i < observed.length; i++)
+        top = Math.max(top, observed[i].confidence);
+    var best = null;
+    for (var j = 0; j < observed.length; j++) {
+        var o = observed[j];
+        if (o.confidence >= top / 4 && (!best || o.confidence > best.confidence) && isShown(o.word))
+            best = o;
+    }
+    return best || observed[0];
+}
+
 /** Next/previous real ayah (1-based surah:ayah) crossing surah boundaries. */
 /** Plain text of an ayah ("surah:ayah" numbers), without its end marker; "" when unknown. */
 function ayahText(surah1, ayah1) {
