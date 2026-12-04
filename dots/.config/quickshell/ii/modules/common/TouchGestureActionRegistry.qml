@@ -296,15 +296,15 @@ Singleton {
             break;
 
         case "mediaPlayPause":
-            Quickshell.execDetached(["playerctl", "play-pause"]);
+            MprisController.togglePlaying();
             break;
 
         case "mediaNext":
-            Quickshell.execDetached(["bash", "-c", "playerctl next || playerctl position `bc <<< \"100 * $(playerctl metadata mpris:length) / 1000000 / 100\"`"]);
+            MprisController.skipForward();
             break;
 
         case "mediaPrev":
-            Quickshell.execDetached(["playerctl", "previous"]);
+            MprisController.previous();
             break;
 
         case "audioMute":

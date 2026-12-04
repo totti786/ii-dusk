@@ -8,6 +8,6 @@ stdbuf -oL libinput debug-events 2>/dev/null | awk '
   $2 == "GESTURE_HOLD_BEGIN" && $NF == 4 { start = substr($3, 2) + 0 }
   $2 == "GESTURE_HOLD_END" && $NF == 4 && $0 !~ /cancelled/ {
     dur = (substr($3, 2) + 0) - start
-    if (dur > 0 && dur < 0.5) system("playerctl play-pause")
+    if (dur > 0 && dur < 0.5) system("qs -c ii ipc call mpris playPause || playerctl play-pause")
     else if (dur >= 0.5) system("wpctl set-mute @DEFAULT_SINK@ toggle")
   }'

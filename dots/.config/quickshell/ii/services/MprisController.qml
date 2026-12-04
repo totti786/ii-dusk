@@ -10,6 +10,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Mpris
+import Quickshell.Services.Pipewire
+import qs
 import qs.modules.common
 
 /**
@@ -428,8 +430,28 @@ Singleton {
 		return best;
 	}
 
+	/// A player chosen by hand, kept until another one starts playing or it closes
+	property MprisPlayer manualPick: null
+
+	/// After the followed player pauses it keeps control this long, so a second press
+	/// resumes it; then whatever is still playing takes over
+	Timer {
+		id: handoverTimer
+		interval: 10000
+		onTriggered: {
+			const current = root.trackedPlayer;
+			if (root.localPlayerSelected || current?.isPlaying || (current && root.manualPick === current))
+				return;
+			const best = root.bestApplicationPlayer();
+			if (best && best !== current && best.isPlaying && root.mayTakeOver(best))
+				root.trackedPlayer = best;
+		}
+	}
+
 	function applySelectionPolicy(): void {
-		if (root.localPlayerSelected)
+		if (root.localPlayerSelected || handoverTimer.running)
+			return;
+		if (root.manualPick && root.manualPick === root.trackedPlayer)
 			return;
 		const best = root.bestApplicationPlayer();
 		if (best && best !== root.trackedPlayer && root.mayTakeOver(best))
@@ -572,7 +594,8 @@ Singleton {
 					return;
 				}
 				root.updatePlayersList();
-				if (root.isRealPlayer(modelData) && root.mayTakeOver(modelData))
+				// Only a player that is playing takes control from another
+				if (root.isRealPlayer(modelData) && (modelData.isPlaying || !root.trackedPlayer) && root.mayTakeOver(modelData))
 					root.trackedPlayer = modelData;
 				else if (root.trackedPlayer == null && !root.isEmptyPlayer(modelData))
 					root.trackedPlayer = modelData;
@@ -613,8 +636,16 @@ Singleton {
 			function onPlaybackStateChanged() {
 				if (root.localPlayerSelected && !root.isLocalPlayer(modelData))
 					return;
-				if (root.trackedPlayer !== modelData && root.isRealPlayer(modelData) && root.mayTakeOver(modelData))
+				if (root.trackedPlayer === modelData) {
+					if (modelData.isPlaying)
+						handoverTimer.stop();
+					else
+						handoverTimer.restart();
+				} else if (modelData.isPlaying && root.isRealPlayer(modelData) && root.mayTakeOver(modelData)) {
+					root.manualPick = null;
+					handoverTimer.stop();
 					root.trackedPlayer = modelData;
+				}
 			}
 		}
 	}
@@ -755,7 +786,65 @@ Singleton {
 			this.__reverse = false;
 		}
 
+		handoverTimer.stop();
+		this.manualPick = targetPlayer;
 		this.trackedPlayer = targetPlayer;
+	}
+
+	function describePlayer(player: MprisPlayer): string {
+		if (!player)
+			return Translation.tr("No media player");
+		const name = player.identity || player.desktopEntry || player.dbusName;
+		return player.trackTitle ? `${name}: ${player.trackTitle}` : name;
+	}
+
+	/** Moves control to the next player and names it on screen. */
+	function cyclePlayer(): void {
+		const list = root.players;
+		if (list.length === 0)
+			return;
+		const next = list[(list.indexOf(root.activePlayer) + 1) % list.length];
+		root.setActivePlayer(next);
+		GlobalStates.osdNoticeRequested(next.isPlaying ? "play_circle" : "pause_circle",
+			Translation.tr("Media control"), root.describePlayer(next));
+	}
+
+	/** Next track; a player with nowhere to go skips to the end of this one. */
+	function skipForward(): void {
+		if (root.canGoNext)
+			root.next();
+		else if (root.activePlayer?.canSeek && root.activePlayer.length > 0)
+			root.activePlayer.position = root.activePlayer.length;
+	}
+
+	/// The audio stream of a player that has no volume of its own (most browsers)
+	function streamFor(player: MprisPlayer): var {
+		if (!player)
+			return null;
+		const keys = [player.identity, player.desktopEntry, String(player.dbusName ?? "").replace("org.mpris.MediaPlayer2.", "").split(".")[0]]
+			.map(k => String(k ?? "").toLowerCase()).filter(k => k.length >= 3);
+		return Audio.outputAppNodes.find(node => [node.properties?.["application.name"], node.properties?.["application.process.binary"], node.name]
+			.map(n => String(n ?? "").toLowerCase()).filter(n => n.length >= 3)
+			.some(n => keys.some(k => k.includes(n) || n.includes(k)))) ?? null;
+	}
+
+	readonly property var activeStream: root.canChangeVolume ? null : root.streamFor(root.activePlayer)
+
+	PwObjectTracker {
+		objects: root.activeStream ? [root.activeStream] : []
+	}
+
+	/** Volume of the controlled player, by `step`; never the system volume. */
+	function stepPlayerVolume(step: real): void {
+		if (root.canChangeVolume) {
+			root.activePlayer.volume = Math.max(0, Math.min(1, root.activePlayer.volume + step));
+		} else if (root.activeStream?.audio) {
+			const audio = root.activeStream.audio;
+			audio.volume = Math.max(0, Math.min(1, audio.volume + step));
+			GlobalStates.osdNoticeRequested("volume_up", root.describePlayer(root.activePlayer), `${Math.round(audio.volume * 100)}%`);
+		} else if (root.activePlayer) {
+			GlobalStates.osdNoticeRequested("volume_off", root.describePlayer(root.activePlayer), Translation.tr("Volume can't be changed"));
+		}
 	}
 
 	IpcHandler {
@@ -769,6 +858,13 @@ Singleton {
 
 		function playPause(): void { root.togglePlaying(); }
 		function previous(): void { root.previous(); }
-		function next(): void { root.next(); }
+		function next(): void { root.skipForward(); }
+		function volumeUp(): void { root.stepPlayerVolume(0.05); }
+		function volumeDown(): void { root.stepPlayerVolume(-0.05); }
+		function cyclePlayer(): void { root.cyclePlayer(); }
+		function status(): string {
+			const player = root.activePlayer;
+			return player ? `${player.isPlaying ? "playing" : "paused"} | ${root.describePlayer(player)}` : "none";
+		}
 	}
 }

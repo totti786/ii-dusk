@@ -15,10 +15,8 @@ import Quickshell.Services.Mpris
 
 Item {
     id: root
-    property var player: {
-        if (Mpris.players.values.length === 0) return null;
-        return Mpris.players.values[playerSelector.currentIndex] ?? MprisController.activePlayer ?? Mpris.players.values[0];
-    }
+    // The same player the media keys and the bar control
+    property var player: MprisController.activePlayer
     property string artUrl: (player?.trackArtUrl && player.trackArtUrl !== "") ? player.trackArtUrl : (player === MprisController.activePlayer ? MprisController.artUrl : "")
     readonly property string displayedArtFilePath: CoverArt.source(root.artUrl ?? "")
     readonly property bool downloaded: root.displayedArtFilePath !== ""
@@ -249,11 +247,17 @@ Item {
             // ── Player selector ──
             StyledComboBox {
                 id: playerSelector
-                visible: Mpris.players.values.length > 1
+                visible: MprisController.players.length > 1
                 Layout.fillWidth: true
                 Layout.bottomMargin: 8
-                model: Mpris.players.values.map(p => p.identity ?? p.desktopEntry ?? "Unknown")
-                currentIndex: 0
+                model: MprisController.players.map(p => p.identity ?? p.desktopEntry ?? "Unknown")
+                onActivated: index => MprisController.setActivePlayer(MprisController.players[index])
+
+                Binding {
+                    target: playerSelector
+                    property: "currentIndex"
+                    value: MprisController.players.indexOf(MprisController.activePlayer)
+                }
             }
 
             // ── Album art ──

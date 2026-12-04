@@ -571,18 +571,27 @@ hl.bind("SUPER + R", hl.dsp.global("quickshell:oledSaverToggle"),
     { locked = true, description = "Utilities: Toggle Always On Display" })
 
 --##! Media
-local mediaNextCommand =
-"playerctl next || playerctl position `bc <<< \"100 * $(playerctl metadata mpris:length) / 1000000 / 100\"`"
+-- Media keys go to the player the shell shows; plain playerctl only while the shell is down
+local function mediaCommand(call, fallback)
+    return "qs -c ii ipc call mpris " .. call .. " || " .. fallback
+end
+local mediaPlayPauseCommand = mediaCommand("playPause", "playerctl play-pause")
+local mediaPreviousCommand = mediaCommand("previous", "playerctl previous")
+local mediaNextCommand = mediaCommand("next", "playerctl next")
+local playerVolumeUpCommand = mediaCommand("volumeUp", "playerctl volume 0.05+")
+local playerVolumeDownCommand = mediaCommand("volumeDown", "playerctl volume 0.05-")
+hl.bind("CTRL + ALT + P", hl.dsp.exec_cmd("qs -c ii ipc call mpris cyclePlayer"),
+    { locked = true, description = "Media: Switch the controlled player" })
 hl.bind("SUPER + SHIFT + N", hl.dsp.exec_cmd(mediaNextCommand), { locked = true, description = "Media: Next track" })
 hl.bind("XF86AudioNext", hl.dsp.exec_cmd(mediaNextCommand), { locked = true })
-hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
-hl.bind("SUPER + SHIFT + ALT + mouse:275", hl.dsp.exec_cmd("playerctl previous"))
+hl.bind("XF86AudioPrev", hl.dsp.exec_cmd(mediaPreviousCommand), { locked = true })
+hl.bind("SUPER + SHIFT + ALT + mouse:275", hl.dsp.exec_cmd(mediaPreviousCommand))
 hl.bind("SUPER + SHIFT + ALT + mouse:276", hl.dsp.exec_cmd(mediaNextCommand))
-hl.bind("SUPER + SHIFT + B", hl.dsp.exec_cmd("playerctl previous"), { locked = true, description = "Media: Previous track" })
-hl.bind("SUPER + SHIFT + P", hl.dsp.exec_cmd("playerctl play-pause"),
+hl.bind("SUPER + SHIFT + B", hl.dsp.exec_cmd(mediaPreviousCommand), { locked = true, description = "Media: Previous track" })
+hl.bind("SUPER + SHIFT + P", hl.dsp.exec_cmd(mediaPlayPauseCommand),
     { locked = true, description = "Media: Play/pause" })
-hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
-hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+hl.bind("XF86AudioPlay", hl.dsp.exec_cmd(mediaPlayPauseCommand), { locked = true })
+hl.bind("XF86AudioPause", hl.dsp.exec_cmd(mediaPlayPauseCommand), { locked = true })
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_SINK@ toggle"), { locked = true })
 hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_SINK@ toggle"),
     { locked = true, description = "Media: Mute sound" })
@@ -827,16 +836,16 @@ rebind("ALT + Print", hl.dsp.global("quickshell:regionOcr"), { description = "Sc
 rebind("XF86AudioMedia", hl.dsp.exec_cmd("playerctl -a play-pause"), { locked = true })
 rebind("XF86AudioStop", hl.dsp.exec_cmd("playerctl -a stop"), { locked = true })
 
-rebind(mainMod .. " + XF86AudioRaiseVolume", hl.dsp.exec_cmd("playerctl volume 0.05+"), { locked = true })
-rebind(mainMod .. " + XF86AudioLowerVolume", hl.dsp.exec_cmd("playerctl volume 0.05-"), { locked = true })
+rebind(mainMod .. " + XF86AudioRaiseVolume", hl.dsp.exec_cmd(playerVolumeUpCommand), { locked = true })
+rebind(mainMod .. " + XF86AudioLowerVolume", hl.dsp.exec_cmd(playerVolumeDownCommand), { locked = true })
 
 --##! Media
 --#/# bind = CTRL+ALT, ←/→,, # Previous/next track
 --#/# bind = CTRL+ALT, ↑/↓,, # Volume up/down
-rebind("CTRL + ALT + right", hl.dsp.exec_cmd("playerctl next"), { locked = true })
-rebind("CTRL + ALT + left", hl.dsp.exec_cmd("playerctl previous"), { locked = true })
-rebind("CTRL + ALT + up", hl.dsp.exec_cmd("playerctl volume 0.05+"), { locked = true, repeating = true })
-rebind("CTRL + ALT + down", hl.dsp.exec_cmd("playerctl volume 0.05-"), { locked = true, repeating = true })
+rebind("CTRL + ALT + right", hl.dsp.exec_cmd(mediaNextCommand), { locked = true })
+rebind("CTRL + ALT + left", hl.dsp.exec_cmd(mediaPreviousCommand), { locked = true })
+rebind("CTRL + ALT + up", hl.dsp.exec_cmd(playerVolumeUpCommand), { locked = true, repeating = true })
+rebind("CTRL + ALT + down", hl.dsp.exec_cmd(playerVolumeDownCommand), { locked = true, repeating = true })
 
 
 ---------------------
