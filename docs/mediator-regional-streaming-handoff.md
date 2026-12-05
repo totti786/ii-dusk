@@ -36,6 +36,6 @@ Quickshell source lives under `dots/.config/quickshell/ii/`. The live copy is `/
 - `modules/ii/mediator/`: `MediatorBrowser.qml`, `StreamToolbar.qml`, `StremioSection.qml`, `StremioStreamRow.qml`
 - `services/StremioService.qml`
 - `scripts/mediator-addons/kisskh` and `scripts/ytdl/ytdl.py`
-- `scripts/mediator/mediator-rs_src/src/`: `addon.rs`, `browse.rs`, `cli/mod.rs`, `cli/online.rs`, `download.rs`, `episode_switch.rs`, `native_player.rs`, `source.rs`, `stremio.rs`, `stream_cache.rs`
+- `scripts/mediator/mediator_src/src/`: `addon.rs`, `browse.rs`, `cli/mod.rs`, `cli/online.rs`, `download.rs`, `episode_switch.rs`, `native_player.rs`, `source.rs`, `stremio.rs`, `stream_cache.rs`
 
 [Stremio stream object and request headers](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md)

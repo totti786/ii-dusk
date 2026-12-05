@@ -46,7 +46,7 @@ search), mpvpaper (video wallpaper), warp-cli, nordvpn, blueman-manager, nautilu
 ## 3. Rust helpers (built here by `rust-helpers.sh`)
 
 osk_autoshow, touch_gestures, app_stats, workspace_arranger, workspace_profile_manager, sni_watcher, health_watch,
-ii-quickshare, mediator-rs, ii_link. All ten are up to date. They need `cargo`, or a prebuilt release for the
+ii-quickshare, mediator, ii_link. All ten are up to date. They need `cargo`, or a prebuilt release for the
 source hash. `books-rs` is a separate optional binary at `vendor/books-rs`, built from the books-cli checkout.
 
 ## 4. Fonts

@@ -35,7 +35,7 @@ ContentSection {
     // name, folder under scripts/, title, what uses it. The binary is <folder>/<name>, the
     // source <folder>/<name>_src: the same table rust-helpers.sh keeps.
     readonly property var helpers: [
-        { name: "mediator-rs", dir: "mediator", title: Translation.tr("Mediator backend"), usedBy: Translation.tr("The media launcher and its daemon") },
+        { name: "mediator", dir: "mediator", title: Translation.tr("Mediator backend"), usedBy: Translation.tr("The media launcher and its daemon") },
         { name: "ii-tilawa", dir: "quran", title: Translation.tr("Recitation tracking"), usedBy: Translation.tr("Following your recitation on the mushaf") },
         { name: "ii-quickshare", dir: "quickshare", title: Translation.tr("Quick Share daemon"), usedBy: Translation.tr("Sending files to and from Android phones") },
         { name: "health_watch", dir: "health", title: Translation.tr("System Health helper"), usedBy: Translation.tr("The System Health app: services, crashes, drives") },

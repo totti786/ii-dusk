@@ -5,7 +5,7 @@ edition = "2021"
 description = "Mediator media launcher (Rust rewrite, in progress)"
 
 [[bin]]
-name = "mediator-rs"
+name = "mediator"
 path = "src/main.rs"
 
 [dependencies]

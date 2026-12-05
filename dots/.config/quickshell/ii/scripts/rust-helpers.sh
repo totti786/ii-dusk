@@ -84,7 +84,7 @@ HELPERS=(
     "sni_watcher:tray"
     "health_watch:health"
     "ii-quickshare:quickshare"
-    "mediator-rs:mediator"
+    "mediator:mediator"
     "ii_link:iiLink"
     "app_stats_net:appStats"
     "ii-tilawa:quran"
@@ -104,7 +104,7 @@ INSTALLERS=(
 # Cargo.toml and src/ (no build.rs): that is all the release tag's hash covers.
 PREBUILT=(
     "ii_link:ii-link"
-    "mediator-rs:mediator-rs"
+    "mediator:mediator"
     "health_watch:health-watch"
     "app_stats:app-stats"
     "sni_watcher:sni-watcher"

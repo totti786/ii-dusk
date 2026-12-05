@@ -21,27 +21,25 @@ Singleton {
     /// A stream was accepted and is being resolved: whatever asked for it can step aside
     signal providerStreamRequested()
 
-    // The shipped shell carries its own backend: scripts/mediator/mediator launches the Rust binary
-    // scripts/mediator/mediator-rs, compiled on demand from the source beside it. Packagers
-    // can point at a system mediator with mediator.binary.
+    // The shipped shell carries its own backend: scripts/mediator/mediator, compiled on demand
+    // from the source beside it. Packagers can point at a system mediator with mediator.binary.
     readonly property string binary: {
         const custom = String(Config.options?.mediator?.binary ?? "").trim();
         return custom !== "" ? custom : Quickshell.shellPath("scripts/mediator/mediator");
     }
 
-    // The backend is compiled here, not shipped. With neither the built binary nor an older
-    // vendor/ copy present, the first use builds it (cargo needed); progress and the Rebuild
+    // The backend is compiled here, not shipped. Without the built binary, the first use builds it (cargo needed); progress and the Rebuild
     // button live in Settings > About > Compiled components. A failed build is not retried on
     // its own.
     readonly property RustHelperBuild backendBuild: RustHelperBuild {
         label: "Mediator"
-        sourceDir: Quickshell.shellPath("scripts/mediator/mediator-rs_src")
-        crateName: "mediator-rs"
+        sourceDir: Quickshell.shellPath("scripts/mediator/mediator_src")
+        crateName: "mediator"
         onCanInstallChanged: root.ensureBackend()
     }
     Process {
         id: backendCheck
-        command: ["bash", "-c", 'test -x "$1" || test -x "$2"', "check", Quickshell.shellPath("scripts/mediator/mediator-rs"), Quickshell.shellPath("vendor/mediator-rs")]
+        command: ["test", "-x", Quickshell.shellPath("scripts/mediator/mediator")]
         onExited: code => {
             if (code !== 0 && root.backendBuild.canInstall && !root.backendBuild.building && root.backendBuild.buildResult !== "failed" && String(Config.options?.mediator?.binary ?? "").trim() === "")
                 root.backendBuild.install();

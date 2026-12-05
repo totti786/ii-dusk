@@ -42,7 +42,7 @@ fn a_local_playlist_stream_keeps_its_show_details() {
             writeln!(conn, "{line}").unwrap();
         }
     });
-    let _daemon = Kill(Command::new(env!("CARGO_BIN_EXE_mediator-rs")).args(["daemon", "run"])
+    let _daemon = Kill(Command::new(env!("CARGO_BIN_EXE_mediator")).args(["daemon", "run"])
         .env("HOME", sub("home")).env("XDG_RUNTIME_DIR", &run).env("XDG_STATE_HOME", &state)
         .env("XDG_CACHE_HOME", sub("cache")).env("XDG_CONFIG_HOME", sub("config")).env("XDG_DATA_HOME", sub("data"))
         .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent").env_remove("MEDIATOR_DAEMON_SOCK")

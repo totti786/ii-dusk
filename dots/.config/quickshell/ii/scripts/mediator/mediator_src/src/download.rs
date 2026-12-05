@@ -247,7 +247,12 @@ pub fn finalize(hash: &str, pick: i64) {
 
 fn ytdl(args: &[String]) -> Value {
     let raw = std::env::var("MEDIATOR_YTDL").unwrap_or_default();
-    let base = shlex::split(&raw).unwrap_or_default();
+    let mut base = shlex::split(&raw).unwrap_or_default();
+    if base.is_empty() {
+        // the binary sits in scripts/mediator/, the Downloads app in scripts/ytdl/
+        let bundled = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("ytdl/ytdl.py"))).filter(|p| p.is_file());
+        base = bundled.map(|p| vec!["python3".to_string(), p.to_string_lossy().into_owned()]).unwrap_or_default();
+    }
     if base.is_empty() {
         return json!({"ok": false, "error": "the Downloads app is not configured (MEDIATOR_YTDL)"});
     }

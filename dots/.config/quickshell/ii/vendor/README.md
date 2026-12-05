@@ -1,9 +1,6 @@
 # vendor/
 
-Nothing in here is committed. The Mediator backend used to live here as a prebuilt binary; it is
-now compiled from `scripts/mediator/mediator-rs_src` by `scripts/rust-helpers.sh` (the shell
-builds it on first use, see Settings > About > Compiled components). A leftover `mediator-rs` here
-is still used until the new build exists.
+Nothing in here is committed.
 
 `books-rs` is the Books app's backend, an optional extra that ii-dusk does not ship. Build it from
 your own books-cli checkout (its `rust/` crate):

@@ -234,7 +234,7 @@ PROTECTED_PATTERNS=(
     "scripts/health/health_watch"
     "scripts/iiLink/ii_link"
     "scripts/quickshare/ii-quickshare"
-    "scripts/mediator/mediator-rs"
+    "scripts/mediator/mediator"
     "scripts/quran/ii-tilawa"
     # Built from the user's own books-cli checkout; nothing in this repo can bring it back.
     "vendor/books-rs"
