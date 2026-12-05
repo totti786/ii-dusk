@@ -128,5 +128,41 @@ class Tmux(unittest.TestCase):
                 subprocess.run(["tmux", "kill-server"], capture_output=True)
 
 
+class CodexTurns(unittest.TestCase):
+    def state(self, events, filler, age=0, held=False):
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home) / ".codex/sessions/2026/01/01"
+            folder.mkdir(parents=True)
+            path = folder / "rollout-x.jsonl"
+            rows = [{"type": "session_meta", "payload": {"id": "x", "cwd": home}}]
+            rows += [{"type": "event_msg", "payload": {"type": kind}} for kind in events]
+            rows += [{"type": "response_item", "payload": {"type": "custom_tool_call_output", "output": "task_complete " + "y" * 4000}}] * filler
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+            os.utime(path, (time.time() - age,) * 2)
+            opened = {os.path.realpath(path)} if held else set()
+            with mock.patch.object(sessions, "HOME", home), mock.patch.object(sessions, "codex_processes", lambda: {}), \
+                    mock.patch.object(sessions, "codex_open_rollouts", lambda: opened):
+                return sessions.codex_sessions()[0]["status"]
+
+    def test_long_turn_is_still_working(self):
+        self.assertEqual(self.state(["task_started"], 700), "working")
+
+    def test_ended_turn_stays_ended_however_far_back(self):
+        self.assertEqual(self.state(["task_started", "task_complete"], 700), "idle")
+        self.assertEqual(self.state(["task_started", "turn_aborted"], 0), "idle")
+
+    def test_start_split_across_chunks_is_found(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".jsonl") as handle:
+            handle.write(json.dumps({"type": "event_msg", "payload": {"type": "task_started"}}) + "\n" + "{}\n" * 50)
+            handle.flush()
+            for chunk in range(1, 90):
+                self.assertEqual(sessions.codex_last_turn_event(handle.name, chunk), "task_started", chunk)
+
+    def test_silent_turn_survives_only_while_codex_holds_it(self):
+        self.assertEqual(self.state(["task_started"], 0, age=1200, held=True), "working")
+        self.assertEqual(self.state(["task_started"], 0, age=1200), "idle")
+        self.assertEqual(self.state(["task_started"], 0, age=7 * 3600, held=True), "idle")
+
+
 if __name__ == "__main__":
     unittest.main()

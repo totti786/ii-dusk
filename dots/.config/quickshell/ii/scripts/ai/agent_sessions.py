@@ -240,6 +240,65 @@ def codex_processes():
     return found
 
 
+TURN_EVENTS = ("task_started", "task_complete", "turn_aborted")
+# How far back to look for the event that opened a long turn
+TURN_SEARCH_BYTES = 64 * 1024 * 1024
+# A turn that stopped writing this long ago, with no Codex holding its file, is abandoned
+QUIET_SECONDS = 600
+# ...and with one holding it, after this long: a command can be silent for the better part of an hour
+HELD_QUIET_SECONDS = 6 * 3600
+
+
+def codex_last_turn_event(path, chunk=1024 * 1024):
+    """The newest turn event in a rollout, however far back, or "". A working turn writes far more than the
+    tail holds, so its start is usually not in it."""
+    try:
+        with open(path, "rb") as handle:
+            end = handle.seek(0, os.SEEK_END)
+            floor = max(0, end - TURN_SEARCH_BYTES)
+            carry = b""
+            while end > floor:
+                start = max(floor, end - chunk)
+                handle.seek(start)
+                lines = (handle.read(end - start) + carry).split(b"\n")
+                # The first piece may be half a line: it is finished by the chunk before it
+                carry = lines.pop(0) if start > 0 else b""
+                for line in reversed(lines):
+                    if not any(name.encode() in line for name in TURN_EVENTS):
+                        continue
+                    try:
+                        entry = json.loads(line)
+                    except ValueError:
+                        continue
+                    kind = (entry.get("payload") or {}).get("type")
+                    if entry.get("type") == "event_msg" and kind in TURN_EVENTS:
+                        return kind
+                end = start
+    except OSError:
+        pass
+    return ""
+
+
+def codex_open_rollouts():
+    """The rollout files some running Codex process, its app server included, has open."""
+    found = set()
+    for entry in glob.glob("/proc/[0-9]*"):
+        try:
+            with open(entry + "/comm") as handle:
+                if handle.read().strip() != "codex":
+                    continue
+            for fd in os.listdir(entry + "/fd"):
+                try:
+                    target = os.readlink(entry + "/fd/" + fd)
+                except OSError:
+                    continue
+                if target.endswith(".jsonl"):
+                    found.add(target)
+        except OSError:
+            continue
+    return found
+
+
 def codex_first_prompt(path):
     """The first thing the user asked: it names the session, and a long one has scrolled out of the tail."""
     try:
@@ -270,6 +329,7 @@ def codex_sessions(include_all=False):
             files.append((mtime, path))
     files.sort(reverse=True)
     processes = codex_processes()
+    held = codex_open_rollouts()
     claimed = set()
     out = []
     for mtime, path in files[:60]:
@@ -286,6 +346,7 @@ def codex_sessions(include_all=False):
         if meta.get("thread_source") == "subagent":
             continue
         prompt, answer, state, why = "", "", "idle", ""
+        turn_seen = False
         for entry in tail_lines(path):
             payload = entry.get("payload") or {}
             if entry.get("type") == "response_item" and payload.get("type") == "message" and payload.get("role") == "user":
@@ -296,6 +357,7 @@ def codex_sessions(include_all=False):
             if entry.get("type") != "event_msg":
                 continue
             kind = payload.get("type")
+            turn_seen = turn_seen or kind in TURN_EVENTS
             if kind == "task_started":
                 state = "working"
             elif kind in ("task_complete", "turn_aborted"):
@@ -304,8 +366,10 @@ def codex_sessions(include_all=False):
                 answer = payload.get("last_agent_message") or answer
             elif kind in ("exec_approval_request", "apply_patch_approval_request", "request_user_input", "request_permissions"):
                 state, why = "waiting", "needs your approval" if "approval" in kind or "permission" in kind else "has a question"
-        # A turn that stopped writing minutes ago is stuck or abandoned, not working.
-        if state == "working" and time.time() - mtime > 600:
+        if not turn_seen and state == "idle" and codex_last_turn_event(path) == "task_started":
+            state = "working"
+        quiet = HELD_QUIET_SECONDS if os.path.realpath(path) in held else QUIET_SECONDS
+        if state == "working" and time.time() - mtime > quiet:
             state = "idle"
         cwd = str(meta.get("cwd", ""))
         session = {"tool": "codex", "id": str(meta.get("id", "")),
