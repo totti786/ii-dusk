@@ -294,16 +294,21 @@ Singleton {
             const it = items[i];
             if (!it || !it.path)
                 continue;
+            const p = String(it.path);
+            // Never bulk-download full photos/videos over single-threaded USB MTP/PTP/AFC links;
+            // it stalls gvfsd-mtp and makes subsequent folder opens hang.
+            if (p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0)
+                continue;
             const k = String(it.kind ?? "");
             if (k !== "image" && k !== "video") {
                 if (!it.isDir && FileOps.thumbable[it.mime] && !root.thumbMap[it.path] && !root._thumbInFlight[it.path])
                     root._systemThumb(it);
                 continue;
             }
-            if (root.thumbMap[it.path] || root._thumbInFlight[it.path])
+            if (root.thumbMap[p] || root._thumbInFlight[p])
                 continue;
-            root._thumbInFlight[it.path] = true;
-            batch.push({ path: String(it.path), kind: k });
+            root._thumbInFlight[p] = true;
+            batch.push({ path: p, kind: k });
         }
         if (batch.length === 0)
             return;
@@ -469,7 +474,9 @@ Singleton {
     /// Returns a ticket for FileOps.cancel(). `partial(items)` shows a huge folder as it is read.
     function listDir(path: string, showHidden: bool, cb, partial): var {
         return FileOps.list(path, showHidden, res => {
-            const dirs = res.ok && !res.streamed ? res.items.filter(i => i.isDir).slice(0, 300) : [];
+            // Counting what each subfolder holds stalls gvfs links (phones over USB) and network mounts
+            const remote = path.indexOf("/gvfs/") >= 0 || path.indexOf("/ii-tools/") >= 0;
+            const dirs = res.ok && !res.streamed && !remote ? res.items.filter(i => i.isDir).slice(0, 300) : [];
             if (dirs.length === 0) {
                 cb(res);
                 return;
@@ -522,7 +529,8 @@ Singleton {
 
         for (let i = 0; i < raw.length; i++) {
             const r = raw[i];
-            if (!r)
+            // A phone or camera that is only plugged in is listed from the helper's net_places
+            if (!r || (r.mounted === false && /^(mtp|gphoto2|afc):/.test(String(r.uri ?? ""))))
                 continue;
             let merged = r;
             if (r.type === "phone" || r.fs === "SFTP" || r.fs === "fuse.sshfs" || String(r.id ?? "").indexOf("/ii-tools/") >= 0) {

@@ -2200,6 +2200,7 @@ Singleton {
         ollamaModelNames: root.ollamaModels
         opencodeModelNames: root.opencodeModels
         agentModelNames: root.agentModels
+        llamaCppRunningModels: root.llamaCppRunningModels
     }
     property var ollamaModels: []
     property var opencodeModels: []
@@ -2214,6 +2215,29 @@ Singleton {
     function refreshOpencodeModels() {
         if (!aiIndexProc.running)
             aiIndexProc.running = true;
+    }
+
+    /** Model definitions for the models the local llama-server has loaded. */
+    property var llamaCppRunningModels: []
+    property bool llamaCppRefreshPending: false
+
+    function syncLlamaCppModels() {
+        const defs = [];
+        const running = LlamaCppCatalog.runningModels ?? {};
+        const ids = Object.keys(running);
+        for (let i = 0; i < ids.length; i++)
+            defs.push(running[ids[i]]);
+        root.llamaCppRunningModels = defs;
+    }
+
+    /** Re-index after local models change, without duplicating jobs. */
+    function refreshLlamaCppModels() {
+        root.syncLlamaCppModels();
+        if (aiIndexProc.running) {
+            root.llamaCppRefreshPending = true;
+            return;
+        }
+        aiIndexProc.running = true;
     }
 
     /** Re-index after a user-initiated local pull, without duplicating jobs. */
@@ -2419,6 +2443,10 @@ Singleton {
                 if (Array.isArray(parsed.opencode_models))
                     root.opencodeModels = parsed.opencode_models
 
+                // llama.cpp models: same treatment for the "llamacpp" provider.
+                if (Array.isArray(parsed.llamacpp_models))
+                    root.llamaCppRunningModels = parsed.llamacpp_models
+
                 // Prompts (already absolute, filtered by extension)
                 if (Array.isArray(parsed.default_prompts))
                     root.defaultPrompts = parsed.default_prompts
@@ -2427,6 +2455,10 @@ Singleton {
             }
         }
         onExited: {
+            if (root.llamaCppRefreshPending) {
+                root.llamaCppRefreshPending = false;
+                root.syncLlamaCppModels();
+            }
             if (!root.ollamaRefreshPending)
                 return;
             root.ollamaRefreshPending = false;

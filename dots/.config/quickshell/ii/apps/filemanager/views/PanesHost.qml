@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell.Widgets
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -72,7 +73,7 @@ Item {
             id: paneRepeater
             model: root.panesList.length
 
-            delegate: Rectangle {
+            delegate: ClippingRectangle {
                 id: paneBox
                 required property int index
 
@@ -96,14 +97,6 @@ Item {
                 Layout.fillHeight: true
                 radius: FileManagerStyle.radiusPane
                 color: FileManagerStyle.colSurfaceLow
-                clip: true
-
-                CornerCutouts {
-                    anchors.fill: parent
-                    radius: FileManagerStyle.radiusPane
-                    color: FileManagerStyle.colSurface
-                    z: 50
-                }
 
                 function updateDropHover(winX: real, winY: real): var {
                     return paneBox.isFolderPage ? pageLoader.item?.updateDropHover(winX, winY) ?? null : null;
@@ -275,6 +268,50 @@ Item {
 
                         onPageFileChanged: loadPage()
                         Component.onCompleted: loadPage()
+                        onStatusChanged: if (status === Loader.Error) console.warn("[FileManager] Failed to load pane view:", pageFile)
+                    }
+
+                    // A page that fails to load says so, instead of leaving the pane blank
+                    ColumnLayout {
+                        visible: pageLoader.status === Loader.Error
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        spacing: 10
+
+                        Item { Layout.fillHeight: true }
+
+                        MaterialSymbol {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "error_outline"
+                            iconSize: 36
+                            color: FileManagerStyle.colError
+                        }
+
+                        StyledText {
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                            text: Translation.tr("Could not load this view")
+                            font.pixelSize: 16
+                            font.weight: Font.Bold
+                            color: FileManagerStyle.colOnSurface
+                        }
+
+                        RippleButtonWithIcon {
+                            Layout.alignment: Qt.AlignHCenter
+                            implicitHeight: 40
+                            buttonRadius: 20
+                            horizontalPadding: 18
+                            colBackground: FileManagerStyle.colSecondaryContainer
+                            colBackgroundHover: FileManagerStyle.colSecondaryContainerHover
+                            materialIcon: "refresh"
+                            mainText: Translation.tr("Retry")
+                            onClicked: {
+                                pageLoader.source = "";
+                                pageLoader.loadPage();
+                            }
+                        }
+
+                        Item { Layout.fillHeight: true }
                     }
 
                     Connections {

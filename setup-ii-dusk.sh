@@ -242,6 +242,10 @@ PROTECTED_PATTERNS=(
     # are: without it every helper reads as "never verified" after every update,
     # and a warning that fires every time is one nobody reads.
     "scripts/*/.*.stamp"
+    # The dependency versions each was resolved to (untracked in the repository).
+    # Without it every update re-resolves, and any dependency with a newer
+    # release since recompiles, though cargo's build cache survives the update.
+    "scripts/*/*_src/Cargo.lock"
 )
 # The C++ helpers are not in this list on purpose. The repository ships a binary
 # for each, so carrying the live one unconditionally would also pin a stale
@@ -697,8 +701,11 @@ ui_frame_close() {
     done
     ((keycol > 0)) && keycol=$((keycol + 2))
 
-    ui_gap
-    ui_rule "$UI_SECTION_TITLE"
+    # No title: the rows continue a section whose heading is already on screen.
+    if [[ -n "$UI_SECTION_TITLE" ]]; then
+        ui_gap
+        ui_rule "$UI_SECTION_TITLE"
+    fi
     for entry in "${UI_SECTION_ROWS[@]}"; do
         IFS=$'\t' read -r kind key val <<<"$entry"
         if [[ "$kind" == "k" ]]; then
@@ -812,6 +819,25 @@ ui_progress() {
             ui_row "$C_SUB" "$G_DOT" "$UI_STEP_LABEL" "$mark%${detail:+ $G_SEP $detail}"
         fi
     fi
+}
+
+# ui_wait <pid> — keep the current step's line moving until <pid> exits, and
+# return its status. For work with nothing to count (one compiler run): a
+# turning spinner and the elapsed time are what says it has not hung.
+ui_wait() {
+    local pid="$1" i=0
+    if [[ "$UI_TTY" == true && "$OPT_QUIET" != true ]]; then
+        while kill -0 "$pid" 2>/dev/null; do
+            printf '\r\033[K  %s%-*s%s %-*s %s%s%s' \
+                "$C_STEP" "$G_W" "${SPIN[i % ${#SPIN[@]}]}" "$C_RST" \
+                "$UI_LABELCOL" "$UI_STEP_LABEL" \
+                "$C_SUB" "$(ui_fmt_dur $(($(ui_now_us) - UI_STEP_US)))" "$C_RST"
+            UI_LIVE=true
+            i=$((i + 1))
+            sleep 0.1
+        done
+    fi
+    wait "$pid"
 }
 
 ui_ok() {
@@ -2041,8 +2067,12 @@ native_helpers_step() {
         esac
     done
 
-    local built=0 fellback=0 unbuilt=0 unbuilt_why="" why line
+    local built=0 fellback=0 unbuilt=0 unbuilt_why="" why line title="C++ helpers"
     if ((${#want[@]} > 0)); then
+        # The builds print as they run, so their heading goes first and the
+        # summary below follows under it.
+        ui_section "$title"
+        title=""
         # A machine that cannot build is told once, in one line per helper, and
         # keeps the repository's committed binaries.
         declare -A missing_of=()
@@ -2055,7 +2085,8 @@ native_helpers_step() {
             why="${missing_of[$name]:-}"
             if [[ -z "$why" ]]; then
                 ui_step "Building $name"
-                if "${in_stage[@]}" build "$name" >>"$log" 2>&1; then
+                "${in_stage[@]}" build "$name" >>"$log" 2>&1 &
+                if ui_wait $!; then
                     ui_ok "$name" "built here"
                     built=$((built + 1))
                     continue
@@ -2085,7 +2116,7 @@ native_helpers_step() {
     ((dropped > 0)) && rows+=("local builds"$'\t'"$dropped dropped (--prebuilt-helpers)")
     ((kept + built > 0)) && rows=("built here"$'\t'"$((kept + built)) ($kept kept, $built built)" "${rows[@]}")
     ((${#rows[@]} > 0)) || return 0
-    ui_frame_open "C++ helpers"
+    ui_frame_open "$title"
     local r
     for r in "${rows[@]}"; do ui_kv "${r%%$'\t'*}" "${r#*$'\t'}"; done
     ui_frame_close
@@ -3025,7 +3056,8 @@ cmd_helpers() {
                 continue
             fi
             ui_step "Building $name"
-            if bash "$cpp" build "$name" >>"$LOG_FILE" 2>&1; then
+            bash "$cpp" build "$name" >>"$LOG_FILE" 2>&1 &
+            if ui_wait $!; then
                 ui_ok "$name" "built here"
                 built=$((built + 1))
             else

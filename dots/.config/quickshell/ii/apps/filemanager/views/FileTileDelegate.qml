@@ -53,7 +53,7 @@ Item {
     readonly property bool compact: root.tileSize < 110
     readonly property int thumbBucket: Fmt.quantizedThumbSize(root.tileSize)
     readonly property bool onImage: !isDir && (String(root.item?.kind ?? "") === "image" || String(root.item?.kind ?? "") === "video")
-    readonly property int childCount: Number(root.item?.childCount ?? 0)
+    readonly property int childCount: Number(root.item?.childCount ?? -1)
     readonly property string extText: String(root.item?.ext ?? "")
     readonly property bool shellTranslucent: Appearance.shellTransparent
 
@@ -607,6 +607,7 @@ Item {
                     ? root.subText
                     : !root.isDir ? Fmt.fmtAgo(root.item?.mtime ?? 0, Translation.tr)
                     : root.item?.totalSize !== undefined ? Fmt.fmtSize(root.item.totalSize)
+                    : root.childCount < 0 ? Translation.tr("Folder")
                     : root.childCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(root.childCount)
                 font.pixelSize: 11
                 color: root.selected

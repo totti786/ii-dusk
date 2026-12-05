@@ -64,6 +64,14 @@
 set -uo pipefail
 
 SCRIPTS_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
+# Cargo's build tree lives outside the config directory: an update replaces that
+# directory, and a target/ inside it went with it, so every rebuild after an
+# update compiled every dependency again. Shared by all the helpers, so a common
+# dependency is compiled once. install-net-helper.sh uses the same path.
+CARGO_TARGET="${XDG_CACHE_HOME:-$HOME/.cache}/ii-p3drovfx/cargo-target"
+# Cargo never deletes from a target dir, so it keeps every dependency version it
+# ever built. Past this size it is emptied before the next build, which starts cold.
+CARGO_TARGET_CAP_MB=2048
 
 # name:directory, relative to the scripts dir. The binary is <dir>/<name>, the
 # sources <dir>/<name>_src, the stamp <dir>/.<name>.stamp.
@@ -175,13 +183,17 @@ bin_of() {
 
 # Everything cargo actually compiles, hashed under relative names so the result
 # does not change when the config directory moves. Cargo.lock is deliberately
-# untracked, so a dependency bump is seen through Cargo.toml.
+# untracked, so a dependency bump is seen through Cargo.toml. build.rs is added
+# only where there is one, so a helper without it hashes what it always did.
+# .github/workflows/rust-helpers.yml computes the same hash for release tags.
 src_hash() {
     local src="$1"
     [[ -d "$src" ]] || return 1
     (
         cd "$src" || exit 1
-        find Cargo.toml src -type f -print0 2>/dev/null |
+        inputs=(Cargo.toml src)
+        [[ -f build.rs ]] && inputs+=(build.rs)
+        find "${inputs[@]}" -type f -print0 2>/dev/null |
             LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1
     )
 }
@@ -224,8 +236,19 @@ built_here() {
     [[ "$(cut -d' ' -f3 "$dir/.$1.stamp" 2>/dev/null)" == built ]]
 }
 
+# trim_target — empty the shared target dir once it has grown past the cap.
+trim_target() {
+    local mb
+    mb="$(du -sm "$CARGO_TARGET" 2>/dev/null | cut -f1)"
+    [[ -n "$mb" ]] && ((mb > CARGO_TARGET_CAP_MB)) || return 0
+    printf 'rust-helpers: build cache is %s MB, over %s MB: emptied, this build starts cold\n' \
+        "$mb" "$CARGO_TARGET_CAP_MB" >&2
+    rm -rf "$CARGO_TARGET"
+}
+
 build_one() {
     local name="$1" dir src bin
+    trim_target
     dir="$(helper_dir "$name")" || return 1
     src="$dir/${name}_src"
     bin="$dir/$name"
@@ -243,11 +266,16 @@ build_one() {
         printf 'rust-helpers: cargo is not installed\n' >&2
         return 1
     }
-    ( cd "$src" && cargo build --release ) || return 1
+    # Cargo judges its own sources fresh by mtime, and an update writes them with
+    # the commit's time (git archive), which can predate the last build in the
+    # shared target dir: it would keep that binary and the stamp would lie.
+    # Touched, the helper's own crate always recompiles; its dependencies do not.
+    find "$src" -path "$src/target" -prune -o -type f -exec touch {} + || return 1
+    ( cd "$src" && cargo build --release --target-dir "$CARGO_TARGET" ) || return 1
     # Installed through a rename: the previous helper is usually still running,
     # and writing over a running executable is ETXTBSY — cp fails and throws
     # away a compile that worked. A rename leaves it on the old inode.
-    cp "$src/target/release/$name" "$bin.new" || return 1
+    cp "$CARGO_TARGET/release/$name" "$bin.new" || return 1
     mv -f "$bin.new" "$bin" || return 1
     write_stamp "$name" || return 1
     # The compile cache is hundreds of MB per helper and the installed binary does not need it.

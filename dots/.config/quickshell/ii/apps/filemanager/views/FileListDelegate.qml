@@ -42,7 +42,7 @@ Item {
 
     readonly property bool isDir: !!(root.item?.isDir || root.item?.kind === "folder")
     readonly property bool isHidden: !!(root.item?.hidden || String(root.item?.name ?? "").startsWith("."))
-    readonly property int childCount: Number(root.item?.childCount ?? 0)
+    readonly property int childCount: Number(root.item?.childCount ?? -1)
 
     readonly property int thumbDim: 36
     readonly property int thumbBucket: 64
@@ -343,6 +343,7 @@ Item {
                 // Folders show how many items they hold, or their size once it has been counted
                 text: !root.isDir ? Fmt.fmtSize(root.item?.size ?? 0)
                     : root.item?.totalSize !== undefined ? Fmt.fmtSize(root.item.totalSize)
+                    : root.childCount < 0 ? "—"
                     : root.childCount === 1 ? Translation.tr("1 item") : Translation.tr("%1 items").arg(root.childCount)
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
