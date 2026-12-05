@@ -22,7 +22,11 @@ FmDialog {
     property string filter: "all"
     property int jobId: -1
 
+    // Set by a window that can show two files side by side
+    property bool canOpenDiff: false
+
     signal transferRequested(var srcs, string dest)
+    signal diffRequested(string rel)
 
     title: Translation.tr("Compare directories")
     cardWidth: 700
@@ -82,6 +86,11 @@ FmDialog {
     }
 
     Component.onCompleted: {
+        // Handed back an earlier result: nothing to read again
+        if (root.result) {
+            root.busy = false;
+            return;
+        }
         root.jobId = root.backend.request("compare", { a: root.a, b: root.b }, {
             done: m => {
                 root.result = m;
@@ -143,6 +152,21 @@ FmDialog {
             required property var modelData
             width: list.width
             height: 46
+            readonly property bool openable: root.canOpenDiff && modelData.side === "d" && !modelData.isDir && modelData.why !== "type"
+            Rectangle {
+                anchors.fill: parent
+                radius: 12
+                color: ClockStyle.colOnSurface
+                opacity: rowMouse.containsMouse ? 0.06 : 0
+            }
+            MouseArea {
+                id: rowMouse
+                anchors.fill: parent
+                enabled: row.openable
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.diffRequested(row.modelData.rel)
+            }
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 8
@@ -171,6 +195,12 @@ FmDialog {
                         color: ClockStyle.colSubtext
                         elide: Text.ElideRight
                     }
+                }
+                MaterialSymbol {
+                    visible: row.openable
+                    text: "chevron_right"
+                    iconSize: 20
+                    color: ClockStyle.colSubtext
                 }
             }
         }

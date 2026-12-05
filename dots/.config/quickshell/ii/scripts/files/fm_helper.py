@@ -2632,6 +2632,62 @@ def op_compare(req: dict, job: Job) -> dict:
     return {"onlyA": only_a, "onlyB": only_b, "differ": differ[:cap], "same": same, "a": a, "b": b}
 
 
+DIFF_BYTES = 2 << 20
+DIFF_LINES = 10000
+DIFF_SHOWN = 2000  # characters of one line that are sent to be shown
+
+
+def _diff_text(path: str) -> bytes:
+    if not os.path.isfile(path):
+        raise OSError(f"Not a file: {os.path.basename(path)}")
+    with open(path, "rb") as fh:
+        data = fh.read(DIFF_BYTES + 1)
+    if len(data) > DIFF_BYTES:
+        raise OSError(f"Too large to show line by line (over {DIFF_BYTES >> 20} MiB): {os.path.basename(path)}")
+    return data
+
+
+def _changed_parts(left: str, right: str) -> tuple[list[str], list[str]]:
+    """Each line as [same start, what differs, same end]."""
+    head = len(os.path.commonprefix([left, right]))
+    tail = len(os.path.commonprefix([left[head:][::-1], right[head:][::-1]]))
+    def cut(s: str) -> list[str]:
+        s_end = len(s) - tail
+        return [s[:head][:DIFF_SHOWN], s[head:s_end][:DIFF_SHOWN], s[s_end:][:DIFF_SHOWN]]
+    return cut(left), cut(right)
+
+
+def op_filediff(req: dict, job: Job) -> dict:
+    """Two text files side by side: one row per pair of lines, marked same, chg, del or add."""
+    import difflib
+    a = os.path.abspath(os.path.expanduser(req["a"]))
+    b = os.path.abspath(os.path.expanduser(req["b"]))
+    da, db = _diff_text(a), _diff_text(b)
+    out = {"a": a, "b": b, "identical": da == db, "binary": b"\0" in da or b"\0" in db, "rows": [], "changes": 0}
+    if out["binary"]:
+        return out
+    la = da.decode("utf-8", "replace").splitlines()
+    lb = db.decode("utf-8", "replace").splitlines()
+    if max(len(la), len(lb)) > DIFF_LINES:
+        raise OSError(f"Too many lines to compare here (over {DIFF_LINES})")
+    rows = out["rows"]
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, la, lb, autojunk=False).get_opcodes():
+        if job.cancelled.is_set():
+            raise Cancelled()
+        if tag != "equal":
+            out["changes"] += 1
+        for k in range(max(i2 - i1, j2 - j1)):
+            i = i1 + k if i1 + k < i2 else None
+            j = j1 + k if j1 + k < j2 else None
+            row = {"t": "same" if tag == "equal" else "del" if j is None else "add" if i is None else "chg",
+                   "ln": 0 if i is None else i + 1, "rn": 0 if j is None else j + 1,
+                   "l": "" if i is None else la[i][:DIFF_SHOWN], "r": "" if j is None else lb[j][:DIFF_SHOWN]}
+            if row["t"] == "chg":
+                row["lp"], row["rp"] = _changed_parts(la[i], lb[j])
+            rows.append(row)
+    return out
+
+
 OPS: dict[str, Callable[[dict, Job], dict]] = {
     "list": lambda r, j: op_list(r, j),
     "transfer": op_transfer,
@@ -2650,6 +2706,7 @@ OPS: dict[str, Callable[[dict, Job], dict]] = {
     "hash": op_hash,
     "du": op_du,
     "compare": op_compare,
+    "filediff": op_filediff,
     "compress": op_compress,
     "dirsizes": op_dirsizes,
     "dupes": op_dupes,

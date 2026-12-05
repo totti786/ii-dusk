@@ -442,9 +442,25 @@ Item {
         }));
     }
 
-    function compare(a: string, b: string): void {
-        root.openDialog(compareComp, { backend: FileOps.backend, a: a, b: b },
-            dialog => dialog.transferRequested.connect((srcs, dest) => FileOps.transfer("copy", srcs, dest, null)));
+    function compare(a: string, b: string, result: var, filter: string): void {
+        const props = { backend: FileOps.backend, a: a, b: b, canOpenDiff: true };
+        if (result)
+            Object.assign(props, { result: result, filter: filter });
+        root.openDialog(compareComp, props, dialog => {
+            dialog.transferRequested.connect((srcs, dest) => FileOps.transfer("copy", srcs, dest, null));
+            dialog.diffRequested.connect(rel => {
+                const seen = dialog.result, chip = dialog.filter;
+                root.compareFiles(a + "/" + rel, b + "/" + rel, () => root.compare(a, b, seen, chip));
+            });
+        });
+    }
+
+    /// `back` returns to wherever the two files were picked from
+    function compareFiles(a: string, b: string, back: var): void {
+        root.openDialog(fileDiffComp, { backend: FileOps.backend, a: a, b: b, hasBack: !!back }, dialog => {
+            if (back)
+                dialog.closed.connect(() => Qt.callLater(back));
+        });
     }
 
     function comparePrompt(v: var): void {
@@ -456,7 +472,7 @@ Item {
             confirmText: Translation.tr("Compare"), selectBase: false
         }, dialog => dialog.accepted.connect(text => {
             root.closeDialog();
-            root.compare(here, root.store.normalizePath(text));
+            root.compare(here, root.store.normalizePath(text), null, "");
         }));
     }
 
@@ -768,6 +784,8 @@ Item {
             }
             if (n === 2 && sel.every(e => e.isDir))
                 more.push({ id: "compareSel", text: Translation.tr("Compare these directories…"), icon: "compare_arrows" });
+            if (n === 2 && !v.isTrash && sel.every(e => !e.isDir))
+                more.push({ id: "compareFiles", text: Translation.tr("Compare these files…"), icon: "difference" });
             const git = root.gitEntryItems(v, sel);
             if (git.length > 0)
                 m.push({ text: "Git", icon: "account_tree", submenu: git });
@@ -1016,8 +1034,9 @@ Item {
         case "diskUsage": root.diskUsage(sel[0].path); break;
         case "diskUsageHere": root.diskUsage(v.loc); break;
         case "duplicates": root.duplicatesIn(v); break;
-        case "compareSel": root.compare(sel[0].path, sel[1].path); break;
-        case "comparePanes": root.compare(v.loc, root.peerDir(v)); break;
+        case "compareSel": root.compare(sel[0].path, sel[1].path, null, ""); break;
+        case "compareFiles": root.compareFiles(sel[0].path, sel[1].path, null); break;
+        case "comparePanes": root.compare(v.loc, root.peerDir(v), null, ""); break;
         case "compareHere": root.comparePrompt(v); break;
         case "star": root.toggleStar(v); break;
         case "newFolder": v.createNewFolder(); break;
@@ -1328,6 +1347,7 @@ Item {
     Component { id: dupesComp; DuplicatesDialog {} }
     Component { id: duComp; DiskUsageDialog {} }
     Component { id: compareComp; CompareDialog {} }
+    Component { id: fileDiffComp; FileDiffDialog {} }
     Component { id: bulkComp; BulkRenameDialog {} }
     Component {
         id: helpComp
