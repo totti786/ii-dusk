@@ -157,10 +157,6 @@ pub struct Session {
     native: Mutex<Value>,
 }
 
-fn http_path(p: &str) -> bool {
-    p.starts_with("http://") || p.starts_with("https://")
-}
-
 impl Session {
     fn new(sock: &str) -> Session {
         Session { sock_path: sock.into(), pid: pid_of(sock), started: crate::state::now(), props: Mutex::new(Map::new()), writer: Mutex::new(None), last_pos_push: Mutex::new(None), held_path: Mutex::new(String::new()), native: Mutex::new(Value::Null) }
@@ -201,7 +197,7 @@ impl Session {
             let name = msg["name"].as_str().unwrap_or("").to_string();
             let data = msg["data"].clone();
             self.props.lock().unwrap().insert(name.clone(), data.clone());
-            if name == "path" && http_path(data.as_str().unwrap_or("")) {
+            if name == "path" && data.as_str().is_some_and(|p| !p.is_empty()) {
                 // the stream worker records the new episode a moment after mpv moves on; look again once it has
                 for delay in [0.3, 1.0] {
                     let d = d.clone();
@@ -238,9 +234,9 @@ impl Session {
         let mut path = self.prop("path").as_str().unwrap_or("").to_string();
         {
             let mut held = self.held_path.lock().unwrap();
-            if http_path(&path) {
+            if !path.is_empty() {
                 *held = path.clone();
-            } else if path.is_empty() && !held.is_empty() {
+            } else if !held.is_empty() {
                 // mpv's path is empty for a moment while it opens the next queued episode
                 path = held.clone();
             }
@@ -287,7 +283,9 @@ impl Session {
                     out.insert("still".into(), ep["image"].clone());
                 }
             }
-        } else if http_path(&path) {
+        } else {
+            // not in a library: a stream. Its path may be a URL or a local playlist (.edl) the
+            // stream cache wrote, so the worker's saved state decides, not the shape of the path
             let base = std::path::Path::new(&self.sock_path).file_name().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
             let mut native = crate::native_progress::load_for_socket(&base);
             let mut held = self.native.lock().unwrap();
