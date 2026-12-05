@@ -78,7 +78,7 @@ pub fn bundled_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("MEDIATOR_ADDON_DIR").filter(|v| !v.is_empty()) {
         return d.into();
     }
-    // the binary sits in scripts/mediatorRs/, the add-ons in scripts/mediator-addons/
+    // the binary sits in scripts/mediator/, the add-ons in scripts/mediator-addons/
     std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("mediator-addons"))).unwrap_or_default()
 }
 

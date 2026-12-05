@@ -38,7 +38,7 @@ Packages by area (all installed here unless marked absent):
 - **Theming:** matugen, pastel, kconfig, imagemagick
 - **Build tools for helpers:** rust (cargo), gcc, clang, cmake, meson, ninja, make, pkgconf, go, nodejs-lts-jod, npm, pnpm
 - **Tools the scripts call:** jq, ripgrep, fd, fzf, bat, inotify-tools, socat, moreutils, libarchive, acl, libcap, squashfs-tools, translate-shell, github-cli, docker, bc, perf, pacman-contrib, wget, curl, rsync, psmisc, procps-ng, util-linux
-- **Not packaged by pacman, found in `~/.local/bin` or `/usr/local`:** `mediator` (built from `scripts/mediatorRs`), `ii-fand`, `localsend-cli`, `browse`, `voxtype`
+- **Not packaged by pacman, found in `~/.local/bin` or `/usr/local`:** `mediator` (built from `scripts/mediator`), `ii-fand`, `localsend-cli`, `browse`, `voxtype`
 
 **Absent on this machine (all optional, each feature reports it):** gjs (BudsLink earbuds), qalc (calculator
 search), mpvpaper (video wallpaper), warp-cli, nordvpn, blueman-manager, nautilus, kdeconnect-app, hyprmon, gaze.

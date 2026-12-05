@@ -3902,7 +3902,7 @@ Singleton {
                 // Height anime downloads are scaled to once saved (the provider only has 1080p)
                 property string animeDownloadQuality: "1080" // "1080" | "720" | "480"
                 property string presentation: "overlay"
-                /// Empty uses the backend shipped inside the shell (scripts/mediator).
+                /// Empty uses the backend shipped inside the shell (scripts/mediator/mediator).
                 property string binary: ""
             }
 

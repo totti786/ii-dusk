@@ -1,7 +1,7 @@
 # vendor/
 
 Nothing in here is committed. The Mediator backend used to live here as a prebuilt binary; it is
-now compiled from `scripts/mediatorRs/mediator-rs_src` by `scripts/rust-helpers.sh` (the shell
+now compiled from `scripts/mediator/mediator-rs_src` by `scripts/rust-helpers.sh` (the shell
 builds it on first use, see Settings > About > Compiled components). A leftover `mediator-rs` here
 is still used until the new build exists.
 

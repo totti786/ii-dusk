@@ -10,7 +10,7 @@ import qs.modules.common
 import qs.services
 
 /**
- * Bridge to the `mediator` CLI (scripts/mediator). It does the library scanning,
+ * Bridge to the `mediator` CLI (scripts/mediator/mediator). It does the library scanning,
  * progress tracking and mpv launching; this only runs it with --json and keeps the
  * results for the browser window. Nothing here knows how episodes are parsed.
  */
@@ -21,12 +21,12 @@ Singleton {
     /// A stream was accepted and is being resolved: whatever asked for it can step aside
     signal providerStreamRequested()
 
-    // The shipped shell carries its own backend: scripts/mediator launches the Rust binary
-    // scripts/mediatorRs/mediator-rs, compiled on demand from the source beside it. Packagers
+    // The shipped shell carries its own backend: scripts/mediator/mediator launches the Rust binary
+    // scripts/mediator/mediator-rs, compiled on demand from the source beside it. Packagers
     // can point at a system mediator with mediator.binary.
     readonly property string binary: {
         const custom = String(Config.options?.mediator?.binary ?? "").trim();
-        return custom !== "" ? custom : Quickshell.shellPath("scripts/mediator");
+        return custom !== "" ? custom : Quickshell.shellPath("scripts/mediator/mediator");
     }
 
     // The backend is compiled here, not shipped. With neither the built binary nor an older
@@ -35,13 +35,13 @@ Singleton {
     // its own.
     readonly property RustHelperBuild backendBuild: RustHelperBuild {
         label: "Mediator"
-        sourceDir: Quickshell.shellPath("scripts/mediatorRs/mediator-rs_src")
+        sourceDir: Quickshell.shellPath("scripts/mediator/mediator-rs_src")
         crateName: "mediator-rs"
         onCanInstallChanged: root.ensureBackend()
     }
     Process {
         id: backendCheck
-        command: ["bash", "-c", 'test -x "$1" || test -x "$2"', "check", Quickshell.shellPath("scripts/mediatorRs/mediator-rs"), Quickshell.shellPath("vendor/mediator-rs")]
+        command: ["bash", "-c", 'test -x "$1" || test -x "$2"', "check", Quickshell.shellPath("scripts/mediator/mediator-rs"), Quickshell.shellPath("vendor/mediator-rs")]
         onExited: code => {
             if (code !== 0 && root.backendBuild.canInstall && !root.backendBuild.building && root.backendBuild.buildResult !== "failed" && String(Config.options?.mediator?.binary ?? "").trim() === "")
                 root.backendBuild.install();

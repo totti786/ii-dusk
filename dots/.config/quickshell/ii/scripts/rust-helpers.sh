@@ -84,7 +84,7 @@ HELPERS=(
     "sni_watcher:tray"
     "health_watch:health"
     "ii-quickshare:quickshare"
-    "mediator-rs:mediatorRs"
+    "mediator-rs:mediator"
     "ii_link:iiLink"
     "app_stats_net:appStats"
     "ii-tilawa:quran"
