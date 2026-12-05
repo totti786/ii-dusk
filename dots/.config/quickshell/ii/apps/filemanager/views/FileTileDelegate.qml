@@ -57,7 +57,9 @@ Item {
     readonly property string extText: String(root.item?.ext ?? "")
     readonly property bool shellTranslucent: Appearance.shellTransparent
 
-    property bool _entered: FileManagerStyle.reducedMotion || root.itemIndex >= 24
+    // Decided once, when the tile is made: bound to itemIndex it would drop back to false as a
+    // delete moved a later tile into the first 24, leaving it covered with no timer to lift it
+    property bool _entered: false
     property bool _pooled: false
 
     GridView.onPooled: {
@@ -70,7 +72,9 @@ Item {
     }
 
     Component.onCompleted: {
-        if (!root._entered)
+        if (FileManagerStyle.reducedMotion || root.itemIndex >= 24)
+            root._entered = true;
+        else
             riseTimer.start();
     }
 
