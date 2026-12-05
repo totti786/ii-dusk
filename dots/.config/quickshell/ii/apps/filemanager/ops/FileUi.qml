@@ -319,11 +319,13 @@ Item {
 
     function deleteForever(v: var): void {
         const list = root.paths(v);
-        if (list.length > 0)
-            FileOps.remove(list, res => {
-                if (res.ok)
-                    root.store.setSel([], "", v.paneIndex);
-            });
+        if (list.length === 0)
+            return;
+        v.expectRemoval(list);
+        FileOps.remove(list, res => {
+            if (!res.ok)
+                v.expectRemoval([]);
+        });
     }
 
     function rename(v: var): void {
@@ -1135,8 +1137,16 @@ Item {
         if (n === 0 || delta === 0)
             return;
         const cur = root.cursorIndex(v);
-        const next = cur < 0 ? (delta > 0 ? 0 : n - 1) : Math.max(0, Math.min(n - 1, cur + delta));
-        root.selectIndex(v, next, (mods & Qt.ShiftModifier) !== 0);
+        let next = cur + delta;
+        if (cur < 0) {
+            // After a delete the rows behind it have moved up one: Left takes the one before
+            // the gap, Right the one that slid into it
+            if (v.lostIndex >= 0)
+                next = v.lostIndex + delta - (delta > 0 ? 1 : 0);
+            else
+                next = delta > 0 ? 0 : n - 1;
+        }
+        root.selectIndex(v, Math.max(0, Math.min(n - 1, next)), cur >= 0 && (mods & Qt.ShiftModifier) !== 0);
     }
 
     function showMenuAtCursor(v: var): void {

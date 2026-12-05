@@ -51,6 +51,16 @@ FocusScope {
     readonly property bool isPermissionDenied: /permission denied|eacces/i.test(loadError)
     property string typeAheadQuery: ""
 
+    /// Where the cursor's row was before it was deleted or moved away: the arrows carry on
+    /// from there. -1 when nothing was lost
+    property int lostIndex: -1
+    /// What the user asked to delete: once it leaves the listing, the item after it is selected
+    property var _removing: []
+    function expectRemoval(paths: var): void {
+        root._removing = Array.from(paths ?? []);
+    }
+    onSelListChanged: if ((root.selList ?? []).length > 0) root.lostIndex = -1
+
     Timer {
         id: typeAheadClearTimer
         interval: 1200
@@ -385,6 +395,8 @@ FocusScope {
             root._staleListing = true;
             return;
         }
+        const before = keepScroll ? root.visibleItems : [];
+        const held = [String(root.pane?.cursor ?? ""), ...(root.selList ?? [])];
         root.rawItems = root.wantSizes ? root._withSizes(items) : items;
         if (keepScroll) {
             root._restoreScroll(savedY);
@@ -395,6 +407,7 @@ FocusScope {
             const sel = root.selList.filter(p => here[p]);
             if (sel.length !== root.selList.length)
                 root.store.setSel(sel, sel.indexOf(root.pane?.anchor ?? "") >= 0 ? root.pane.anchor : (sel[0] ?? ""), root.paneIndex);
+            root._noteLost(before, held);
         }
         FileManagerService.requestThumbs(root.rawItems);
         if (root.wantSizes)
@@ -420,6 +433,30 @@ FocusScope {
         }
     }
 
+    /// `held` is the cursor followed by the selection, as they were while `before` was shown
+    function _noteLost(before: var, held: var): void {
+        // With something still selected the arrows start from that
+        if ((root.selList ?? []).length > 0)
+            return;
+        const now = new Set(root.visibleItems.map(e => e.path));
+        const was = new Set(before.map(e => e.path));
+        const gone = held.find(p => was.has(p) && !now.has(p));
+        if (gone === undefined)
+            return;
+        const at = before.findIndex(e => e.path === gone);
+        root.lostIndex = before.slice(0, at).filter(e => now.has(e.path)).length;
+        if (!root._removing.some(p => was.has(p) && !now.has(p)))
+            return;
+        root._removing = [];
+        // The one that moved into the gap, or the new last one if the end was deleted
+        const i = Math.min(root.lostIndex, root.visibleItems.length - 1);
+        if (i < 0)
+            return;
+        const next = root.visibleItems[i].path;
+        root.store.setSel([next], next, root.paneIndex);
+        Qt.callLater(() => root.ensureVisible(i));
+    }
+
     function reload(preserveScroll): void {
         const keepScroll = !!preserveScroll;
         const savedY = keepScroll ? root._scrollY() : 0;
@@ -428,8 +465,11 @@ FocusScope {
         root._listing = null;
         root._staleListing = false;
         root.loading = true;
-        if (!keepScroll)
+        if (!keepScroll) {
             root.rawItems = [];
+            root.lostIndex = -1;
+            root._removing = [];
+        }
         FileManagerService.cancelPendingThumbs();
         const target = root.loc;
         const hidden = root.store?.showHidden ?? false;
@@ -1005,11 +1045,13 @@ FocusScope {
         const list = Array.isArray(paths) ? paths : (root.selList ?? []);
         if (list.length === 0 || root.isTrash)
             return;
+        root.expectRemoval(list);
         FileManagerService.trashItems(list, res => {
+            if (!res?.ok)
+                root.expectRemoval([]);
             if (res?.cancelled)
                 return;
             if (res && res.ok) {
-                root.store.setSel([], "", root.paneIndex);
                 root.reload(true);
                 root.trashMutated();
                 const moved = res.trashed || list.length;
@@ -1036,7 +1078,6 @@ FocusScope {
             return;
         FileManagerService.restoreTrash(names, res => {
             if (res && res.ok) {
-                root.store.setSel([], "", root.paneIndex);
                 root.reload(true);
                 root.trashMutated();
                 root.store.showToast(Translation.tr("%1 restored").arg(res.restored ?? names.length), "restore_from_trash", "", null);
@@ -1052,9 +1093,11 @@ FocusScope {
         }
         if (names.length === 0)
             return;
+        root.expectRemoval(items.map(e => e.path));
         FileManagerService.deleteTrash(names, res => {
+            if (!res?.ok)
+                root.expectRemoval([]);
             if (res && res.ok) {
-                root.store.setSel([], "", root.paneIndex);
                 root.reload(true);
                 root.trashMutated();
                 root.store.showToast(Translation.tr("Permanently deleted"), "delete_forever", "", null);
