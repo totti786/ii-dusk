@@ -284,7 +284,7 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
             if was_cached {
                 source
             } else {
-                if !cache_quality.is_empty() {
+                if !cache_quality.is_empty() && !source.is_file() {
                     cache.remember_resume(episode_id, cache_quality, o.dub, &source);
                 }
                 cache.wrap(episode_id, source)

@@ -241,8 +241,37 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         && !cfg.streaming.prefer_stremio && cfg.streaming.ask_before_torrent;
     let cache_quality = if is_stremio { wanted.lock().unwrap().clone() }
         else if o.quality.is_empty() { "best".into() } else { o.quality.clone() };
+    // A downloaded episode is played from disk: at the start, queued behind another, or switched
+    // to. Not for a Syncplay room, whose other members cannot open our files, and not over a
+    // stream picked by hand.
+    let downloaded = |eid: &str| -> Option<(Vec<Value>, Value, Source)> {
+        let picked = is_stremio && stremio::recall(provider_id, eid).is_some_and(|s| s["chosen"] == true);
+        if cfg.player == "syncplay" || picked {
+            return None;
+        }
+        let has = |state: &Value| state["show_id"] == *provider_id && state["episodes"].as_array().is_some_and(|l| l.iter().any(|e| e["id"] == eid));
+        let saved = Some(crate::native_progress::load_episode(provider_id, eid)).filter(has)
+            .or_else(|| crate::native_progress::recent(usize::MAX).into_iter().find(has));
+        let mut list = saved.as_ref().and_then(|s| s["episodes"].as_array().cloned()).unwrap_or_default();
+        let title = if o.title.is_empty() { saved.as_ref().and_then(|s| s["title"].as_str()).unwrap_or("").to_string() } else { o.title.clone() };
+        let find = |list: &[Value]| list.iter().find(|e| e["id"] == eid).cloned();
+        // by job first: it needs no episode list, so nothing is fetched for what was not downloaded
+        let number = find(&list).and_then(|e| e["number"].as_str().map(String::from)).unwrap_or_default();
+        let file = crate::download::local_file(cfg, provider_id, eid, &title, &number, o.dub)?;
+        if find(&list).is_none() {
+            list = if is_stremio { stremio::episodes(ep, provider_id).ok()? } else { anime::episodes(provider_id).ok()? };
+        }
+        let episode = find(&list)?;
+        Some((list, episode, Source::new(file.to_string_lossy())))
+    };
+    if try_cache && !o.allow_torrent {
+        direct = downloaded(episode_id);
+        if direct.is_some() {
+            progress(o, "Opening the download…");
+        }
+    }
     let mut cached = None;
-    if try_cache && cfg.keep_streams && cfg.player != "syncplay" && !o.dry_run && !o.allow_torrent && kind != "movie"
+    if direct.is_none() && try_cache && cfg.keep_streams && cfg.player != "syncplay" && !o.dry_run && !o.allow_torrent && kind != "movie"
         && (!is_stremio || (cfg.streaming.hls && !cfg.streaming.prefer_stremio
             && !stremio::recall(provider_id, episode_id).is_some_and(|s| s["chosen"] == true))) {
         let saved = crate::native_progress::load_episode(provider_id, episode_id);
@@ -258,7 +287,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
             }
         }
     }
-    if is_stremio && cached.is_none() {
+    if is_stremio && direct.is_none() {
         progress(o, if o.allow_torrent || !cfg.streaming.hls || cfg.streaming.prefer_stremio { "Finding a torrent…" } else { "Finding a direct stream…" });
         let hand_picked = stremio::recall(provider_id, episode_id).map(|s| s["chosen"].as_bool().unwrap_or(false)).unwrap_or(false);
         let direct_first = ask && !hand_picked;
@@ -272,7 +301,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
     }
     // anime: the add-on lists the episodes and finds the stream
     let mut options = o.clone();
-    if !is_stremio && cached.is_none() {
+    if !is_stremio && direct.is_none() {
         progress(o, "Finding a stream…");
         let episodes = anime::episodes(provider_id)?;
         if !episodes.iter().any(|e| e["id"] == episode_id) {
@@ -311,7 +340,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         }
     }
 
-    let resolve_next = |eid: &str| -> Result<(Value, Source), ProviderError> {
+    let resolve_online = |eid: &str| -> Result<(Value, Source), ProviderError> {
         if !is_stremio {
             let found = anime::resolve(provider_id, eid, o.dub, &o.quality, &[], false)?;
             return Ok((found.episode, found.source));
@@ -321,10 +350,20 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         Ok((r.episode, src))
     };
 
+    let resolve_next = |eid: &str| -> Result<(Value, Source), ProviderError> {
+        match downloaded(eid) {
+            Some((_, episode, source)) => Ok((episode, source)),
+            None => resolve_online(eid),
+        }
+    };
+
     // A switch inside the player asks about torrents exactly like a fresh start does
     let ask_on_switch = is_stremio && cfg.player != "syncplay" && cfg.streaming.hls && cfg.streaming.stremio
         && !cfg.streaming.prefer_stremio && cfg.streaming.ask_before_torrent;
     let resolve_goto = |eid: &str, allow_torrent: bool| -> Result<(Value, Source), ProviderError> {
+        if let Some((_, episode, source)) = Some(()).filter(|_| !allow_torrent).and_then(|_| downloaded(eid)) {
+            return Ok((episode, source));
+        }
         let hand_picked = || stremio::recall(provider_id, eid).map(|s| s["chosen"].as_bool().unwrap_or(false)).unwrap_or(false);
         if !ask_on_switch || allow_torrent || hand_picked() {
             return resolve_next(eid);
@@ -385,6 +424,7 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
     };
 
     let Some(mut first) = direct else { return Err(ProviderError("there is no stream to play".into())) };
+    let opened_download = first.2.is_file();
     let hls_played = !first.2.url.starts_with(&ep.server);
     let mut failed_servers: Vec<String> = vec![];
     loop {
@@ -399,7 +439,8 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
         if started.get() || o.dry_run || syncplay_args.is_some() {
             return Err(error);
         }
-        if opened_from_cache {
+        // a download or cached copy that will not open: go online for it
+        if opened_from_cache || opened_download {
             return run(cfg, ep, provider_id, episode_id, o, is_stremio, leave, false);
         }
         if !is_stremio {

@@ -256,7 +256,11 @@ impl Session {
         out.insert("playlist_count".into(), g("playlist-count"));
         out.insert("media_title".into(), or_default(&g("media-title"), json!("")));
         out.insert("started".into(), json!(self.started));
-        if let Some((title, entry)) = d.lookup(&path) {
+        // A stream worker may play a downloaded file that is also in the library: its own record
+        // of the episode wins, so the card and the position stay with the streamed show
+        let socket = std::path::Path::new(&self.sock_path).file_name().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
+        let streaming = !crate::native_progress::is_empty(&crate::native_progress::load_for_socket(&socket)) || !self.native.lock().unwrap().is_null();
+        if let Some((title, entry)) = if streaming { None } else { d.lookup(&path) } {
             out.insert("title_id".into(), json!(title.id));
             out.insert("title".into(), json!(title.display()));
             out.insert("lib".into(), json!(title.lib));
@@ -286,8 +290,7 @@ impl Session {
         } else {
             // not in a library: a stream. Its path may be a URL or a local playlist (.edl) the
             // stream cache wrote, so the worker's saved state decides, not the shape of the path
-            let base = std::path::Path::new(&self.sock_path).file_name().map(|b| b.to_string_lossy().into_owned()).unwrap_or_default();
-            let mut native = crate::native_progress::load_for_socket(&base);
+            let mut native = crate::native_progress::load_for_socket(&socket);
             let mut held = self.native.lock().unwrap();
             if !crate::native_progress::is_empty(&native) {
                 *held = native.clone();

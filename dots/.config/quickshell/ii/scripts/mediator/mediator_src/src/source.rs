@@ -61,6 +61,11 @@ impl Source {
         Source { url: url.into(), quality: "best".into(), ..Source::default() }
     }
 
+    /// A video file on this machine, such as a finished download.
+    pub fn is_file(&self) -> bool {
+        !self.edl && self.url.starts_with('/')
+    }
+
     /// A stream as add-ons describe it; `None` without a web address.
     pub fn from_json(v: &Value) -> Option<Source> {
         let text = |k: &str| v[k].as_str().unwrap_or("").to_string();

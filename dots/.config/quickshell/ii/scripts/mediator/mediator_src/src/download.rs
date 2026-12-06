@@ -243,6 +243,74 @@ pub fn finalize(hash: &str, pick: i64) {
     }
 }
 
+// ---- playing what was already downloaded ----
+
+/// The finished download of an episode (or movie), so it is played instead of streamed.
+/// `title` and `number` are only needed when the download job has been cleared, or the file got
+/// into the library some other way; `None` whenever there is any doubt the file is complete.
+pub fn local_file(cfg: &Config, show: &str, episode: &str, title: &str, number: &str, dub: bool) -> Option<PathBuf> {
+    let full = |p: &PathBuf| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() > 0);
+    let mut unfinished = false;
+    for job in ytdl(&["list".into()])["jobs"].as_array().into_iter().flatten() {
+        let tag = text(&job["tag"]);
+        let Some(rest) = tag.strip_prefix(HLS_PREFIX).or_else(|| tag.strip_prefix("anime:")) else { continue };
+        let Some((s, e)) = rest.split_once('|') else { continue };
+        if crate::native_progress::current_ids(s, e) != (show.to_string(), episode.to_string()) {
+            continue;
+        }
+        let status = text(&job["status"]);
+        if status == "done" {
+            let file = PathBuf::from(text(&job["file"]));
+            let dubbed = text(&job["resolve"]).contains("\"--dub\"");
+            if full(&file) && (!tag.starts_with("anime:") || dubbed == dub) {
+                return Some(file);
+            }
+        } else if status != "cancelled" {
+            unfinished = true;
+        }
+    }
+    if unfinished {
+        return None;
+    }
+    // a torrent writes to the final name from the start: only qBittorrent knows whether it is whole
+    let key = format!("{show}|{episode}");
+    if fileio::read_json(&state_path()).get(&key).is_some() && torrent_status().get(&key).and_then(|t| t["progress"].as_f64()).unwrap_or(0.0) < 1.0 {
+        return None;
+    }
+    let wanted = crate::parse::norm_key(&clean(title));
+    if wanted.is_empty() {
+        return None;
+    }
+    if crate::stremio::is_show(show) {
+        let parts: Vec<&str> = episode.split(':').collect();
+        let [_, season, number] = parts[..] else { return None };
+        let (season, number) = (season.parse::<i32>().ok()?, number.parse::<f64>().ok()?);
+        let root = library_root(cfg, false);
+        let mut titles = crate::catalog::scan("shows", &root.to_string_lossy()).0;
+        titles.retain(|t| crate::parse::norm_key(&t.name) == wanted);
+        // two shows of one name (a remake): there is no telling which is meant
+        let [found] = &titles[..] else { return None };
+        let entry = found.entries.iter().find(|e| e.kind == "episode" && e.season == Some(season) && e.episode == Some(number))?;
+        return Some(PathBuf::from(&entry.path)).filter(full);
+    }
+    // anime: only files under the names our downloads use, which say nothing about a dub
+    if dub || number.trim().is_empty() {
+        return None;
+    }
+    let stems: Vec<String> = [2, 3, 4].iter().map(|pad| crate::parse::norm_key(&anime_stem(title, number, *pad))).collect();
+    let folders = std::fs::read_dir(anime_root(cfg)).ok()?;
+    for folder in folders.flatten().filter(|f| crate::parse::norm_key(&f.file_name().to_string_lossy()) == wanted) {
+        for file in std::fs::read_dir(folder.path()).into_iter().flatten().flatten().map(|f| f.path()) {
+            let video = VIDEO_EXTS.iter().any(|x| file.to_string_lossy().ends_with(x));
+            let named = file.file_stem().is_some_and(|s| stems.contains(&crate::parse::norm_key(&s.to_string_lossy())));
+            if video && named && full(&file) {
+                return Some(file);
+            }
+        }
+    }
+    None
+}
+
 // ---- direct streams, through the Downloads app ----
 
 fn ytdl(args: &[String]) -> Value {

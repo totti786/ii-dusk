@@ -34,7 +34,15 @@ fn a_local_playlist_stream_keeps_its_show_details() {
         "session": {"socket_id": name}
     }).to_string()).unwrap();
 
-    let (send, paths) = mpsc::channel::<&str>();
+    // a downloaded episode: a file the library also knows
+    let downloaded = sub("shows").join("Other Name/Season 1/Other Name S01E02.mkv");
+    std::fs::create_dir_all(downloaded.parent().unwrap()).unwrap();
+    std::fs::write(&downloaded, "video").unwrap();
+    std::fs::create_dir_all(sub("config").join("mediator")).unwrap();
+    std::fs::write(dir.path().join("config/mediator/config.toml"), format!("[libraries]\nshows = \"{}\"\n", dir.path().join("shows").display())).unwrap();
+    let downloaded = downloaded.to_str().unwrap().to_string();
+
+    let (send, paths) = mpsc::channel::<String>();
     std::thread::spawn(move || {
         let (mut conn, _) = player.accept().unwrap();
         for path in paths {
@@ -68,7 +76,7 @@ fn a_local_playlist_stream_keeps_its_show_details() {
     };
 
     let edl = "/tmp/mediator-stream-0123/abcd.edl";
-    send.send(edl).unwrap();
+    send.send(edl.to_string()).unwrap();
     let s = session(edl);
     assert_eq!(s["title"], "Barry");
     assert_eq!(s["episode_title"], "Chapter Two");
@@ -76,8 +84,14 @@ fn a_local_playlist_stream_keeps_its_show_details() {
     assert_eq!(s["poster"], "https://example.invalid/p.jpg");
 
     // mpv reports an empty path while it opens the next episode
-    send.send("").unwrap();
-    send.send("/tmp/mediator-stream-0123/next.edl").unwrap();
+    send.send(String::new()).unwrap();
+    send.send("/tmp/mediator-stream-0123/next.edl".into()).unwrap();
     let between = session(edl);
     assert_eq!(between["title"], "Barry");
+
+    // played by the stream worker, so it stays the streamed show rather than becoming the library's
+    send.send(downloaded.clone()).unwrap();
+    let s = session(&downloaded);
+    assert_eq!(s["title"], "Barry");
+    assert_eq!(s["lib"], "online");
 }
