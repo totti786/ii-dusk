@@ -6,9 +6,8 @@ import Quickshell.Io
 import qs.modules.common
 
 /**
- * Getting one of the shell's Rust helpers from inside the shell: `install()` downloads the
- * published build of its sources, or compiles it when there is none (or the user chose to
- * build here); `build()` always compiles.
+ * Installing one of the shell's Rust helpers from inside the shell: the CI's download
+ * (`install()`), or a compile here.
  *
  * Both helpers — the on-screen keyboard's `osk_autoshow` and the touch gesture
  * daemon's `touch_gestures` — ship as source and are correctly kept out of git. On a
@@ -40,10 +39,10 @@ QtObject {
     /// Whatever cargo said when it failed. Empty on success: nobody reads a build log
     /// that worked, and keeping it only invites showing it.
     property string buildOutput: ""
-    /// Without it only a published helper can be had.
+    /// No toolchain, no button. Pointing someone at a build they cannot run is worse
+    /// than telling them what is missing.
     property bool cargoAvailable: false
-    /// There is a way to get this helper, so offer the button. Pointing someone at a build
-    /// they cannot run is worse than telling them what is missing.
+    /// There is a way to get this helper: a published build, or a toolchain to compile it.
     readonly property bool canInstall: root.prebuilt || root.cargoAvailable
 
     /// The user's choice (Settings > About > Compiled components), handed to the script so
@@ -185,6 +184,17 @@ QtObject {
         if (root.crateName.length === 0 || root._stateCheck.running)
             return;
         root._stateCheck.running = true;
+        root._builtHereCheck.running = true;
+    }
+
+    /// The stamp says the binary was compiled on this machine, not downloaded.
+    property bool builtHere: false
+
+    readonly property Process _builtHereCheck: Process {
+        command: [Directories.rustHelpersScriptPath, "built-here", root.crateName]
+        stdout: StdioCollector {
+            onStreamFinished: root.builtHere = text.trim() === root.crateName
+        }
     }
 
     Component.onCompleted: root.refreshState()
@@ -208,8 +218,10 @@ QtObject {
          * lets anything afterwards tell a current helper from a month-old one. The
          * updater needs all three too, so they live in one script instead of two copies.
          */
-        command: [Directories.rustHelpersScriptPath, root._verb, root.crateName]
-        environment: root._scriptEnvironment
+        command: [Directories.rustHelpersScriptPath, "build", root.crateName]
+        // app_stats_net's installer needs root, and the shell has no terminal for sudo:
+        // it asks through polkit instead (install-net-helper.sh). Ignored by the rest.
+        environment: Object.assign({ "II_ROOT": "pkexec" }, root._scriptEnvironment)
 
         // Parsed line by line rather than collected: cargo's narration is only useful
         // while it is happening, and a collector hands it over after the fact.
@@ -229,26 +241,17 @@ QtObject {
         }
     }
 
-    /// "build" or "install": what the running process was asked for.
-    property string _verb: "build"
-
-    /// Compiles here.
     function build() {
-        root._run("build");
-    }
-
-    /// Downloads the published build, and compiles here if that cannot be had.
-    function install() {
-        root._run("install");
-    }
-
-    function _run(verb) {
-        if (root.building || root.fetching || root.sourceDir.length === 0)
+        if (root.building || root.sourceDir.length === 0)
             return;
-        root._verb = verb;
         root.building = true;
         root.buildResult = "";
         root.buildOutput = "";
+        // Each attempt replaces the last one's verdict, whichever way it went: a box
+        // still showing the failed download under a build that worked would be lying.
+        // install() reads the download's result before it falls back to this.
+        root.fetchResult = "";
+        root.fetchOutput = "";
         root._outputTail = [];
         root.currentUnit = "";
         root.unitsCompiled = 0;
@@ -282,7 +285,7 @@ QtObject {
     readonly property Process _fetchProcess: Process {
         id: fetchProcess
         command: [Directories.rustHelpersScriptPath, "fetch", root.crateName]
-        environment: root._scriptEnvironment
+        environment: Object.assign({ "II_ROOT": "pkexec" }, root._scriptEnvironment)
         stderr: StdioCollector {
             id: fetchErr
         }
@@ -293,6 +296,15 @@ QtObject {
             if (code !== 0)
                 console.warn(`[${root.label}] download failed: ${root.fetchOutput}`);
             root.refreshState();
+            // install(): no download for these sources (offline, a fork, no release yet)
+            // falls back to a compile when cargo is here. Not when the root prompt was
+            // cancelled (exit 3, install-net-helper.sh): the compile would ask again.
+            if (code !== 0 && code !== 3 && root._installing && root.cargoAvailable) {
+                root._installing = false;
+                root.build();
+                return;
+            }
+            root._installing = false;
             root.finished(code === 0);
         }
     }
@@ -304,8 +316,26 @@ QtObject {
         root.fetching = true;
         root.fetchResult = "";
         root.fetchOutput = "";
+        root.buildResult = "";
+        root.buildOutput = "";
         fetchProcess.running = false;
         Qt.callLater(() => fetchProcess.running = true);
+    }
+
+    property bool _installing: false
+    readonly property bool busy: root.fetching || root.building
+
+    /// What the updater does (rust-helpers.sh install): the download, unless this helper
+    /// was built here, and a build when there is no download and cargo is here.
+    function install() {
+        if (root.busy)
+            return;
+        if (root.prebuilt && !root.builtHere) {
+            root._installing = true;
+            root.fetch();
+        } else {
+            root.build();
+        }
     }
 
     /// One line describing where the build has got to, or "" when nothing is running.

@@ -1,5 +1,5 @@
-# Prebuilt Rust helpers of this fork (scripts/rust-helpers.sh, PREBUILT), except
-# ii_link, which rust-helpers.yml publishes. One GitHub release per helper and source
+# Prebuilt Rust helpers of this fork that helpers.yml (upstream's) does not build: only
+# health_watch and ii-tilawa. One GitHub release per helper and source
 # hash, so the updater and Settings download exactly the build of the sources they
 # have. Names, tags and source directories come from `rust-helpers.sh published`, the
 # same hash the download looks for. A helper whose release exists is skipped.
@@ -47,7 +47,9 @@ jobs:
           items=()
           native=()
           while read -r name tag src; do
-            [[ "$name" == ii_link ]] && continue
+            # Only what upstream's helpers.yml cannot build: health_watch needs glibc 2.31,
+            # ii-tilawa links ONNX Runtime. Both workflows would race for the same tag.
+            [[ "$name" == health_watch || "$name" == ii-tilawa ]] || continue
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "$tag exists"
               continue

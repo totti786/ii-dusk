@@ -261,22 +261,36 @@ Rectangle {
                 symbol: "build"
 
                 ClockSettingsRow {
+                    id: helperRow
                     first: true
                     symbol: "deployed_code"
                     title: "health_watch"
-                    description: HealthService.helperBuild.building ? (HealthService.helperBuild.progressText || Translation.tr("Installing…"))
-                        : HealthService.helperBuild.buildResult === "failed" ? Translation.tr("It could not be installed: %1").arg(HealthService.helperBuild.failureSummary?.(HealthService.helperBuild.buildOutput.split("\n")) ?? "")
-                        : !HealthService.binaryPresent ? Translation.tr("Not installed yet")
-                        : HealthService.helperBuild.outdated ? Translation.tr("Behind its source; update it to get the fixes")
+                    readonly property var hb: HealthService.helperBuild
+                    readonly property bool needsAction: helperRow.hb.outdated || !HealthService.binaryPresent
+                        || helperRow.hb.buildResult === "failed" || helperRow.hb.fetchResult === "failed"
+                    description: helperRow.hb.fetching ? Translation.tr("Downloading…")
+                        : helperRow.hb.building ? (helperRow.hb.progressText || Translation.tr("Building…"))
+                        : helperRow.hb.buildResult === "failed" ? Translation.tr("The build failed: %1").arg(helperRow.hb.failureSummary?.(helperRow.hb.buildOutput.split("\n")) ?? "")
+                        : helperRow.hb.fetchResult === "failed" ? Translation.tr("Download failed: %1").arg(helperRow.hb.fetchOutput || Translation.tr("no connection"))
+                        : !HealthService.binaryPresent ? Translation.tr("Not installed")
+                        : helperRow.hb.outdated ? Translation.tr("Older than its sources: download or rebuild it to get the fixes")
                         : HealthService.running ? Translation.tr("Running") : Translation.tr("Stopped")
+                    // Not offered over a helper compiled here: install() would compile it
+                    // again, which is the other button's job.
                     ClockButton {
-                        visible: HealthService.helperBuild.canInstall && (HealthService.helperBuild.outdated || !HealthService.binaryPresent || HealthService.helperBuild.buildResult === "failed")
-                        enabled: !HealthService.helperBuild.building
-                        label: HealthService.helperBuild.prebuilt
-                            ? (HealthService.binaryPresent ? Translation.tr("Update") : Translation.tr("Download"))
-                            : (HealthService.binaryPresent ? Translation.tr("Rebuild") : Translation.tr("Build"))
-                        symbol: HealthService.helperBuild.prebuilt ? "download" : "build"
-                        onClicked: HealthService.helperBuild.install()
+                        visible: helperRow.hb.prebuilt && !helperRow.hb.builtHere && helperRow.needsAction
+                        enabled: !helperRow.hb.busy
+                        label: Translation.tr("Download")
+                        symbol: "download"
+                        onClicked: helperRow.hb.install()
+                    }
+                    ClockButton {
+                        visible: helperRow.hb.cargoAvailable && helperRow.needsAction
+                        enabled: !helperRow.hb.busy
+                        variant: helperRow.hb.prebuilt && !helperRow.hb.builtHere ? "text" : "tonal"
+                        label: HealthService.binaryPresent ? Translation.tr("Rebuild") : Translation.tr("Build here")
+                        symbol: "build"
+                        onClicked: helperRow.hb.build()
                     }
                 }
                 ClockSettingsRow {

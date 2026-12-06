@@ -277,7 +277,7 @@ ColumnLayout {
             Layout.fillWidth: true
             icon: "terminal"
             title: Translation.tr("Install it once")
-            text: Translation.tr("Renumbers the focused monitor's workspaces in place: it closes the gaps so the occupied ones run 1..N, and opens an empty workspace wherever you ask by shifting the ones after it up. Every window keeps its exact place. It is downloaded, or built here with Rust when there is no published build.")
+            text: Translation.tr("Renumbers the focused monitor's workspaces in place: it closes the gaps so the occupied ones run 1..N, and opens an empty workspace wherever you ask by shifting the ones after it up. Every window keeps its exact place. The command downloads the prebuilt helper, and compiles it with Rust only when there is no download.")
             codeSnippet: `${Directories.rustHelpersScriptPath.replace(FileUtils.trimFileProtocol(Directories.home), "~")} install workspace_arranger`
             snippetWrapMode: Text.Wrap
         }
