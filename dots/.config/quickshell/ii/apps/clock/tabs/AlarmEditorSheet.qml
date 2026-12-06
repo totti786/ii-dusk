@@ -20,7 +20,10 @@ ClockSheet {
     property int alarmIndex: -1
     property string draftTime: "08:00"
     property var draftDays: [false, false, false, false, false, false, false]
+    /// The day a one-off alarm rings. Left alone it follows the time (today while that is
+    /// still ahead, else tomorrow); picking a date by hand pins it.
     property string draftDate: ""
+    property bool dateAuto: true
     /// Set once the draft is loaded: the time only animates changes the user makes.
     property bool ready: false
     /// New alarms can bring a task along, due that day and tied to the alarm.
@@ -46,14 +49,23 @@ ClockSheet {
             labelField.text = source.label ?? "";
             root.draftDays = Array.from(source.days ?? [false, false, false, false, false, false, false]);
             root.draftDate = String(source.date ?? "");
+            // An older one-off alarm has no date; show the day it will ring.
+            root.dateAuto = root.draftDate.length === 0;
+            if (root.dateAuto && !root.repeats)
+                root.draftDate = root.dayKey(root.nextDay());
         } else {
             const now = new Date();
             now.setMinutes(now.getMinutes() + 1);
             root.draftTime = Qt.formatTime(now, "HH:mm");
             labelField.text = "";
             root.draftDays = [false, false, false, false, false, false, false];
-            root.draftDate = "";
+            root.dateAuto = true;
+            root.draftDate = root.dayKey(root.nextDay());
         }
+    }
+
+    function dayKey(day): string {
+        return Qt.formatDate(day, "yyyy-MM-dd");
     }
 
     function pickTime(): void {
@@ -64,7 +76,10 @@ ClockSheet {
 
     function pickDate(): void {
         root.host?.pickers?.pickDate(root.draftDay ?? new Date(), Translation.tr("Rings on"),
-            date => root.draftDate = Qt.formatDate(date, "yyyy-MM-dd"));
+            date => {
+                root.draftDate = root.dayKey(date);
+                root.dateAuto = false;
+            });
     }
 
     /** The day a one-off alarm at the draft time rings next: today if still ahead, else tomorrow. */
@@ -79,16 +94,24 @@ ClockSheet {
 
     function setTime(hour: int, minute: int): void {
         root.draftTime = ClockFormat.pad(hour) + ":" + ClockFormat.pad(minute);
+        if (root.dateAuto && !root.repeats)
+            root.draftDate = root.dayKey(root.nextDay());
     }
 
+    /** A repeat has no date; a one-off always has one (today unless it was moved). */
     function setDays(days): void {
         root.draftDays = Array.from(days);
-        if (days.includes(true))
+        if (days.includes(true)) {
             root.draftDate = "";
+        } else {
+            root.dateAuto = true;
+            root.draftDate = root.dayKey(root.nextDay());
+        }
     }
 
+    /** From a one-off, the first tap starts a repeat on just that day. */
     function toggleDay(day: int): void {
-        const next = Array.from(root.draftDays);
+        const next = root.repeats ? Array.from(root.draftDays) : [false, false, false, false, false, false, false];
         next[day] = !next[day];
         root.setDays(next);
     }
@@ -301,6 +324,7 @@ ClockSheet {
         Layout.fillWidth: true
         chipSize: 38
         days: root.draftDays
+        marked: !root.repeats && root.draftDay ? root.draftDay.getDay() : -1
         onToggled: day => root.toggleDay(day)
     }
 
@@ -311,22 +335,22 @@ ClockSheet {
         shapeKind: MaterialShape.Shape.Cookie12Sided
         caption: Translation.tr("Rings on")
         value: root.draftDay
-            ? ClockFormat.relativeDay(root.draftDay, new Date()) + " · " + Translation.formatDate(root.draftDay, "dddd, d MMMM")
-            : Translation.tr("Next time it comes round")
+            ? ClockFormat.relativeDay(root.draftDay, new Date()) + " · " + Translation.formatDate(root.draftDay, "ddd, d MMM")
+            : ""
         onTriggered: root.pickDate()
 
         ClockIconButton {
-            visible: root.draftDate.length > 0
-            symbol: "close"
+            visible: !root.dateAuto
+            symbol: "undo"
             size: 32
             iconSize: Appearance.font.pixelSize.large
-            tooltip: Translation.tr("Next occurrence")
-            onClicked: root.draftDate = ""
+            tooltip: Translation.tr("Back to the next ring")
+            onClicked: root.setDays(root.draftDays)
         }
     }
 
     ClockFormPicker {
-        visible: !root.repeats && root.draftDate.length > 0
+        visible: !root.repeats && !root.dateAuto
         symbol: "calendar_view_month"
         shapeKind: MaterialShape.Shape.Cookie6Sided
         caption: Translation.tr("Timetable")

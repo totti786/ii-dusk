@@ -16,6 +16,8 @@ RowLayout {
     property var days: [false, false, false, false, false, false, false]
     property real chipSize: ClockStyle.iconButton
     property bool interactive: true
+    /// A day shown as picked without being a repeat day: where a one-off alarm rings.
+    property int marked: -1
     property color colOn: ClockStyle.colPrimary
     property color colOnText: ClockStyle.colOnPrimary
     property color colOff: ClockStyle.colField
@@ -36,16 +38,17 @@ RowLayout {
             required property int index
             readonly property int day: (root.firstDay + dayChip.index) % 7
             readonly property bool on: Boolean(root.days?.[dayChip.day])
+            readonly property bool soft: !dayChip.on && dayChip.day === root.marked
 
             Layout.fillWidth: true
             Layout.maximumWidth: root.chipSize * 1.4
             implicitWidth: root.chipSize
             implicitHeight: root.chipSize
             enabled: root.interactive
-            buttonRadius: dayChip.on ? ClockStyle.radiusNormal : ClockStyle.pill(root.chipSize)
+            buttonRadius: dayChip.on || dayChip.soft ? ClockStyle.radiusNormal : ClockStyle.pill(root.chipSize)
             buttonRadiusPressed: ClockStyle.radiusSmall
-            colBackground: dayChip.on ? root.colOn : root.colOff
-            colBackgroundHover: dayChip.on ? ClockStyle.colPrimaryHover : ClockStyle.colFieldHover
+            colBackground: dayChip.on ? root.colOn : dayChip.soft ? ClockStyle.colSecondaryContainer : root.colOff
+            colBackgroundHover: dayChip.on ? ClockStyle.colPrimaryHover : dayChip.soft ? ClockStyle.colSecondaryContainerHover : ClockStyle.colFieldHover
             colRipple: dayChip.on ? ClockStyle.colPrimaryActive : ClockStyle.colSurfaceActive
             onClicked: root.toggled(dayChip.day)
 
@@ -55,7 +58,7 @@ RowLayout {
                     text: Translation.dayName(dayChip.day, Locale.NarrowFormat)
                     font.pixelSize: ClockStyle.textNormal
                     font.weight: Font.DemiBold
-                    color: dayChip.on ? root.colOnText : root.colOffText
+                    color: dayChip.on ? root.colOnText : dayChip.soft ? ClockStyle.colOnSecondaryContainer : root.colOffText
                 }
             }
         }

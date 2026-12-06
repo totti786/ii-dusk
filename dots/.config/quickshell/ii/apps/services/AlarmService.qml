@@ -26,40 +26,46 @@ Singleton {
         Persistent.scheduleReload();
     }
 
-    function nextOccurrence(alarm, fromDate) {
+    // ── When ────────────────────────────────────────────────────────────
+    // The same rules as the shell's own AlarmService (services/AlarmService.qml): a dated
+    // alarm rings on its date, a repeating one on its days, and a skipped day is passed over.
+    function alarmDateAt(alarm, day) {
+        const parts = String(alarm?.time ?? "00:00").split(":");
+        return new Date(day.getFullYear(), day.getMonth(), day.getDate(), parseInt(parts[0]) || 0, parseInt(parts[1]) || 0, 0);
+    }
+
+    function nextOccurrence(alarm, from) {
         if (!alarm || !alarm.enabled)
             return null;
-        const now = fromDate instanceof Date ? fromDate : new Date();
-        const parts = String(alarm.time ?? "00:00").split(":");
-        const hh = parseInt(parts[0], 10);
-        const mm = parseInt(parts[1], 10);
-        if (isNaN(hh) || isNaN(mm))
-            return null;
-
-        const days = Array.isArray(alarm.days) ? alarm.days : [];
-        const hasRepeat = days.some(d => Boolean(d));
-        const skipUntil = Number(alarm.skipUntil ?? 0);
-
-        for (let offset = 0; offset <= 8; offset++) {
-            const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hh, mm, 0, 0);
-            if (candidate.getTime() <= now.getTime())
+        const now = from instanceof Date ? from : new Date();
+        const dated = String(alarm.date ?? "");
+        if (dated.length > 0) {
+            const parts = dated.split("-").map(Number);
+            const at = root.alarmDateAt(alarm, new Date(parts[0], parts[1] - 1, parts[2]));
+            return at.getTime() > now.getTime() ? at : null;
+        }
+        const repeats = (alarm.days ?? []).includes(true);
+        const skip = String(alarm.skipDate ?? "");
+        for (let i = 0; i <= 14; i++) {
+            const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+            const at = root.alarmDateAt(alarm, day);
+            if (at.getTime() <= now.getTime())
                 continue;
-            if (skipUntil > 0 && candidate.getTime() <= skipUntil)
+            if (repeats && !alarm.days[day.getDay()])
                 continue;
-            if (!hasRepeat || Boolean(days[candidate.getDay()]))
-                return candidate;
+            if (Qt.formatDate(day, "yyyy-MM-dd") === skip)
+                continue;
+            return at;
         }
         return null;
     }
 
-    function nextAlarm(fromDate) {
-        const now = fromDate instanceof Date ? fromDate : new Date();
+    function nextAlarm(from) {
         let best = null;
         for (let i = 0; i < root.alarms.length; i++) {
-            const alarm = root.alarms[i];
-            const at = root.nextOccurrence(alarm, now);
+            const at = root.nextOccurrence(root.alarms[i], from);
             if (at && (!best || at.getTime() < best.at.getTime()))
-                best = { index: i, alarm: alarm, at: at };
+                best = { index: i, alarm: root.alarms[i], at: at };
         }
         return best;
     }
@@ -70,42 +76,45 @@ Singleton {
     }
 
     function isSkipped(alarm) {
-        if (!alarm)
-            return false;
-        return Number(alarm.skipUntil ?? 0) > Date.now();
+        return String(alarm?.skipDate ?? "").length > 0;
     }
 
-    function untilText(targetDate, fromDate) {
-        if (!(targetDate instanceof Date))
+    /** "In 7h 12m" style countdown to the alarm's next ring, or "" when it is off. */
+    function untilText(alarm, from) {
+        const now = from instanceof Date ? from : new Date();
+        const next = root.nextOccurrence(alarm, now);
+        if (!next)
             return "";
-        const now = fromDate instanceof Date ? fromDate : new Date();
-        const diffMin = Math.max(0, Math.round((targetDate.getTime() - now.getTime()) / 60000));
-        const d = Math.floor(diffMin / 1440);
-        const h = Math.floor((diffMin % 1440) / 60);
-        const m = diffMin % 60;
-        if (d > 0)
-            return Translation.tr("in %1d %2h").arg(d).arg(h);
-        if (h > 0)
-            return m > 0 ? Translation.tr("in %1h %2m").arg(h).arg(m) : Translation.tr("in %1h").arg(h);
-        if (m > 0)
-            return Translation.tr("in %1m").arg(m);
-        return Translation.tr("in <1m");
+        const minutes = Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 60000));
+        const d = Math.floor(minutes / 1440);
+        const h = Math.floor((minutes % 1440) / 60);
+        const m = minutes % 60;
+        let parts = [];
+        if (d > 0) parts.push(d + Translation.tr("d"));
+        if (h > 0) parts.push(h + Translation.tr("h"));
+        if (m > 0 && d === 0) parts.push(m + Translation.tr("m"));
+        return Translation.tr("In %1").arg(parts.join(" "));
     }
 
-    function alarmIndexForEvent(eventKey) {
-        const key = String(eventKey ?? "");
-        if (!key)
+    function alarmIndexForEvent(event) {
+        const uid = String(event?.uid ?? "");
+        const start = event?.startDate ? Qt.formatDate(event.startDate, "yyyy-MM-dd") : "";
+        if (uid.length === 0)
             return -1;
-        return root.alarms.findIndex(a => String(a?.eventKey ?? "") === key);
+        return root.alarms.findIndex(alarm => String(alarm.eventUid ?? "") === uid
+            && String(alarm.date ?? "").length > 0 && String(alarm.date) <= start);
     }
 
-    function hasAlarmForEvent(eventKey) {
-        return root.alarmIndexForEvent(eventKey) >= 0;
+    function hasAlarmForEvent(event) {
+        const index = root.alarmIndexForEvent(event);
+        return index >= 0 && Boolean(root.alarms[index]?.enabled);
     }
 
-    function addAlarm(time, label, days, sound, volume, snoozeMinutes, wake) {
-        _call("addAlarm", [time, label, days, sound, volume, snoozeMinutes, wake]);
+    function addAlarm(time, label, days, date = "") {
+        _call("addAlarm", [time, label, days, date]);
+        return true;
     }
+    function editAlarm(index, time, label, days) { _call("editAlarm", [index, time, label, days]); }
     function updateAlarm(index, patch) { _call("updateAlarm", [index, patch]); }
     function deleteAlarm(index) { _call("deleteAlarm", [index]); }
     function toggleAlarm(index) { _call("toggleAlarm", [index]); }
@@ -118,10 +127,10 @@ Singleton {
         _call("addAlarmForEvent", [event, leadMinutes]);
         return true;
     }
-    function removeAlarmForEvent(eventKey) {
-        const idx = root.alarmIndexForEvent(eventKey);
+    function removeAlarmForEvent(event) {
+        const idx = root.alarmIndexForEvent(event);
         if (idx >= 0) _call("deleteAlarm", [idx]);
         return idx >= 0;
     }
-    function setAlarmForTask(task, time) { _call("setAlarmForTask", [task, time]); }
+    function setAlarmForTask(task, time, date) { _call("setAlarmForTask", [task, time, date ?? ""]); return true; }
 }

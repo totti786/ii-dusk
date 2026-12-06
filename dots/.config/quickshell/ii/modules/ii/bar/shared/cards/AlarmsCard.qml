@@ -3,8 +3,18 @@ import QtQuick.Layouts
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
+import qs.modules.ii.clock.components
 import qs.services
 
+/**
+ * The alarms in the clock popup. The list is one row per alarm — the time, what it is
+ * and when it rings next, its switch — and adding or editing happens in place of it.
+ *
+ * A new alarm rings once, today (tomorrow if that time has passed): the weekday it will
+ * ring on is marked in the day row, and the line under it says so. Tapping a day turns
+ * it into a repeat on that day; taking every day off goes back to a one-off. The same
+ * rules as the Clock app's New alarm sheet.
+ */
 Rectangle {
     id: root
 
@@ -25,28 +35,22 @@ Rectangle {
             alarmIconRotation.angle = -10;
             alarmsTitle.opacity = 0.0;
             alarmsCount.opacity = 0.0;
-            deleteButton.scale = 0.8;
-            deleteButton.opacity = 0.0;
-            addButton.scale = 0.8;
-            addButton.opacity = 0.0;
-            
-            // Reset alarm cards
+
+            // Reset alarm rows
             for (var i = 0; i < listView.count; i++) {
                 var item = listView.itemAtIndex(i);
                 if (item) {
                     item.cardOpacity = 0.0;
-                    item.cardTranslateX = 80;
+                    item.cardTranslateX = 40;
                 }
             }
-            
+
             // Start animations
-            Qt.callLater(function() {
+            Qt.callLater(function () {
                 alarmIconAnim.start();
                 alarmsTitleAnim.start();
                 alarmsCountAnim.start();
-                deleteBtnAnim.start();
-                addBtnAnim.start();
-                
+
                 for (var j = 0; j < listView.count; j++) {
                     var cardItem = listView.itemAtIndex(j);
                     if (cardItem) {
@@ -61,12 +65,50 @@ Rectangle {
     property string mode: "list" // "list", "add", "edit"
     property int editingIndex: -1
     property bool deleteMode: false
+    readonly property date now: DateTime.clock.date
 
     // Edit form states
     property int editHour: 8
     property int editMinute: 0
     property string editLabel: ""
     property var editDays: [false, false, false, false, false, false, false]
+    /// The day a one-off rings, "yyyy-MM-dd". Follows the time until it is chosen.
+    property string editDate: ""
+    readonly property bool editRepeats: root.editDays.includes(true)
+    readonly property string editTime: root.editHour.toString().padStart(2, '0') + ":" + root.editMinute.toString().padStart(2, '0')
+    readonly property var editAlarm: ({ time: root.editTime, days: root.editDays, date: root.editRepeats ? "" : root.editDate, enabled: true })
+
+    readonly property var nextUp: AlarmService.nextAlarm(root.now)
+    readonly property string subtitle: root.nextUp
+        ? ClockFormat.relativeDay(root.nextUp.at, root.now) + " · " + ClockFormat.dateTime(root.nextUp.at)
+        : Translation.tr("No alarms on")
+
+    function dayKey(day) {
+        return Qt.formatDate(day, "yyyy-MM-dd");
+    }
+
+    /** The day a one-off at the edited time rings next: today if still ahead, else tomorrow. */
+    function nextDay() {
+        const at = new Date(root.now.getFullYear(), root.now.getMonth(), root.now.getDate(), root.editHour, root.editMinute);
+        if (at.getTime() <= root.now.getTime())
+            at.setDate(at.getDate() + 1);
+        return at;
+    }
+
+    function setTime(hour, minute) {
+        root.editHour = hour;
+        root.editMinute = minute;
+        if (!root.editRepeats)
+            root.editDate = root.dayKey(root.nextDay());
+    }
+
+    /** From a one-off the first tap starts a repeat on just that day; no days left is a one-off again. */
+    function toggleDay(day) {
+        const next = root.editRepeats ? [...root.editDays] : [false, false, false, false, false, false, false];
+        next[day] = !next[day];
+        root.editDays = next;
+        root.editDate = next.includes(true) ? "" : root.dayKey(root.nextDay());
+    }
 
     function openEdit(index, alarm) {
         root.editingIndex = index;
@@ -76,127 +118,42 @@ Rectangle {
         root.editLabel = alarm.label || "";
         labelInput.text = root.editLabel;
         root.editDays = [...alarm.days];
+        // An older one-off has no date; show the day it will ring.
+        root.editDate = root.editRepeats ? "" : (String(alarm.date ?? "") || root.dayKey(root.nextDay()));
         root.deleteMode = false;
         root.mode = "edit";
     }
 
     function openAdd() {
-        let now = new Date();
+        const soon = new Date(root.now.getTime() + 60000);
         root.editingIndex = -1;
-        root.editHour = now.getHours();
-        root.editMinute = now.getMinutes();
+        root.editHour = soon.getHours();
+        root.editMinute = soon.getMinutes();
         root.editLabel = "";
         labelInput.text = "";
         root.editDays = [false, false, false, false, false, false, false];
+        root.editDate = root.dayKey(root.nextDay());
         root.deleteMode = false;
         root.mode = "add";
     }
 
     function save() {
-        const timeStr = root.editHour.toString().padStart(2, '0') + ":" + root.editMinute.toString().padStart(2, '0');
         const labelStr = labelInput.text.trim();
+        const date = root.editRepeats ? "" : root.editDate;
 
         if (root.mode === "add") {
-            AlarmService.addAlarm(timeStr, labelStr, root.editDays);
+            AlarmService.addAlarm(root.editTime, labelStr, root.editDays, date);
         } else {
-            AlarmService.editAlarm(root.editingIndex, timeStr, labelStr, root.editDays);
+            AlarmService.updateAlarm(root.editingIndex, {
+                time: root.editTime,
+                label: labelStr.length > 0 ? labelStr : Translation.tr("Alarm"),
+                days: root.editDays,
+                date: date,
+                skipDate: "",
+                enabled: true
+            });
         }
         root.mode = "list";
-    }
-
-    function getRemainingTimeText(alarm, now) {
-        if (!alarm || !alarm.enabled) {
-            return Translation.tr("Alarm");
-        }
-
-        let currentDay = now.getDay();
-        let currentHour = now.getHours();
-        let currentMinute = now.getMinutes();
-
-        let parts = alarm.time.split(":");
-        let alarmHour = parseInt(parts[0]);
-        let alarmMin = parseInt(parts[1]);
-
-        let minDiff = alarmMin - currentMinute;
-        let hourDiff = alarmHour - currentHour;
-        if (minDiff < 0) {
-            minDiff += 60;
-            hourDiff--;
-        }
-        if (hourDiff < 0) {
-            hourDiff += 24;
-        }
-
-        let hasRepeat = alarm.days && alarm.days.includes(true);
-        let daysUntil = 0;
-
-        if (hasRepeat) {
-            let targetDay = -1;
-            for (let i = 0; i < 7; i++) {
-                let checkedDay = (currentDay + i) % 7;
-                if (alarm.days[checkedDay]) {
-                    if (i === 0) {
-                        if (alarmHour > currentHour || (alarmHour === currentHour && alarmMin > currentMinute)) {
-                            targetDay = checkedDay;
-                            daysUntil = 0;
-                            break;
-                        }
-                    } else {
-                        targetDay = checkedDay;
-                        daysUntil = i;
-                        break;
-                    }
-                }
-            }
-            if (targetDay === -1) {
-                daysUntil = 7;
-            }
-        } else {
-            if (alarmHour < currentHour || (alarmHour === currentHour && alarmMin <= currentMinute)) {
-                daysUntil = 1;
-            } else {
-                daysUntil = 0;
-            }
-        }
-
-        let totalMinutes = daysUntil * 24 * 60 + hourDiff * 60 + minDiff;
-        if (totalMinutes <= 0) {
-            return Translation.tr("Ringing");
-        }
-
-        let d = Math.floor(totalMinutes / (24 * 60));
-        let h = Math.floor((totalMinutes % (24 * 60)) / 60);
-        let m = totalMinutes % 60;
-
-        let res = "";
-        if (d > 0) {
-            res += d + "d ";
-        }
-        if (h > 0) {
-            res += h + "h ";
-        }
-        if (m > 0 || (d === 0 && h === 0)) {
-            res += m + "m";
-        }
-        return Translation.tr("In") + " " + res.trim();
-    }
-
-    function formatAlarmTime(timeStr) {
-        if (!timeStr) return "";
-        let parts = timeStr.split(":");
-        let h = parseInt(parts[0]);
-        let m = parts[1] || "00";
-
-        const timeFormat = Config.options?.time?.format ?? "hh:mm";
-        if (DateUtils.is12HourTimeFormat(timeFormat)) {
-            const suffix = Translation.formatDate(new Date(2000, 0, 1, h), timeFormat.includes("AP") ? "AP" : "ap");
-            let displayHour = h % 12;
-            if (displayHour === 0) displayHour = 12;
-            let pad = timeFormat.indexOf("hh") !== -1;
-            let displayHourStr = pad ? displayHour.toString().padStart(2, '0') : displayHour.toString();
-            return displayHourStr + ":" + m + " " + suffix;
-        }
-        return timeStr;
     }
 
     ColumnLayout {
@@ -207,12 +164,12 @@ Rectangle {
             top: parent.top
             margins: 16
         }
-        spacing: 16
+        spacing: 14
 
         // LIST MODE
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 16
+            spacing: 14
             visible: root.mode === "list"
 
             // Header Row
@@ -227,14 +184,14 @@ Rectangle {
                     fill: 1
                     color: AlarmService.ringingAlarmIndex !== -1 ? Appearance.colors.colError : Appearance.colors.colPrimary
                     scale: 1.0
-                    
+
                     transform: Rotation {
                         id: alarmIconRotation
                         origin.x: alarmIcon.width / 2
                         origin.y: alarmIcon.height / 2
                         angle: 0
                     }
-                    
+
                     SequentialAnimation {
                         id: alarmIconAnim
                         PauseAnimation { duration: Appearance.dur(80) }
@@ -246,7 +203,9 @@ Rectangle {
                 }
 
                 ColumnLayout {
+                    Layout.fillWidth: true
                     spacing: 1
+
                     StyledText {
                         id: alarmsTitle
                         text: Translation.tr("Alarms")
@@ -254,7 +213,7 @@ Rectangle {
                         font.pixelSize: Appearance.font.pixelSize.normal
                         color: Appearance.colors.colOnSurface
                         opacity: 1.0
-                        
+
                         SequentialAnimation {
                             id: alarmsTitleAnim
                             PauseAnimation { duration: Appearance.dur(120) }
@@ -264,12 +223,13 @@ Rectangle {
 
                     StyledText {
                         id: alarmsCount
-                        text: AlarmService.alarms ? AlarmService.alarms.length + " " + Translation.tr("Alarms") : "0 " + Translation.tr("Alarms")
-                        font.weight: Font.Light
+                        Layout.fillWidth: true
+                        text: root.nextUp ? Translation.tr("Next: %1").arg(root.subtitle) : root.subtitle
+                        elide: Text.ElideRight
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colSubtext
                         opacity: 1.0
-                        
+
                         SequentialAnimation {
                             id: alarmsCountAnim
                             PauseAnimation { duration: Appearance.dur(160) }
@@ -278,21 +238,18 @@ Rectangle {
                     }
                 }
 
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                // Delete (red/toggle) button
+                // Delete mode: puts a delete button on every row; only red while it is on.
                 RippleButton {
                     id: deleteButton
+                    visible: listView.count > 0
                     Layout.preferredWidth: 32
                     Layout.preferredHeight: 32
                     buttonRadius: 16
-                    colBackground: root.deleteMode ? Appearance.colors.colError : Appearance.colors.colErrorContainer
-                    colBackgroundHover: root.deleteMode ? Appearance.colors.colErrorHover : Appearance.colors.colErrorContainerHover
+                    colBackground: root.deleteMode ? Appearance.colors.colError : Appearance.colors.colSurfaceContainerLow
+                    colBackgroundHover: root.deleteMode ? Appearance.colors.colErrorHover : Appearance.colors.colSurfaceContainerHigh
                     scale: 1.0
                     opacity: 1.0
-                    
+
                     SequentialAnimation {
                         id: deleteBtnAnim
                         PauseAnimation { duration: Appearance.dur(200) }
@@ -304,27 +261,28 @@ Rectangle {
 
                     MaterialSymbol {
                         anchors.centerIn: parent
-                        text: "delete"
+                        text: root.deleteMode ? "done" : "delete"
                         iconSize: 16
-                        color: root.deleteMode ? Appearance.colors.colOnError : Appearance.colors.colOnErrorContainer
+                        color: root.deleteMode ? Appearance.colors.colOnError : Appearance.colors.colOnSurface
                     }
 
-                    onClicked: {
-                        root.deleteMode = !root.deleteMode;
+                    StyledToolTip {
+                        text: root.deleteMode ? Translation.tr("Done") : Translation.tr("Delete alarms")
                     }
+
+                    onClicked: root.deleteMode = !root.deleteMode
                 }
 
-                // Add (blue) button
                 RippleButton {
                     id: addButton
                     Layout.preferredWidth: 32
                     Layout.preferredHeight: 32
                     buttonRadius: 16
-                    colBackground: Appearance.colors.colPrimaryContainer
-                    colBackgroundHover: Appearance.colors.colPrimaryContainerHover
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
                     scale: 1.0
                     opacity: 1.0
-                    
+
                     SequentialAnimation {
                         id: addBtnAnim
                         PauseAnimation { duration: Appearance.dur(240) }
@@ -337,25 +295,27 @@ Rectangle {
                     MaterialSymbol {
                         anchors.centerIn: parent
                         text: "add"
-                        iconSize: 16
-                        color: Appearance.colors.colOnPrimaryContainer
+                        iconSize: 18
+                        color: Appearance.colors.colOnPrimary
                     }
 
-                    onClicked: {
-                        root.openAdd();
+                    StyledToolTip {
+                        text: Translation.tr("New alarm")
                     }
+
+                    onClicked: root.openAdd()
                 }
             }
 
-            // Horizontal list of alarm cards
+            // One row per alarm; three show, the rest scroll.
             ListView {
                 WheelScroll {}
                 id: listView
                 Layout.fillWidth: true
-                Layout.preferredHeight: count > 0 ? 96 : 0
-                orientation: ListView.Horizontal
-                spacing: 12
+                Layout.preferredHeight: Math.min(contentHeight, 3 * 68 + 2 * spacing)
+                spacing: 8
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 model: AlarmService.alarms
 
                 add: Transition {
@@ -370,10 +330,20 @@ Rectangle {
 
                 delegate: Rectangle {
                     id: alarmCard
-                    width: listView.count >= 2 ? (listView.width > 0 ? listView.width * 0.85 : 320) : (listView.width > 0 ? listView.width : 380)
-                    height: 96
-                    radius: Appearance.rounding.large
-                    color: AlarmService.ringingAlarmIndex === index ? Appearance.colors.colErrorContainer : Appearance.colors.colSurfaceContainerLow
+
+                    required property var modelData
+                    required property int index
+
+                    readonly property bool ringing: AlarmService.ringingAlarmIndex === alarmCard.index
+                    readonly property bool on: Boolean(alarmCard.modelData.enabled)
+                    readonly property var parts: ClockFormat.alarmParts(alarmCard.modelData.time)
+                    readonly property color colText: alarmCard.ringing ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSurface
+                    readonly property color colDim: alarmCard.ringing ? Appearance.colors.colOnErrorContainer : Appearance.colors.colSubtext
+
+                    width: listView.width
+                    height: 68
+                    radius: Appearance.rounding.normal
+                    color: alarmCard.ringing ? Appearance.colors.colErrorContainer : Appearance.colors.colSurfaceContainerLow
                     clip: true
 
                     opacity: alarmCard.cardOpacity
@@ -385,7 +355,7 @@ Rectangle {
                     property real cardOpacity: 1.0
                     property real cardTranslateX: 0
                     property int cardAnimDelay: 0
-                    
+
                     function startCardAnim() {
                         cardAnim.start();
                     }
@@ -395,110 +365,107 @@ Rectangle {
                         PauseAnimation { duration: alarmCard.cardAnimDelay }
                         ParallelAnimation {
                             NumberAnimation { target: alarmCard; property: "cardOpacity"; from: 0.0; to: 1.0; duration: Appearance.dur(350) }
-                            NumberAnimation { target: alarmCard; property: "cardTranslateX"; from: 80; to: 0; duration: Appearance.dur(450); easing.type: Easing.OutCubic }
+                            NumberAnimation { target: alarmCard; property: "cardTranslateX"; from: 40; to: 0; duration: Appearance.dur(450); easing.type: Easing.OutCubic }
                         }
                     }
 
                     Behavior on opacity {
-                        id: opacityBehavior
-                        enabled: AlarmService.ringingAlarmIndex !== index
+                        enabled: !alarmCard.ringing
                         NumberAnimation { duration: Appearance.dur(200); easing.type: Easing.InOutQuad }
                     }
 
-                    required property var modelData
-                    required property int index
-
-                    // Clickable area for editing (on label & time side)
+                    // The whole row opens the editor; the control on the right sits above
+                    // this and keeps its own click.
                     MouseArea {
-                        anchors {
-                            left: parent.left
-                            right: controlsColumn.left
-                            top: parent.top
-                            bottom: parent.bottom
-                        }
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            if (!root.deleteMode && AlarmService.ringingAlarmIndex === -1) {
+                            if (!root.deleteMode && !alarmCard.ringing)
                                 root.openEdit(alarmCard.index, alarmCard.modelData);
-                            }
                         }
                     }
 
-                    ColumnLayout {
+                    RowLayout {
                         anchors {
-                            left: parent.left
-                            leftMargin: 20
-                            verticalCenter: parent.verticalCenter
-                        }
-                        spacing: 4
-
-                        StyledText {
-                            text: {
-                                let label = alarmCard.modelData.label;
-                                let isDefault = !label || label === "Alarm" || label === Translation.tr("Alarm");
-                                return isDefault ? root.getRemainingTimeText(alarmCard.modelData, DateTime.clock.date) : label;
-                            }
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: AlarmService.ringingAlarmIndex === index ? Appearance.colors.colOnErrorContainer : Appearance.colors.colSubtext
-                        }
-
-                        StyledText {
-                            text: root.formatAlarmTime(alarmCard.modelData.time)
-                            font.pixelSize: Math.min(36, alarmCard.width * 0.1)
-                            font.family: Appearance.font.family.title
-                            font.weight: Font.Bold
-                            color: AlarmService.ringingAlarmIndex === index ? Appearance.colors.colOnErrorContainer : Appearance.colors.colOnSurface
-                        }
-                    }
-
-                    // Switch, Delete, or STOP button column
-                    ColumnLayout {
-                        id: controlsColumn
-                        anchors {
-                            right: parent.right
-                            rightMargin: 20
-                            verticalCenter: parent.verticalCenter
+                            fill: parent
+                            leftMargin: 16
+                            rightMargin: 14
                         }
                         spacing: 12
-                        Layout.alignment: Qt.AlignRight
 
+                        // The time; an alarm that is off dims.
+                        RowLayout {
+                            Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: 112
+                            spacing: 4
+                            opacity: alarmCard.on || alarmCard.ringing ? 1.0 : 0.5
+
+                            StyledText {
+                                text: alarmCard.parts.hours + ":" + alarmCard.parts.minutes
+                                font.pixelSize: 28
+                                font.family: Appearance.font.family.title
+                                font.weight: Font.Bold
+                                color: alarmCard.colText
+                            }
+
+                            StyledText {
+                                Layout.alignment: Qt.AlignBottom
+                                Layout.bottomMargin: 6
+                                visible: alarmCard.parts.meridiem.length > 0
+                                text: alarmCard.parts.meridiem
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.Medium
+                                color: alarmCard.colDim
+                            }
+                        }
+
+                        // What it is, and when it rings.
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: String(alarmCard.modelData.label ?? "").length > 0 ? alarmCard.modelData.label : Translation.tr("Alarm")
+                                elide: Text.ElideRight
+                                font.pixelSize: Appearance.font.pixelSize.small
+                                font.weight: Font.DemiBold
+                                color: alarmCard.colText
+                            }
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: {
+                                    const when = ClockFormat.repeatSummary(alarmCard.modelData, root.now);
+                                    const until = alarmCard.on ? AlarmService.untilText(alarmCard.modelData, root.now) : "";
+                                    return until.length > 0 ? when + " · " + until : when;
+                                }
+                                elide: Text.ElideRight
+                                font.pixelSize: Appearance.font.pixelSize.smaller
+                                color: alarmCard.colDim
+                            }
+                        }
+
+                        // Switch, delete or STOP.
                         Loader {
                             id: controlLoader
-                            Layout.alignment: Qt.AlignRight
+                            Layout.alignment: Qt.AlignVCenter
                             Layout.preferredWidth: item ? (item.width > 0 ? item.width : item.implicitWidth) : 0
                             Layout.preferredHeight: item ? (item.height > 0 ? item.height : item.implicitHeight) : 0
                             sourceComponent: {
-                                if (AlarmService.ringingAlarmIndex === alarmCard.index) {
+                                if (alarmCard.ringing)
                                     return stopButtonComponent;
-                                }
-                                if (root.deleteMode) {
+                                if (root.deleteMode)
                                     return deleteItemButtonComponent;
-                                }
                                 return switchComponent;
-                            }
-                        }
-
-                        // 7 Weekday dots (hidden when ringing or deleting to keep tidy)
-                        RowLayout {
-                            spacing: 4
-                            Layout.alignment: Qt.AlignRight
-                            visible: AlarmService.ringingAlarmIndex !== alarmCard.index && !root.deleteMode
-
-                            Repeater {
-                                model: 7
-                                delegate: Rectangle {
-                                    width: 8
-                                    height: 8
-                                    radius: 4
-                                    color: alarmCard.modelData.days[index] ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
-                                    opacity: alarmCard.modelData.days[index] ? 1.0 : 0.2
-                                }
                             }
                         }
                     }
 
                     // Pulse animation for ringing card
                     SequentialAnimation {
-                        running: (AlarmService.ringingAlarmIndex === alarmCard.index) && !Appearance.motionOff
+                        running: alarmCard.ringing && !Appearance.motionOff
                         loops: Animation.Infinite
 
                         NumberAnimation {
@@ -540,9 +507,7 @@ Rectangle {
                                 color: Appearance.colors.colOnError
                             }
 
-                            onClicked: {
-                                AlarmService.stopRinging();
-                            }
+                            onClicked: AlarmService.stopRinging()
                         }
                     }
 
@@ -562,9 +527,7 @@ Rectangle {
                                 color: Appearance.colors.colOnErrorContainer
                             }
 
-                            onClicked: {
-                                AlarmService.deleteAlarm(alarmCard.index);
-                            }
+                            onClicked: AlarmService.deleteAlarm(alarmCard.index)
                         }
                     }
 
@@ -572,23 +535,37 @@ Rectangle {
                         id: switchComponent
                         StyledSwitch {
                             checked: alarmCard.modelData.enabled
-                            sizeScale: 0.75
+                            sizeScale: 0.8
                             onCheckedChanged: {
-                                if (alarmCard.modelData.enabled !== checked) {
+                                if (alarmCard.modelData.enabled !== checked)
                                     AlarmService.toggleAlarm(alarmCard.index);
-                                }
                             }
                         }
                     }
                 }
             }
 
-            StyledText {
+            // Nothing set yet.
+            ColumnLayout {
                 visible: listView.count === 0
-                Layout.alignment: Qt.AlignHCenter
-                text: Translation.tr("No alarms set")
-                font.pixelSize: Appearance.font.pixelSize.small
-                color: Appearance.colors.colSubtext
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                Layout.bottomMargin: 4
+                spacing: 2
+
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Translation.tr("No alarms set")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    font.weight: Font.DemiBold
+                    color: Appearance.colors.colOnSurface
+                }
+                StyledText {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: Translation.tr("Press + to add one")
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    color: Appearance.colors.colSubtext
+                }
             }
         }
 
@@ -600,7 +577,7 @@ Rectangle {
             visible: root.mode !== "list"
 
             StyledText {
-                text: root.mode === "add" ? Translation.tr("Add Alarm") : Translation.tr("Edit Alarm")
+                text: root.mode === "add" ? Translation.tr("New alarm") : Translation.tr("Edit alarm")
                 font.weight: Font.Bold
                 font.pixelSize: Appearance.font.pixelSize.normal
                 color: Appearance.colors.colOnSurface
@@ -611,10 +588,7 @@ Rectangle {
                 hour: root.editHour
                 minute: root.editMinute
                 nextItem: labelInput
-                onEdited: (hour, minute) => {
-                    root.editHour = hour;
-                    root.editMinute = minute;
-                }
+                onEdited: (hour, minute) => root.setTime(hour, minute)
                 onAccepted: root.save()
                 onCancelled: root.mode = "list"
             }
@@ -628,67 +602,44 @@ Rectangle {
                 onAccepted: root.save()
             }
 
-            // Weekday dot selector buttons
-            RowLayout {
+            // The days: a one-off marks the day it rings, a repeat selects its days.
+            ClockDayChips {
                 Layout.fillWidth: true
-                spacing: 4
-                Layout.alignment: Qt.AlignHCenter
+                chipSize: 34
+                days: root.editDays
+                marked: !root.editRepeats && root.editDate.length > 0 ? ClockFormat.parseDay(root.editDate).getDay() : -1
+                colOff: Appearance.colors.colSurfaceContainerLow
+                colOffText: Appearance.colors.colOnSurface
+                onToggled: day => root.toggleDay(day)
+            }
 
-                Repeater {
-                    model: 7
-                    delegate: RippleButton {
-                        id: dayButton
-                        Layout.preferredWidth: 32
-                        Layout.preferredHeight: 32
-                        buttonRadius: 16
-
-                        property bool selected: root.editDays[index]
-                        property string dayText: {
-                            const letters = [
-                                Translation.tr("S"),
-                                Translation.tr("M"),
-                                Translation.tr("T"),
-                                Translation.tr("W"),
-                                Translation.tr("T"),
-                                Translation.tr("F"),
-                                Translation.tr("S")
-                            ];
-                            return letters[index];
-                        }
-
-                        colBackground: selected ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHighest
-                        colBackgroundHover: selected ? Appearance.colors.colPrimaryHover : Appearance.colors.colSurfaceContainerHighestHover
-
-                        contentItem: StyledText {
-                            text: dayButton.dayText
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                            font.weight: Font.Bold
-                            font.pixelSize: Appearance.font.pixelSize.small
-                            color: dayButton.selected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
-                        }
-
-                        onClicked: {
-                            let temp = [...root.editDays];
-                            temp[index] = !temp[index];
-                            root.editDays = temp;
-                        }
-                    }
+            // What the choice means, and how far off it is.
+            StyledText {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colSubtext
+                text: {
+                    const when = ClockFormat.repeatSummary(root.editAlarm, root.now);
+                    const until = AlarmService.untilText(root.editAlarm, root.now);
+                    const kind = root.editRepeats ? when : Translation.tr("%1, once").arg(when);
+                    return until.length > 0 ? kind + " · " + until : kind;
                 }
             }
 
             // Save / Cancel / Delete controls
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 12
-                Layout.topMargin: 4
+                spacing: 8
+                Layout.topMargin: 2
 
                 // Delete button in edit form
                 RippleButton {
                     visible: root.mode === "edit"
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: 36
-                    buttonRadius: 18
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    buttonRadius: 20
                     colBackground: Appearance.colors.colErrorContainer
                     colBackgroundHover: Appearance.colors.colErrorContainerHover
 
@@ -699,71 +650,63 @@ Rectangle {
                         color: Appearance.colors.colOnErrorContainer
                     }
 
+                    StyledToolTip {
+                        text: Translation.tr("Delete")
+                    }
+
                     onClicked: {
                         AlarmService.deleteAlarm(root.editingIndex);
                         root.mode = "list";
                     }
                 }
 
-                Item {
-                    visible: root.mode === "edit"
-                    Layout.fillWidth: true
-                }
-
-                 RippleButton {
-                    colBackground: Appearance.colors.colSurfaceContainerHighest
-                    colBackgroundHover: Appearance.colors.colSurfaceContainerHighestHover
-                    Layout.preferredWidth: 110
+                RippleButton {
+                    colBackground: Appearance.colors.colSurfaceContainerLow
+                    colBackgroundHover: Appearance.colors.colSurfaceContainerHigh
+                    Layout.preferredWidth: 104
                     Layout.preferredHeight: 40
                     buttonRadius: 20
 
                     contentItem: RowLayout {
                         spacing: 6
-                        RowLayout {
-                            Layout.alignment: Qt.AlignCenter
-                            spacing: 6
-                            MaterialSymbol {
-                                text: "close"
-                                iconSize: 18
-                                color: Appearance.colors.colOnSurface
-                            }
-                            StyledText {
-                                text: Translation.tr("Cancel")
-                                font.weight: Font.Medium
-                                color: Appearance.colors.colOnSurface
-                            }
+                        Item { Layout.fillWidth: true }
+                        MaterialSymbol {
+                            text: "close"
+                            iconSize: 18
+                            color: Appearance.colors.colOnSurface
                         }
+                        StyledText {
+                            text: Translation.tr("Cancel")
+                            font.weight: Font.Medium
+                            color: Appearance.colors.colOnSurface
+                        }
+                        Item { Layout.fillWidth: true }
                     }
 
-                    onClicked: {
-                        root.mode = "list";
-                    }
+                    onClicked: root.mode = "list"
                 }
 
                 RippleButton {
-                    colBackground: Appearance.colors.colPrimaryContainer
-                    colBackgroundHover: Appearance.colors.colPrimaryContainerHover
-                    Layout.fillWidth: root.mode === "add"
-                    Layout.preferredWidth: root.mode === "edit" ? 110 : -1
+                    colBackground: Appearance.colors.colPrimary
+                    colBackgroundHover: Appearance.colors.colPrimaryHover
+                    Layout.fillWidth: true
                     Layout.preferredHeight: 40
                     buttonRadius: 20
 
                     contentItem: RowLayout {
                         spacing: 6
-                        RowLayout {
-                            Layout.alignment: Qt.AlignCenter
-                            spacing: 6
-                            MaterialSymbol {
-                                text: "check"
-                                iconSize: 18
-                                color: Appearance.colors.colOnPrimaryContainer
-                            }
-                            StyledText {
-                                text: Translation.tr("Save")
-                                font.weight: Font.Bold
-                                color: Appearance.colors.colOnPrimaryContainer
-                            }
+                        Item { Layout.fillWidth: true }
+                        MaterialSymbol {
+                            text: "check"
+                            iconSize: 18
+                            color: Appearance.colors.colOnPrimary
                         }
+                        StyledText {
+                            text: Translation.tr("Save")
+                            font.weight: Font.Bold
+                            color: Appearance.colors.colOnPrimary
+                        }
+                        Item { Layout.fillWidth: true }
                     }
 
                     onClicked: root.save()
