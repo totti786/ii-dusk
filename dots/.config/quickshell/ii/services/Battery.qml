@@ -399,7 +399,9 @@ Singleton {
     }
 
     function announceCharged(title, body, icon, islandBanner = false) {
-        if (islandBanner && root.islandAnnouncesCharged)
+        // A full battery is the island's banner or nothing: never a desktop notification, whether
+        // or not the island answers at this moment (a reload, a fullscreen window).
+        if (islandBanner)
             root.chargedReached(title, body, icon);
         else
             root.notify(title, body, icon);

@@ -26,6 +26,11 @@ TransientSource {
     function announce(reason): bool {
         if (!source.available)
             return false;
+        // The first readings after a start or reload are not the charger being plugged in:
+        // the service lets them settle first. Announcing them showed "Battery full" on
+        // every reload of a charged laptop.
+        if (!Battery.chargedSettled && reason !== "charged")
+            return false;
         return source.trigger({ reason: reason, pluggedIn: source.pluggedIn, percentage: Battery.percentage });
     }
 
