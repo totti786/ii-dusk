@@ -727,7 +727,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     shape: timer.kind === "alarm" ? MaterialShape.Shape.Cookie7Sided
                         : timer.kind === "pomodoro" ? MaterialShape.Shape.Cookie9Sided
-                        : (timer.kind === "countdown" ? MaterialShape.Shape.Arch : MaterialShape.Shape.Circle)
+                        : (timer.kind === "countdown" ? MaterialShape.Shape.Cookie6Sided : MaterialShape.Shape.Circle)
                     implicitSize: timer.markerSize
                     iconSize: Appearance.font.pixelSize.normal
                     padding: 3

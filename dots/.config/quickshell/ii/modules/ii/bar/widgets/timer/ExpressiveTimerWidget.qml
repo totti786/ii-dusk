@@ -122,7 +122,7 @@ Item {
                 iconName: timerState.countdownPaused ? "pause_circle" : "hourglass_top"
                 value: timerState.countdownText
                 badgeCount: timerState.countdownCount
-                markerShape: MaterialShape.Shape.Arch
+                markerShape: MaterialShape.Shape.Cookie6Sided
                 tooltip: timerState.countdownTooltip
                 onTriggered: timerState.toggleCountdown()
             }

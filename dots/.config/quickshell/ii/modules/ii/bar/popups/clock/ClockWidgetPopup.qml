@@ -50,7 +50,6 @@ StyledPopup {
             clockHero.visible,
             worldClocksLoader.visible && worldClocksLoader.active,
             columnLayout.children[2].visible, // info column Layout
-            localSendLoader.visible && localSendLoader.active,
             alarmsCard.visible
         ]
 
@@ -59,7 +58,7 @@ StyledPopup {
             for (let i = 0; i < index; i++) {
                 if (_visList[i]) visIndex++;
             }
-            const delays = [40, 100, 160, 220, 280];
+            const delays = [40, 100, 160, 220];
             return delays[Math.min(visIndex, delays.length - 1)];
         }
 
@@ -72,7 +71,6 @@ StyledPopup {
             clockHeroAnim.stop();
             worldClocksAnim.stop();
             infoColumnAnim.stop();
-            localSendAnim.stop();
             alarmsCardAnim.stop();
 
             clockHero.opacity = 0.0;
@@ -86,10 +84,6 @@ StyledPopup {
             infoColumn.opacity = 0.0;
             infoColumn.scale = 0.85;
             infoColumnTransform.y = 25;
-
-            localSendLoader.opacity = 0.0;
-            localSendLoader.scale = 0.85;
-            localSendTransform.y = 25;
 
             alarmsCard.opacity = 0.0;
             alarmsCard.scale = 0.85;
@@ -105,7 +99,6 @@ StyledPopup {
                 clockHeroAnim.start();
                 worldClocksAnim.start();
                 infoColumnAnim.start();
-                localSendAnim.start();
                 alarmsCardAnim.start();
             });
         }
@@ -229,10 +222,8 @@ StyledPopup {
             onStartAnimChanged: {
                 if (startAnim) {
                     infoPill.startAnim = false;
-                    localSendPill.startAnim = false;
                     Qt.callLater(function() {
                         infoPill.startAnim = true;
-                        localSendPill.startAnim = true;
                     });
                 }
             }
@@ -255,98 +246,14 @@ StyledPopup {
                 }
             }
 
-            InfoPill {
+            TimerPill {
                 id: infoPill
-                visible: !root.compact ? LocalSend.currentTransfer == null || LocalSend.droppedFiles.length > 0 : false
-                
-                readonly property bool isTimerActive: TimerService.pomodoroRunning || TimerService.stopwatchRunning || root.stopwatchPaused || (TimerService.stopwatchTime > 0)
-
-                textContent: Loader {
-                    anchors.centerIn: parent
-                    sourceComponent: TimerService.pomodoroRunning ? pomodoroText : (TimerService.stopwatchTime > 0 ? stopwatchText : timerOffText)
-                }
-                
-                containerColor: TimerService.pomodoroBreak ? Appearance.colors.colTertiaryContainer : (infoPill.isTimerActive ? Appearance.colors.colPrimaryContainer : Appearance.colors.colSurfaceContainerHighest)
-                color: containerColor
-                shapeColor: TimerService.pomodoroBreak ? Appearance.colors.colTertiary : (infoPill.isTimerActive ? Appearance.colors.colPrimary : Appearance.colors.colSecondary)
-                symbolColor: TimerService.pomodoroBreak ? Appearance.colors.colOnTertiary : (infoPill.isTimerActive ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSecondary)
-                textColor: TimerService.pomodoroBreak ? Appearance.colors.colOnTertiaryContainer : (infoPill.isTimerActive ? Appearance.colors.colOnPrimaryContainer : Appearance.colors.colOnSecondaryContainer)
-                
-                leftInteractive: true
-                icon: {
-                    if (infoPill.isTimerActive) {
-                        if (TimerService.pomodoroBreak) return "coffee";
-                        if (TimerService.pomodoroRunning || TimerService.stopwatchRunning) return "pause";
-                        return "play_arrow";
-                    } else {
-                        return infoPill.leftHovered ? "play_arrow" : "timer";
-                    }
-                }
-                
-                onLeftClicked: {
-                    if (TimerService.pomodoroRunning) {
-                        TimerService.togglePomodoro();
-                    } else if (TimerService.stopwatchRunning || root.stopwatchPaused || TimerService.stopwatchTime > 0) {
-                        TimerService.toggleStopwatch();
-                    } else {
-                        TimerService.toggleStopwatch();
-                    }
-                }
-
-                showRightShape: infoPill.isTimerActive
-                rightIcon: "stop"
-                rightShapeColor: Appearance.colors.colErrorContainer
-                rightSymbolColor: Appearance.colors.colOnErrorContainer
-                
-                onRightClicked: {
-                    TimerService.stopwatchReset();
-                    if (TimerService.pomodoroRunning) {
-                        TimerService.resetPomodoro();
-                    }
-                }
             }
 
-            LocalSendPill {
-                id: localSendPill
-                visible: LocalSend.available
+            CountdownCard {
+                id: countdownCard
             }
-        }
 
-        Component {
-            id: transferCard
-            LocalSendTransferCard {}
-        }
-
-        Component {
-            id: sendCard
-            LocalSendSendCard {}
-        }
-
-        Loader {
-            id: localSendLoader
-            Layout.fillWidth: true
-            Layout.minimumWidth: root.compact ? 320 : 360
-            visible: active
-            active: LocalSend.currentTransfer !== null || LocalSend.droppedFiles.length > 0
-            sourceComponent: LocalSend.currentTransfer !== null ? transferCard : sendCard
-            
-            opacity: 0.0
-            scale: 0.85
-            transform: Translate {
-                id: localSendTransform
-                y: 25
-            }
-            
-            SequentialAnimation {
-                id: localSendAnim
-                
-                PauseAnimation { duration: columnLayout.getDelay(3) }
-                ParallelAnimation {
-                    NumberAnimation { target: localSendLoader; property: "opacity"; to: 1.0; duration: Appearance.dur(300) }
-                    NumberAnimation { target: localSendLoader; property: "scale"; to: 1.0; duration: Appearance.dur(380); easing.type: Easing.OutBack }
-                    NumberAnimation { target: localSendTransform; property: "y"; to: 0; duration: Appearance.dur(380); easing.type: Easing.OutCubic }
-                }
-            }
         }
 
         AlarmsCard {
@@ -366,7 +273,7 @@ StyledPopup {
             SequentialAnimation {
                 id: alarmsCardAnim
                 
-                PauseAnimation { duration: columnLayout.getDelay(4) }
+                PauseAnimation { duration: columnLayout.getDelay(3) }
                 ParallelAnimation {
                     NumberAnimation { target: alarmsCard; property: "opacity"; to: 1.0; duration: Appearance.dur(300) }
                     NumberAnimation { target: alarmsCard; property: "scale"; to: 1.0; duration: Appearance.dur(380); easing.type: Easing.OutBack }

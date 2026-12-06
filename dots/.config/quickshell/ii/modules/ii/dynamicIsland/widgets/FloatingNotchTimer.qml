@@ -164,9 +164,9 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: 14
         anchors.rightMargin: 14
-        anchors.topMargin: 8
-        anchors.bottomMargin: 8
-        spacing: 4
+        anchors.topMargin: 12
+        anchors.bottomMargin: 12
+        spacing: 8
         visible: root.isExpanded
 
         // Top Row: Title + State info
@@ -178,26 +178,28 @@ Item {
                 id: headerIcon
                 text: root.isAlarm ? (root.alarmOnPhone ? "phone_android" : "alarm")
                     : root.isCountdown ? "hourglass_top" : (root.isPomodoro ? "timer" : "schedule")
-                iconSize: 14
+                iconSize: 18
+                fill: 1
                 color: Appearance.colors.colPrimary
             }
 
             StyledText {
                 text: root.isAlarm ? (root.alarmOnPhone ? Translation.tr("Phone alarm") : Translation.tr("Next alarm"))
                     : root.isCountdown ? Translation.tr("Timer") : (root.isPomodoro ? Translation.tr("Focus Timer") : Translation.tr("Stopwatch"))
-                font.pixelSize: Appearance.font.pixelSize.smallest
+                font.pixelSize: Appearance.font.pixelSize.small
                 font.weight: Font.Bold
                 color: Appearance.colors.colOnSurface
             }
 
-            Item { Layout.fillWidth: true }
-
             StyledText {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
                 text: root.isAlarm ? (countdownState.upcomingAlarm?.label ?? "") + " · " + root.timerLabel
                     : root.isCountdown ? root.timerLabel : root.isPomodoro
                     ? (Translation.tr("Cycle %1").arg(TimerService.pomodoroCycle + 1) + " • " + root.timerLabel)
                     : (TimerService.stopwatchLaps.length > 0 ? Translation.tr("Lap %1").arg(TimerService.stopwatchLaps.length + 1) : root.timerLabel)
-                font.pixelSize: Appearance.font.pixelSize.smallest
+                font.pixelSize: Appearance.font.pixelSize.small
                 color: Appearance.colors.colOnSurfaceVariant
             }
         }
@@ -207,11 +209,14 @@ Item {
         StyledText {
             id: bigTime
             Layout.alignment: Qt.AlignHCenter
+            Layout.fillHeight: true
             horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             text: root.expandedTimeText
             font.family: Appearance.font.family.title
-            font.pixelSize: 26
-            font.weight: Font.Black
+            font.pixelSize: 40
+            font.weight: Font.Bold
+            font.features: { "tnum": 1 }
             color: Appearance.colors.colOnSurface
         }
 
@@ -224,7 +229,7 @@ Item {
             Rectangle {
                 id: playPauseBtn
                 Layout.fillWidth: true
-                Layout.preferredHeight: 26
+                Layout.preferredHeight: 38
                 radius: Appearance.rounding.full
                 color: {
                     const active = root.timerRunning && !root.isAlarm;
@@ -251,7 +256,7 @@ Item {
                             const active = root.timerRunning;
                             return active ? "pause" : "play_arrow";
                         }
-                        iconSize: 12
+                        iconSize: 18
                         color: {
                             const active = root.timerRunning && !root.isAlarm;
                             return active ? Appearance.colors.colOnSecondaryContainer : Appearance.colors.colOnPrimary;
@@ -264,7 +269,7 @@ Item {
                             const active = root.timerRunning;
                             return active ? Translation.tr("Pause") : (TimerService.stopwatchTime === 0 && !root.isPomodoro && !root.isCountdown ? Translation.tr("Start") : Translation.tr("Resume"));
                         }
-                        font.pixelSize: Appearance.font.pixelSize.smallest
+                        font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: {
                             const active = root.timerRunning && !root.isAlarm;
@@ -296,7 +301,7 @@ Item {
             Rectangle {
                 id: actionBtn
                 Layout.fillWidth: true
-                Layout.preferredHeight: 26
+                Layout.preferredHeight: 38
                 radius: Appearance.rounding.full
                 color: {
                     const isStopwatchRunning = !root.isPomodoro && !root.isCountdown && TimerService.stopwatchRunning;
@@ -330,10 +335,11 @@ Item {
                     MaterialSymbol {
                         text: {
                             if (root.isAlarm) return "event_busy";
-                            if (root.isPomodoro || root.isCountdown) return "restart_alt";
+                            if (root.isCountdown) return "close";
+                            if (root.isPomodoro) return "restart_alt";
                             return TimerService.stopwatchRunning ? "flag" : "restart_alt";
                         }
-                        iconSize: 12
+                        iconSize: 18
                         color: {
                             const isStopwatchRunning = !root.isPomodoro && !root.isCountdown && TimerService.stopwatchRunning;
                             return isStopwatchRunning ? Appearance.colors.colOnSurface : Appearance.m3colors.m3onErrorContainer;
@@ -342,10 +348,11 @@ Item {
                     StyledText {
                         text: {
                             if (root.isAlarm) return Translation.tr("Skip");
-                            if (root.isPomodoro || root.isCountdown) return Translation.tr("Reset");
+                            if (root.isCountdown) return Translation.tr("Cancel");
+                            if (root.isPomodoro) return Translation.tr("Reset");
                             return TimerService.stopwatchRunning ? Translation.tr("Lap") : Translation.tr("Reset");
                         }
-                        font.pixelSize: Appearance.font.pixelSize.smallest
+                        font.pixelSize: Appearance.font.pixelSize.small
                         font.weight: Font.Medium
                         color: {
                             const isStopwatchRunning = !root.isPomodoro && !root.isCountdown && TimerService.stopwatchRunning;
@@ -365,7 +372,7 @@ Item {
                             if (next)
                                 AlarmService.skipNext(next.index);
                         } else if (root.isCountdown) {
-                            TimerService.restartCountdown(root.countdown.id);
+                            TimerService.removeCountdown(root.countdown.id);
                         } else if (root.isPomodoro) {
                             TimerService.resetPomodoro();
                         } else {

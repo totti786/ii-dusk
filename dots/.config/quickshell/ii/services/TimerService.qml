@@ -279,9 +279,19 @@ Singleton {
     }
 
     // Pomodoro
+    /// Seconds already spent when a focus phase is cut short (skip), or -1 when it ran its course.
+    property int pomodoroCutShortAt: -1
+
+    /** A focus phase that ends, finished or cut short, is a Panadoro session on its active tag. */
+    function logPomodoroFocus(spentSeconds, completed) {
+        PanadoroService.logExternalFocus(spentSeconds, root.pomodoroLapDuration, completed, "Pomodoro");
+    }
+
     function refreshPomodoro() {
         // Work <-> break ?
         if (getCurrentTimeInSeconds() >= Persistent.states.timer.pomodoro.start + pomodoroLapDuration) {
+            if (!pomodoroBreak)
+                root.logPomodoroFocus(root.pomodoroCutShortAt >= 0 ? root.pomodoroCutShortAt : pomodoroLapDuration, root.pomodoroCutShortAt < 0);
             // Reset counts
             Persistent.states.timer.pomodoro.isBreak = !Persistent.states.timer.pomodoro.isBreak;
             Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
@@ -334,6 +344,8 @@ Singleton {
     }
 
     function resetPomodoro() {
+        if (!pomodoroBreak)
+            root.logPomodoroFocus(pomodoroLapDuration - pomodoroSecondsLeft, false);
         Persistent.states.timer.pomodoro.running = false;
         Persistent.states.timer.pomodoro.isBreak = false;
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds();
@@ -343,8 +355,10 @@ Singleton {
 
     /** Ends the current phase now: focus goes to its break, a break back to focus. */
     function skipPomodoroPhase() {
+        root.pomodoroCutShortAt = pomodoroRunning ? Math.max(0, pomodoroLapDuration - pomodoroSecondsLeft) : 0;
         Persistent.states.timer.pomodoro.start = getCurrentTimeInSeconds() - pomodoroLapDuration;
         refreshPomodoro();
+        root.pomodoroCutShortAt = -1;
         if (!pomodoroRunning)
             pomodoroSecondsLeft = pomodoroLapDuration;
     }

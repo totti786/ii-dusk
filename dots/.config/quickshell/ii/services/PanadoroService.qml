@@ -1232,6 +1232,35 @@ Singleton {
         return session;
     }
 
+    /**
+     * A focus phase run elsewhere (the Clock's Pomodoro) counted as a Panadoro session on
+     * the active tag, so the stats, streaks and ranks cover it. Under 15 s is ignored, as
+     * with the Focus page's own timer.
+     */
+    function logExternalFocus(durationSec, plannedSec, completed, note) {
+        const elapsed = Math.round(Number(durationSec ?? 0));
+        if (!root.loaded || elapsed < 15)
+            return null;
+        const session = root.stamp({
+            id: root.newId("session"),
+            tagId: String(root.activeTag?.id ?? ""),
+            taskId: "",
+            phase: "focus",
+            startedAt: Date.now() - elapsed * 1000,
+            endedAt: Date.now(),
+            durationSec: elapsed,
+            plannedSec: Math.max(1, Math.round(Number(plannedSec ?? elapsed))),
+            completed: completed === true,
+            note: String(note ?? ""),
+            deleted: false
+        });
+        root.focusSessions = root.sortSessions(root.focusSessions.concat([session]));
+        root.revision++;
+        root.saveSoon();
+        root.syncSoon();
+        return session;
+    }
+
     function completeCurrentPhase() {
         if (!root.timer)
             return;
