@@ -10,4 +10,7 @@ ContinuousSource {
     activityId: "progress"
     condition: ProgressService.hasActiveJobs
     payload: ProgressService.jobs
+
+    // Downloads started without their window still reach the island.
+    Component.onCompleted: DownloadsService.armed = true
 }

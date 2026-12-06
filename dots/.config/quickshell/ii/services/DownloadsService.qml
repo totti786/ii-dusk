@@ -258,6 +258,29 @@ Singleton {
         }
     }
 
+    // A download can start without the window (a link sent from elsewhere, the CLI), and
+    // nothing would be watching its job file. The island arms this: one inotifywait on the
+    // jobs directory, whose first event starts the watch above, which then follows the
+    // job until nothing is active any more.
+    property bool armed: false
+    property bool _poked: false
+    readonly property string _jobsDir: `${Directories.home.toString().replace("file://", "")}/.local/state/ytdl/jobs`
+    Process {
+        id: jobsWatch
+        command: ["sh", "-c", `mkdir -p '${root._jobsDir}' && exec inotifywait -m -q -e create,moved_to,modify '${root._jobsDir}'`]
+        running: root.armed && GlobalStates.islandOwnsProgress
+        stdout: SplitParser {
+            onRead: line => root._poked = true
+        }
+    }
+    // Nothing left to follow: let the watch go again.
+    Timer {
+        interval: 30000
+        repeat: true
+        running: root._poked && root.activeJobs.length === 0
+        onTriggered: root._poked = false
+    }
+
     // While the window is open, one helper streams the list as job files change (it only
     // stats them in between). Nothing outside the window shows the jobs, and the workers
     // send their own notifications, so nothing runs while it is closed.
@@ -266,7 +289,8 @@ Singleton {
         command: ["python3", "-I", root.script, "watch"]
         running: GlobalStates.downloadsOpen || root.watchHolders > 0
             // A download outlives its window: the island follows it until it ends
-            || (GlobalStates.islandOwnsProgress && root.activeJobs.length > 0)
+            || (GlobalStates.islandOwnsProgress && (root.activeJobs.length > 0 || root._poked))
+        onRunningChanged: if (!running) root._poked = false
         stdout: SplitParser {
             onRead: line => {
                 const r = root.parse(line);
