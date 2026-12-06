@@ -114,6 +114,7 @@ PREBUILT=(
     "ii_link:ii-link"
     "app_stats_net:app-stats-net"
     "ii-tilawa:ii-tilawa"
+    "ii-quickshare:ii-quickshare"
 )
 RELEASES_REPO="${II_HELPERS_REPO:-totti786/ii-dusk}"
 

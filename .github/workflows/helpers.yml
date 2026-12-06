@@ -67,7 +67,7 @@ jobs:
           helpers=()
           while read -r name; do
             # Built by dusk-helpers.yml: glibc 2.31 (health_watch), ONNX Runtime (ii-tilawa).
-            [[ "$name" == health_watch || "$name" == ii-tilawa ]] && continue
+            [[ "$name" == health_watch || "$name" == ii-tilawa || "$name" == ii-quickshare ]] && continue
             kind=static
             # Links the system's libbpf: see the libbpf-sys features in its Cargo.toml.
             [[ "$name" == app_stats_net ]] && kind=arch

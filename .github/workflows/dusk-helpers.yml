@@ -38,6 +38,7 @@ jobs:
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
       native: ${{ steps.list.outputs.native }}
+      native_names: ${{ steps.list.outputs.native_names }}
     steps:
       - uses: actions/checkout@v4
 
@@ -48,13 +49,13 @@ jobs:
           native=()
           while read -r name tag src; do
             # Only what upstream's helpers.yml cannot build: health_watch needs glibc 2.31,
-            # ii-tilawa links ONNX Runtime. Both workflows would race for the same tag.
-            [[ "$name" == health_watch || "$name" == ii-tilawa ]] || continue
+            # ii-tilawa links ONNX Runtime, ii-quickshare links libdbus and libsystemd. Both workflows would race for the same tag.
+            [[ "$name" == health_watch || "$name" == ii-tilawa || "$name" == ii-quickshare ]] || continue
             if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
               echo "$tag exists"
               continue
             fi
-            if [[ "$name" == ii-tilawa ]]; then
+            if [[ "$name" == ii-tilawa || "$name" == ii-quickshare ]]; then
               for pair in "x86_64:ubuntu-22.04" "aarch64:ubuntu-22.04-arm"; do
                 native+=("$(jq -cn --arg name "$name" --arg tag "$tag" --arg src "${src#"$GITHUB_WORKSPACE/"}" --arg arch "${pair%%:*}" --arg runner "${pair#*:}" '{name: $name, tag: $tag, src: $src, arch: $arch, runner: $runner}')")
               done
@@ -68,6 +69,7 @@ jobs:
           nmatrix="$(printf '%s\n' "${native[@]}" | jq -cs 'map(select(. != null))')"
           echo "native=$nmatrix" >> "$GITHUB_OUTPUT"
           echo "To build natively: $nmatrix"
+          echo "native_names=$(jq -c 'map({name, tag}) | unique' <<<"$nmatrix")" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -162,6 +164,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # ii-quickshare: libdbus and libsystemd for Bluetooth discovery, protoc for its build.rs.
+      - name: Build dependencies
+        if: matrix.helper.name == 'ii-quickshare'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev libsystemd-dev pkg-config protobuf-compiler
+
       - name: Build
         run: |
           rustup toolchain install stable --profile minimal
@@ -177,7 +186,10 @@ jobs:
           file -b "$bin"
           needed="$(readelf -d "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
           echo "needs: $(echo $needed)"
-          if grep -vE '^(lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+)\.so\.[0-9]+|ld-linux.*)$' <<<"$needed"; then exit 1; fi
+          ok='^(lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+)\.so\.[0-9]+|ld-linux.*)$'
+          # Present on any desktop with Bluetooth and systemd.
+          [[ "$NAME" == ii-quickshare ]] && ok='^(lib(c|m|dl|rt|pthread|gcc_s|dbus-1|systemd)\.so\.[0-9]+|ld-linux.*)$'
+          if grep -vE "$ok" <<<"$needed"; then exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -188,14 +200,19 @@ jobs:
     needs: [plan, build-native]
     runs-on: ubuntu-latest
     if: needs.plan.outputs.native != '[]'
+    strategy:
+      matrix:
+        helper: ${{ fromJSON(needs.plan.outputs.native_names) }}
+    name: publish ${{ matrix.helper.name }}
     env:
-      NAME: ${{ fromJSON(needs.plan.outputs.native)[0].name }}
-      TAG: ${{ fromJSON(needs.plan.outputs.native)[0].tag }}
+      NAME: ${{ matrix.helper.name }}
+      TAG: ${{ matrix.helper.tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: ${{ matrix.helper.name }}-*
           merge-multiple: true
       - name: Publish
         run: |
