@@ -171,6 +171,11 @@ Item { // Fullscreen MediaMode instance
     property real animPhase: 0.0
     readonly property bool cavaActive: CavaService.visualizerPoints.length > 0
 
+    ConsumerLease {
+        service: CavaService
+        active: root.visible && root.visualizerMode > 0 && (root.player?.isPlaying ?? false)
+    }
+
     Connections {
         target: CavaService
         function onVisualizerPointsChanged() {

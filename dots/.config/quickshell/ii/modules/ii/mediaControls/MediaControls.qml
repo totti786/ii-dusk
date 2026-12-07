@@ -26,6 +26,10 @@ Scope {
     readonly property real widgetHeight: Appearance.sizes.mediaControlsHeight
     property real popupRounding: Appearance.rounding.screenRounding - Appearance.sizes.hyprlandGapsOut + 1
     property list<real> visualizerPoints: mediaControlsLoader.active ? CavaService.visualizerPoints : []
+    ConsumerLease {
+        service: CavaService
+        active: mediaControlsLoader.active && (root.activePlayer?.isPlaying ?? false)
+    }
     readonly property bool targetHovered: GlobalStates.mediaWidgetHovered
     property bool popupHovered: false
     property bool stickyActive: false

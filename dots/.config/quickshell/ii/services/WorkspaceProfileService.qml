@@ -25,7 +25,9 @@ Singleton {
     property string restoringSlug: ""
     property string activeMutationSlug: ""
     onBusyChanged: if (!busy) activeMutationSlug = ""
-    property bool binaryExists: true
+    property bool binaryExists: false
+    property bool _binaryChecked: false
+    property bool _pendingRefresh: false
 
     // Expose a public busy state when any process is active
     readonly property bool busy: (
@@ -64,7 +66,14 @@ Singleton {
     // ── public API ───────────────────────────────────────────────────────────
 
     function refresh() {
-        checkBinaryProc.running = true;
+        if (!root._binaryChecked) {
+            root._pendingRefresh = true;
+            if (!checkBinaryProc.running)
+                checkBinaryProc.running = true;
+            return;
+        }
+        if (!root.binaryExists || listProc.running)
+            return;
         listProc.command = [root.scriptPath, "list"];
         listProc.running = true;
     }
@@ -519,7 +528,12 @@ Singleton {
         id: checkBinaryProc
         command: ["test", "-x", root.scriptPath]
         onExited: (exitCode, exitStatus) => {
+            root._binaryChecked = true;
             root.binaryExists = (exitCode === 0);
+            const runRefresh = root._pendingRefresh;
+            root._pendingRefresh = false;
+            if (root.binaryExists && runRefresh)
+                root.refresh();
         }
     }
 
@@ -528,7 +542,7 @@ Singleton {
         // Ensure profiles directory exists
         Quickshell.execDetached(["mkdir", "-p",
             FileUtils.trimFileProtocol(`${Directories.home}/.config/illogical-impulse/workspace_profiles`)]);
+        root._pendingRefresh = true;
         checkBinaryProc.running = true;
-        Qt.callLater(root.refresh);
     }
 }

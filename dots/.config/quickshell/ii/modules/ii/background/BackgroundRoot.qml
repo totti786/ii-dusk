@@ -258,12 +258,10 @@ PanelWindow {
 
     // Hide when fullscreen
     property var workspacesForMonitor: Hyprland.workspaces.values.filter(function(workspace) { return workspace.monitor && workspace.monitor.name == monitor.name; })
-    readonly property bool isFullscreen: {
-        const wl = HyprlandData.windowList;
-        const monitorData = HyprlandData.monitors.find(m => m.name === (monitor ? monitor.name : ""));
-        const activeWsId = monitorData?.activeWorkspace?.id;
-        return wl.some(w => w.workspace?.id === activeWsId && w.fullscreen === 3);
-    }
+    readonly property bool isFullscreen: !GlobalStates.overviewOpen
+        && !GlobalStates.editMode
+        && !bgRoot.mediaModeOpen
+        && HyprlandData.monitorHasFullscreenWindow(monitor ? monitor.name : "")
     property var activeWorkspace: workspacesForMonitor.filter(function(workspace) { return workspace.active; })[0]
     property bool hasWindowsInActiveWorkspace: {
         if (activeWorkspace == undefined) return false;

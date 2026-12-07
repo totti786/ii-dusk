@@ -38,12 +38,18 @@ Singleton {
     property bool _refreshQueued: false
     property bool _forceQueued: false
 
+    property int consumerRequests: 0
     readonly property var _cfg: Config.options?.bar?.aiPlanUsage ?? null
     // The quota check calls the providers' usage endpoints with their sign-ins, so it is remote AI traffic too:
     // it stops when the global AI policy is "Local only" or "Off".
     readonly property bool enabled: (root._cfg?.enabled ?? true) && Ai.onlineAllowed
+    readonly property bool _active: root.enabled && root.consumerRequests > 0
     readonly property bool autoRefresh: root._cfg?.autoRefresh ?? true
     readonly property int refreshInterval: Math.max(60000, root._cfg?.refreshInterval ?? 300000)
+
+    function requestConsumer(on: bool): void {
+        consumerRequests = Math.max(0, consumerRequests + (on ? 1 : -1));
+    }
     readonly property bool claudeNetworkEnabled: root._cfg?.claudeNetworkEnabled ?? true
     readonly property string providerSignature: JSON.stringify(
         Array.from(root._cfg?.enabledProviders ?? ["chatgpt", "claude", "antigravity"]))
@@ -410,19 +416,26 @@ Singleton {
         }
     }
 
-    onEnabledChanged: {
-        if (root.enabled)
+    on_ActiveChanged: {
+        if (root._active)
             configRefreshTimer.restart();
         else {
             root._refreshQueued = false;
             root._forceQueued = false;
         }
     }
-    onProviderSignatureChanged: configRefreshTimer.restart()
-    onClaudeNetworkEnabledChanged: configRefreshTimer.restart()
+
+    onEnabledChanged: {
+        if (!root.enabled) {
+            root._refreshQueued = false;
+            root._forceQueued = false;
+        }
+    }
+    onProviderSignatureChanged: if (root._active) configRefreshTimer.restart()
+    onClaudeNetworkEnabledChanged: if (root._active) configRefreshTimer.restart()
 
     Component.onCompleted: {
-        if (root.enabled)
+        if (root._active)
             root.refresh(false);
     }
 
@@ -430,7 +443,7 @@ Singleton {
         id: refreshTimer
         interval: root.refreshInterval
         repeat: true
-        running: root.enabled && root.autoRefresh
+        running: root._active && root.autoRefresh
         onTriggered: root.refresh(false)
     }
 
@@ -439,7 +452,7 @@ Singleton {
         interval: 80
         repeat: false
         onTriggered: {
-            if (root.enabled)
+            if (root._active)
                 root.refresh(false);
         }
     }

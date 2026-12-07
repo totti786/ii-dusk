@@ -92,6 +92,11 @@ AbstractBackgroundWidget {
         rescaleSize: 64
     }
 
+    ConsumerLease {
+        service: CavaService
+        active: root.visible && root.live && (root.style === "bars" || root.shaderStyle) && CavaService.audioActive
+    }
+
     VisualizerEngine {
         id: levelEngine
         active: root.shaderStyle && root.live && CavaService.active

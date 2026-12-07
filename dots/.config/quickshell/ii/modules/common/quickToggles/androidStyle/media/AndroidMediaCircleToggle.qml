@@ -73,7 +73,7 @@ AndroidWidgetTileBase {
     readonly property string displayedArtFilePath: CoverArt.source(root.artUrl)
     readonly property bool downloaded: root.displayedArtFilePath !== ""
 
-    property list<real> visualizerPoints: Config.options.background.widgets.media.visualizer.enable ? CavaService.visualizerPoints : []
+    property list<real> visualizerPoints: (Config.options.background.widgets.media.visualizer.enable && visualizer.visible) ? CavaService.visualizerPoints : []
 
 
     function nextPlayer() {
@@ -172,6 +172,12 @@ AndroidWidgetTileBase {
                 waveOpacity: Config.options.background.widgets.media.visualizer.opacity ?? 0.8
                 waveBlur: Config.options.background.widgets.media.visualizer.blur ?? 12
                 smoothing: Config.options.background.widgets.media.visualizer.smoothing ?? 2
+
+                ConsumerLease {
+                    service: CavaService
+                    active: (Config.options.background.widgets.media.visualizer.enable ?? false)
+                        && (root.currentPlayer?.isPlaying ?? false) && visualizer.visible
+                }
             }
         }
 

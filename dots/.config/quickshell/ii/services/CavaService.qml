@@ -13,11 +13,18 @@ Singleton {
     id: root
 
     property list<real> visualizerPoints: []
+    property int consumerRequests: 0
+
+    function requestConsumer(on: bool): void {
+        consumerRequests = Math.max(0, consumerRequests + (on ? 1 : -1));
+    }
+
     // Anything playing, not just the player the shell happens to treat as active: with
     // two players open (a paused browser tab and a playing music app) the "active" one can
     // be the paused one, and the visualizers would sit still under audible music.
-    readonly property bool active: (MprisController.activePlayer?.isPlaying ?? false)
+    readonly property bool audioActive: (MprisController.activePlayer?.isPlaying ?? false)
         || Mpris.players.values.some(player => player?.isPlaying === true)
+    readonly property bool active: root.audioActive && root.consumerRequests > 0
 
     Process {
         id: cavaProc

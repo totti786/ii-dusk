@@ -12,6 +12,11 @@ StyledPopup {
     id: root
     popupId: "aiPlanUsage"
 
+    readonly property ConsumerLease _lease: ConsumerLease {
+        service: AiPlanUsage
+        active: root.opened
+    }
+
     stickyHover: true
     popupRadius: Appearance.rounding.large
 

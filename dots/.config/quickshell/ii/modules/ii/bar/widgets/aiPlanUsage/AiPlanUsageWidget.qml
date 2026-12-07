@@ -11,6 +11,11 @@ MouseArea {
     property bool vertical: false
 
     readonly property bool hasVisibleQuota: AiPlanUsage.selectedItems.some(item => item.available !== false)
+
+    ConsumerLease {
+        service: AiPlanUsage
+        active: true
+    }
     readonly property bool shown: AiPlanUsage.enabled
         && (!(Config.options.bar.aiPlanUsage.hideWhenUnavailable ?? false) || root.hasVisibleQuota)
 

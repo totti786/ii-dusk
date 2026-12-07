@@ -10,6 +10,11 @@ import qs.services
 ContentPage {
     id: root
 
+    ConsumerLease {
+        service: AiPlanUsage
+        active: true
+    }
+
     signal goBack()
     forceWidth: false
 

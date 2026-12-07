@@ -23,6 +23,11 @@ import qs.modules.ii.clock.components
 UtilityTile {
     id: tile
 
+    ConsumerLease {
+        service: AiPlanUsage
+        active: true
+    }
+
     readonly property var cfg: Config.options?.dock?.utilities?.aiUsage ?? null
     readonly property string targetId: {
         const chosen = String(tile.cfg?.provider ?? "claude");

@@ -18,6 +18,11 @@ MouseArea {
     property bool vertical: false
 
     readonly property int portCount: PortWatcher.enabled ? PortWatcher.count : 0
+
+    ConsumerLease {
+        service: PortWatcher
+        active: true
+    }
     readonly property bool shown: PortWatcher.enabled
         && (!(Config.options.bar.portWatcher.hideWhenEmpty ?? false) || root.portCount > 0)
 

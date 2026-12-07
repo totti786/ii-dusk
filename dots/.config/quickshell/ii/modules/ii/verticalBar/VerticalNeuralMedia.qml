@@ -113,7 +113,12 @@ MouseArea {
         onTriggered: activePlayer.positionChanged()
     }
 
-    property var visualizerPoints: CavaService.visualizerPoints
+    property var visualizerPoints: (root.playing && visualizerColumn.visible) ? CavaService.visualizerPoints : []
+
+    ConsumerLease {
+        service: CavaService
+        active: root.playing && visualizerColumn.visible
+    }
 
     readonly property real bar0Val: visualizerPoints.length > 5 ? visualizerPoints[3] / 1000.0 : 0
     readonly property real bar1Val: visualizerPoints.length > 11 ? visualizerPoints[9] / 1000.0 : 0

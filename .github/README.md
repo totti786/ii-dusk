@@ -290,6 +290,7 @@ Two projects grew out of this shell and live in their own repositories.
 - **[hyprmon](https://github.com/erans/hyprmon):** Monitor management in settings.
 - **[VietNguyenVN](https://github.com/VietNguyenVN/End4_plus):** zscroll rows layout.
 - **[hyprland-scroll-overview](https://github.com/yayuuu/hyprland-scroll-overview):** zscroll overview plugin by [yayuuu](https://github.com/yayuuu).
+- **[imyash0722](https://github.com/imyash0722/ii-DYNAMiC):** Face ID on the lock screen, desktop audio visualisers, idle resource savings and a search input fix.
 - **[Quickshell](https://quickshell.org/):** Widget system.
 - **[Hyprland](https://hypr.land/):** Compositor.
 

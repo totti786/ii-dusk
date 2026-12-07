@@ -328,7 +328,7 @@ Singleton {
     Process {
         id: helperProcess
 
-        running: root.enabled && !root._restarting && !GlobalStates.screenLocked && Directories.scriptPath.length > 0
+        running: root.enabled && root.binaryExists && !root._restarting && !GlobalStates.screenLocked && Directories.scriptPath.length > 0
 
         // pdeath: the gesture daemon runs for the whole session; without the
         // parent-death signal a SIGKILL'd/crashed shell left it reparented to

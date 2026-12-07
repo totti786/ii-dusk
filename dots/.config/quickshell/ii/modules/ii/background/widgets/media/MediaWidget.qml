@@ -102,7 +102,7 @@ AbstractBackgroundWidget {
     readonly property string displayedArtFilePath: CoverArt.source(root.artUrl)
     readonly property bool downloaded: root.displayedArtFilePath !== ""
 
-    property list<real> visualizerPoints: Config.options.background.widgets.media.visualizer.enable ? CavaService.visualizerPoints : []
+    property list<real> visualizerPoints: (Config.options.background.widgets.media.visualizer.enable && root.live && visualizer.visible) ? CavaService.visualizerPoints : []
 
     // 'Switch button' visiblity on hover
     property bool hovering: false
@@ -281,11 +281,17 @@ AbstractBackgroundWidget {
                 z: 1
                 anchors.fill: parent
                 points: root.visualizerPoints
-                live: root.currentPlayer?.isPlaying ?? false
+                live: root.live && (root.currentPlayer?.isPlaying ?? false)
                 color: root.dynamicColors.colSecondaryBackground
                 waveOpacity: Config.options.background.widgets.media.visualizer.opacity
                 waveBlur: Config.options.background.widgets.media.visualizer.blur
                 smoothing: Config.options.background.widgets.media.visualizer.smoothing
+
+                ConsumerLease {
+                    service: CavaService
+                    active: (Config.options.background.widgets.media.visualizer.enable ?? false)
+                        && root.live && (root.currentPlayer?.isPlaying ?? false) && visualizer.visible
+                }
             }
         }
 

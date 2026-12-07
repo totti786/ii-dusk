@@ -7,6 +7,11 @@ import qs.services
 ContentPage {
     id: root
 
+    ConsumerLease {
+        service: PortWatcher
+        active: true
+    }
+
     signal goBack()
     forceWidth: false
 

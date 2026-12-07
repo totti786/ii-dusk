@@ -50,6 +50,11 @@ ShaderEffect {
     readonly property bool active: root.running && root.visible && (Window.window?.visible ?? false)
         && !EasyEffectsStyle.reducedMotion
 
+    ConsumerLease {
+        service: CavaService
+        active: root.active && root.reactive
+    }
+
     Behavior on lineOpacity {
         enabled: !EasyEffectsStyle.reducedMotion
         animation: EasyEffectsStyle.motionDefault.numberAnimation.createObject(root)
