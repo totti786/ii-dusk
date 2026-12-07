@@ -4,6 +4,7 @@ Name=Games (ii)
 GenericName=Game library
 Comment=Steam, Windows, store and emulated games with their runners and tools
 Exec=ii-games %f
+NoDisplay=true
 MimeType=application/vnd.microsoft.portable-executable;application/x-msdownload;application/x-ms-dos-executable;application/x-msi;application/vnd.ms-msi;
 Icon=input-gaming
 Terminal=false

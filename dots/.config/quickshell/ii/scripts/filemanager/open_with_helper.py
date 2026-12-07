@@ -27,6 +27,8 @@ except Exception:
     HAS_GIO = False
 
 
+SHELL_VIEWERS = {"ii-gallery.desktop", "ii-audio-player.desktop"}
+
 def emit(obj: dict, rc: int = 0) -> int:
     sys.stdout.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n")
     return rc
@@ -136,7 +138,8 @@ def _list_gio(path: str, mime: str) -> tuple[list[dict], list[dict]]:
             return None
         # Skip hidden / NoDisplay entries
         try:
-            if not app.should_show() and not is_default:
+            # the shell's viewers are hidden from launchers but still open files
+            if not app.should_show() and not is_default and aid not in SHELL_VIEWERS:
                 return None
         except Exception:
             pass
@@ -236,7 +239,7 @@ def _list_fallback(mime: str) -> tuple[list[dict], list[dict]]:
                 sec = cp["Desktop Entry"]
                 if sec.get("Type", "") != "Application":
                     continue
-                if sec.get("NoDisplay", "").lower() == "true" or sec.get("Hidden", "").lower() == "true":
+                if (sec.get("NoDisplay", "").lower() == "true" and aid not in SHELL_VIEWERS) or sec.get("Hidden", "").lower() == "true":
                     continue
                 name = sec.get("Name", "").strip()
                 exec_cmd = sec.get("Exec", "").strip()

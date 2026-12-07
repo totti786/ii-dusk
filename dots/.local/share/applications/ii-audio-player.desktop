@@ -3,8 +3,9 @@ Type=Application
 Name=Audio Player (ii)
 Comment=Play music in the ii shell
 Exec=ii-audio-player %f
-Icon=multimedia-audio-player
+Icon=audio-x-generic
 Terminal=false
+NoDisplay=true
 Categories=Audio;AudioVideo;Player;
 # Only what library_index.py accepts: anything else would open to silence
 MimeType=audio/aac;audio/ac3;audio/flac;audio/mp2;audio/mp4;audio/mpeg;audio/ogg;audio/vnd.wave;audio/x-aifc;audio/x-aiff;audio/x-ape;audio/x-flac+ogg;audio/x-m4b;audio/x-mpegurl;audio/x-ms-wma;audio/x-opus+ogg;audio/x-speex;audio/x-speex+ogg;audio/x-tta;audio/x-vorbis+ogg;audio/x-wavpack;

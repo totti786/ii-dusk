@@ -54,7 +54,8 @@ Item {
         email: Translation.tr("Read, search and send your Gmail"),
         calendar: Translation.tr("Your timetable and events by day, week or month"),
         gamecenter: Translation.tr("Launch your games, with compatibility and performance settings"),
-        vitals: Translation.tr("Health data shared from your phone")
+        vitals: Translation.tr("Health data shared from your phone"),
+        disks: Translation.tr("Drives, partitions, formatting and health")
     })
 
     /// What opens each app from the keyboard. Apps with none are opened from here or search.
@@ -77,7 +78,7 @@ Item {
         { name: Translation.tr("Read and learn"), ids: ["books", "quran", "diwan", "anki", "wikipedia"] },
         { name: Translation.tr("Day to day"), ids: ["notes", "clock", "panadoro", "calculator", "weather", "email", "calendar"] },
         { name: Translation.tr("Files and devices"), ids: ["fileManager", "downloads", "torrents", "quickshare", "bluetoothManager", "discordoVoice"] },
-        { name: Translation.tr("System"), ids: ["monitor", "health", "usage", "modes", "packages", "vitals"] }
+        { name: Translation.tr("System"), ids: ["monitor", "health", "disks", "usage", "modes", "packages", "vitals"] }
     ]
 
     property string query: ""
@@ -111,6 +112,34 @@ Item {
     }
     readonly property int shown: sections.reduce((n, s) => n + s.items.length, 0)
 
+    function openFirst(): void {
+        if (root.query.trim().length > 0 && root.shown > 0)
+            root.open(root.sections[0].items[0].id);
+    }
+
+    // Keys nothing else took arrive here from the cheatsheet: typing starts a search.
+    function handleKey(event): bool {
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+            return false;
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            root.openFirst();
+            return true;
+        }
+        const typed = event.text;
+        if (typed.length !== 1 || typed.charCodeAt(0) < 32 || typed.charCodeAt(0) === 127 || typed === " ")
+            return false;
+        filter.forceActiveFocus();
+        filter.insert(filter.cursorPosition, typed);
+        return true;
+    }
+
+    function handleEscape(): bool {
+        if (root.query.length === 0)
+            return false;
+        filter.text = "";
+        return true;
+    }
+
     readonly property real gap: 12
     readonly property real tileW: {
         const w = flick.width - 2 * root.gap;
@@ -142,6 +171,7 @@ Item {
             placeholderText: Translation.tr("Find an app")
             text: root.query
             onTextChanged: root.query = text
+            onAccepted: root.openFirst()
         }
         StyledText {
             Layout.fillWidth: true

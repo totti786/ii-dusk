@@ -1045,9 +1045,11 @@ Item {
     // harmless bucket — but a config saved before that feature existed may
     // still lack the id entirely. Guarantee it is present exactly once rather
     // than relying on every persisted sectionOrder to have been migrated.
-    readonly property var sectionOrder: SearchResultSectionRegistry.activeOrder.indexOf("suggested") !== -1
-        ? SearchResultSectionRegistry.activeOrder
-        : ["suggested"].concat(SearchResultSectionRegistry.activeOrder)
+    // The same goes for "shellApps": the shell's own apps always come right before
+    // Applications, including in an order saved before the group existed.
+    readonly property var sectionOrder: SearchResultSectionRegistry.activeOrder
+        .reduce((order, id, i, saved) => order.concat(id === "apps" && saved.indexOf("shellApps") === -1 ? ["shellApps", id] : [id]),
+            SearchResultSectionRegistry.activeOrder.indexOf("suggested") === -1 ? ["suggested"] : [])
 
     // Category filtering is a view concern: providers still rank one complete
     // result set, while Tab changes which classes the normal Search exposes.
