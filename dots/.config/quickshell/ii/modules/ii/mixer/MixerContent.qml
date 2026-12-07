@@ -67,6 +67,15 @@ FocusScope {
 
     Component.onCompleted: root.consumePendingTab()
 
+    // Ports, routes and listening state live in PulseAudio's view, so read them when the window shows
+    Timer {
+        interval: 3000
+        running: root.shown
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: MixerTools.refresh()
+    }
+
     onShownChanged: {
         if (root.shown) {
             root.consumePendingTab();

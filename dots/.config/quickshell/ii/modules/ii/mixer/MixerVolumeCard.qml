@@ -26,6 +26,15 @@ Rectangle {
 
     signal makeDefault()
 
+    /// What the level bar reads: a microphone itself, or what a speaker is playing.
+    readonly property string levelSource: root.device && root.node ? (root.isSink ? root.node.name + ".monitor" : root.node.name) : ""
+    readonly property bool listening: root.device && !root.isSink && MixerTools.monitors[root.node?.name ?? ""] !== undefined
+    readonly property var portInfo: root.device ? (MixerTools.ports[root.node?.name ?? ""] ?? null) : null
+    readonly property var visiblePorts: (root.portInfo?.ports ?? []).filter(port => port.available || port.name === root.portInfo.active)
+    property bool routeOpen: false
+    readonly property var routeTargets: root.isSink ? Audio.selectableOutputDevices : Audio.inputDevices
+    readonly property string currentRoute: root.device ? "" : MixerTools.routeOf(root.node)
+
     readonly property var audio: root.node?.audio ?? null
     readonly property bool muted: root.audio?.muted ?? false
     readonly property real volume: root.audio?.volume ?? 0
@@ -140,6 +149,73 @@ Rectangle {
                 tooltipContent: `${Math.round(value * 100)}%`
                 enabled: root.audio !== null
                 onMoved: if (root.audio) root.audio.volume = value
+            }
+            MixerLevel {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                visible: root.device
+                source: root.levelSource
+                color: root.isDefault ? ClockStyle.colOnActiveCard : ClockStyle.colPrimary
+            }
+            StyledText {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                visible: root.listening
+                text: Translation.tr("You are hearing this microphone through your speakers. Use headphones to avoid an echo.")
+                color: ClockStyle.colTertiary
+                font.pixelSize: ClockStyle.textSmall
+                wrapMode: Text.Wrap
+            }
+            Flow {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                visible: root.visiblePorts.length > 1
+                spacing: ClockStyle.gapSmall
+                Repeater {
+                    model: root.visiblePorts
+                    delegate: ClockChip {
+                        required property var modelData
+                        label: modelData.description
+                        selected: modelData.name === root.portInfo?.active
+                        onClicked: MixerTools.setPort(root.isSink, root.node.name, modelData.name)
+                    }
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                visible: root.routeOpen && !root.device
+                spacing: ClockStyle.gapSmall
+                Repeater {
+                    model: root.routeOpen ? root.routeTargets : []
+                    delegate: ClockChip {
+                        required property var modelData
+                        symbol: root.isSink ? Audio.outputDeviceIcon(modelData) : "mic"
+                        label: Audio.friendlyDeviceName(modelData)
+                        selected: modelData.name === root.currentRoute
+                        onClicked: MixerTools.moveStream(root.node, root.isSink, modelData)
+                    }
+                }
+            }
+        }
+
+        ClockIconButton {
+            visible: root.device && !root.isSink
+            symbol: "hearing"
+            toggled: root.listening
+            tooltip: root.listening ? Translation.tr("Stop listening to this microphone") : Translation.tr("Listen to this microphone through the speakers")
+            onClicked: MixerTools.setMonitoring(root.node.name, !root.listening)
+        }
+
+        ClockIconButton {
+            visible: !root.device
+            symbol: "alt_route"
+            toggled: root.routeOpen
+            tooltip: root.isSink ? Translation.tr("Choose where this app plays") : Translation.tr("Choose which microphone this app uses")
+            onClicked: {
+                root.routeOpen = !root.routeOpen;
+                if (root.routeOpen)
+                    MixerTools.refresh();
             }
         }
 
