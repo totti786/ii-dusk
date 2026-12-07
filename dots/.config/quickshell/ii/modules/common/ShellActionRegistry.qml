@@ -40,6 +40,7 @@ Singleton {
             mixer: ["mixer", "sound", "volume", "volume mixer", "pavucontrol", "audio", "speakers", "microphone", "output", "input", "som", "volume"],
             packages: ["packages", "package manager", "software", "updates", "update", "upgrade", "pacman", "yay", "aur", "install", "uninstall", "apps", "store"],
             books: ["books", "library", "reader", "read", "pdf", "epub", "ebook", "e-book", "zathura", "sioyek", "novel", "كتب", "مكتبة"],
+            disks: ["disks", "drives", "partitions", "format", "usb", "smart", "storage", "gparted", "أقراص"],
             fileManager: ["file manager", "files", "folders", "explorer", "thunar", "nautilus", "browse", "directory", "ملفات"],
             audioPlayer: ["audio player", "music player", "player", "songs", "local music", "mp3", "flac", "library", "tracks"],
             camera: ["camera", "webcam", "photo", "selfie", "cheese", "câmera"],
@@ -168,11 +169,12 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.fileManagerApp?.enable ?? true
         },
-        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true }
+        { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => true },
+        { id: "disks", name: "Disks", icon: "hard_drive", category: "shell", searchable: true, enabled: () => true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks"]
 
     readonly property var actions: TouchGestureActionRegistry.actions.concat(root.extraActions).map(action => Object.assign({}, action, {
         keywords: action.keywords ?? root.keywordsFor(action),
@@ -250,6 +252,11 @@ Singleton {
         }
         if (actionId === "books") {
             GlobalStates.openBooksApp();
+            return;
+        }
+        if (actionId === "disks") {
+            // a standalone app; its launcher raises it when it is already open
+            Quickshell.execDetached([`${Quickshell.env("HOME")}/.local/bin/ii-disks`]);
             return;
         }
         if (actionId === "fileManager") {

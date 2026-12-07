@@ -1,0 +1,5 @@
+#!/bin/sh
+# Opens the ii Disks app; if it is already running, raises it instead of starting a second one.
+dir="$HOME/.config/quickshell/ii"
+qs -p "$dir/apps/disks.qml" ipc call disks open >/dev/null 2>&1 && exit 0
+exec env QS_NO_RELOAD_POPUP=1 qs -p "$dir/apps/disks.qml"

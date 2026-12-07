@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Disks (ii)
+Comment=Drives, partitions, formatting and health
+Exec=ii-disks
+NoDisplay=true
+Icon=drive-harddisk
+Terminal=false
+Categories=System;Filesystem;
+Keywords=disk;partition;format;usb;smart;
