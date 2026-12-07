@@ -221,7 +221,19 @@ Scope {
     // The refocus signal also fires from hypridle's after_sleep_cmd. A verify
     // that was in flight across suspend is dead, so trade it for a fresh
     // transaction. No-op when unlocked or without fingerprints.
-    onShouldReFocus: restartFingerUnlock()
+    onShouldReFocus: {
+        restartFingerUnlock();
+        Fingerprint.probeAfterWake();
+    }
+
+    // A scan started before the reader was back has already failed.
+    Connections {
+        target: Fingerprint
+        function onWakeProbed() {
+            if (GlobalStates.screenLocked && !fingerPam.active && !fingerRestartTimer.running)
+                root.tryFingerUnlock();
+        }
+    }
 
     function restartFingerUnlock() {
         fingerInhibitFailsafeTimer.stop();

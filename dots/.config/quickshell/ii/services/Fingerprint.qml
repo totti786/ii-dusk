@@ -212,6 +212,29 @@ Singleton {
         root.probeDevice();
     }
 
+    // The reader can reappear on USB a few seconds after a wake (its controller
+    // is unbound during sleep here). A probe that lands first reports no reader
+    // and no prints, so keep looking for a while and hold the last known state
+    // meanwhile, or the lock screen's icon blinks.
+    signal wakeProbed
+    function probeAfterWake(): void {
+        wakeProbeTimer.ticks = 0;
+        wakeProbeTimer.restart();
+    }
+
+    Timer {
+        id: wakeProbeTimer
+        property int ticks: 0
+        interval: 1500
+        repeat: true
+        onTriggered: {
+            root.probeDevice();
+            root.wakeProbed();
+            if (++ticks >= 6)
+                stop();
+        }
+    }
+
     function refreshEnrolled(): void {
         if (!root.fprintdInstalled) {
             root.enrolled = [];
@@ -260,6 +283,8 @@ Singleton {
                 } catch (e) {
                     path = "";
                 }
+                if (path === "" && wakeProbeTimer.running)
+                    return;
                 root.devicePath = path;
                 root.probed = true;
                 if (path !== "")
@@ -269,7 +294,7 @@ Singleton {
             }
         }
         onExited: exitCode => {
-            if (exitCode !== 0) {
+            if (exitCode !== 0 && !wakeProbeTimer.running) {
                 root.devicePath = "";
                 root.deviceName = "";
                 root.probed = true;
@@ -318,6 +343,8 @@ Singleton {
                     if (root.catalogueEntry(finger) && found.indexOf(finger) === -1)
                         found.push(finger);
                 }
+                if (found.length === 0 && wakeProbeTimer.running)
+                    return;
                 root.enrolled = found;
                 root.enrolledLoaded = true;
             }
