@@ -1867,12 +1867,6 @@ plan_helper_rebuild() {
     else
         ui_note "Left as they are. Settings can update them later."
     fi
-    local count=${#compile[@]}
-    ((count > 0)) || return 0
-    ui_note "Compiled here: an update replaces their sources, not the binary."
-    # Part of the plan: they are behind or wanted, and building costs little
-    # against a helper that stays wrong.
-    HELPERS_TO_BUILD+=("${compile[@]}")
     return 0
 }
 
