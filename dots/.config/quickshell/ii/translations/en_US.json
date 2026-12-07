@@ -17835,5 +17835,22 @@
     "Installed and running.": "Installed and running.",
     "%1 is a small helper program of this shell. The shell was updated, but the helper still runs its older version.": "%1 is a small helper program of this shell. The shell was updated, but the helper still runs its older version.",
     "The feature it powers may misbehave until it is updated.": "The feature it powers may misbehave until it is updated.",
-    "Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer.": "Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer."
+    "Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer.": "Press Update. It downloads the matching version in a terminal, or compiles it there if it was built on this computer.",
+    "Offer": "Offer",
+    "Service update": "Service update",
+    "View game": "View game",
+    "Open project": "Open project",
+    "Project paused": "Project paused",
+    "Pause scheduled": "Pause scheduled",
+    "Payment confirmed": "Payment confirmed",
+    "Could not load calendar events.": "Could not load calendar events.",
+    "Could not save the calendar change.": "Could not save the calendar change.",
+    "This time range crosses an unavailable local time.": "This time range crosses an unavailable local time.",
+    "This calendar is read-only.": "This calendar is read-only.",
+    "Lyrics (2x1)": "Lyrics (2x1)",
+    "Lyrics Options": "Lyrics Options",
+    "Lyrics color": "Lyrics color",
+    "Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants.": "Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants.",
+    "No lyrics found": "No lyrics found",
+    "On Surface": "On Surface"
 }

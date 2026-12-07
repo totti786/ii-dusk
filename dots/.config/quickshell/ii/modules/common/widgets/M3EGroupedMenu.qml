@@ -183,6 +183,7 @@ Item {
                                     ? Appearance.colors.colErrorContainer
                                     : Qt.alpha(Appearance.colors.colOnSurface, 0.14)
 
+                                Accessible.name: String(rowBtn.modelData.label ?? "")
                                 onClicked: column.rowChosen(rowBtn.modelData, rowBtn)
                                 onHoveredChanged: if (hovered) column.rowEntered(rowBtn.modelData, rowBtn)
 

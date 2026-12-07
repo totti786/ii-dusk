@@ -35,8 +35,35 @@ Singleton {
     /// being wanted while held gives its slot back and is never built.
     property bool hold: false
 
-    /// Nothing queued and nothing held: every wanted panel exists.
-    readonly property bool idle: !root.hold && root.waiting.length === 0
+    /// Number of granted loaders currently incubating asynchronously.
+    property int incubatingCount: 0
+
+    /// True when running on patched quickshell-ii-git with WlrExclusiveZone (0011)
+    /// and async-safe PostReloadHook/IpcHandler + LazyLoader (0012).
+    /// Stock Quickshell falls back cleanly to PanelWindow reservers and synchronous loaders.
+    readonly property bool hasWlrExclusiveZone: {
+        try {
+            const probe = Qt.createQmlObject(
+                'import Quickshell.Wayland; WlrExclusiveZone { visible: false }',
+                root,
+                'WlrExclusiveZoneProbe'
+            );
+            if (probe) {
+                probe.destroy();
+                return true;
+            }
+        } catch (e) {}
+        return false;
+    }
+
+    readonly property bool supportsAsyncPanels: hasWlrExclusiveZone
+
+    /// Nothing queued, nothing held, and no async panel still incubating: every wanted panel exists.
+    readonly property bool idle: !root.hold && root.waiting.length === 0 && root.incubatingCount === 0
+
+    /// Monotonic counter incremented each time a panel slot is granted so
+    /// PresetTransition can tell whether any panels were actually rebuilt.
+    property int grantSerial: 0
 
     /// Latched once Config.ready and idle have both held for 1500 ms so
     /// deferred startup work (e.g. multi-megabyte lyrics caches) waits until
@@ -83,8 +110,10 @@ Singleton {
             const queue = root.waiting.slice();
             const loader = queue.shift();
             root.waiting = queue;
-            if (loader && loader.wanted)
+            if (loader && loader.wanted) {
                 loader.granted = true;
+                root.grantSerial++;
+            }
         }
     }
 }

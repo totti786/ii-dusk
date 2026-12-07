@@ -199,12 +199,175 @@ class TestEmailTriageParser(unittest.TestCase):
             ),
         }
         card = triage_parser.build_card(msg)
-        self.assertEqual(card["kind"], "generic")
+        self.assertEqual(card["kind"], "activity")
         self.assertNotIn("--------", card["payload"]["summary"])
         self.assertNotIn("https://", card["payload"]["summary"])
         self.assertEqual(len(card["actions"]), 1)
         self.assertEqual(card["actions"][0]["label"], "Ver todas as pesquisas")
         self.assertTrue(card["actions"][0]["url"].startswith("https://www.linkedin.com/"))
+
+    def test_adaptive_body_uses_visible_blocks_and_unquoted_links(self):
+        card = triage_parser.build_card({
+            "subject": "Workshop",
+            "from": "Team <news@example.com>",
+            "htmlBody": """
+                <head><style>.invisible { color: red }</style><title>Header</title></head>
+                <div style="display:none"><span>Invisible preview</span></div>
+                <h2>Agenda</h2><p>Doors open at <b>nine</b>.</p>
+                <ul><li>Q&amp;A</li><li>Wrap-up</li></ul>
+                <a href=https://example.com/workshop>See details</a>
+                <a href=https://example.com/unsubscribe>Unsubscribe</a>
+            """,
+        })
+        self.assertEqual(card["payload"]["blocks"], [
+            {"role": "heading", "text": "Agenda"},
+            {"role": "paragraph", "text": "Doors open at nine."},
+            {"role": "item", "text": "Q&A"},
+            {"role": "item", "text": "Wrap-up"},
+        ])
+        self.assertEqual([a["label"] for a in card["actions"]], ["See details"])
+        literal = triage_parser.build_card({
+            "plainBody": "<br>Boa notícia! <b>Seu benefício está disponível.</b>",
+        })
+        self.assertEqual(literal["payload"]["summary"], "Boa notícia! Seu benefício está disponível.")
+
+    def test_steam_wishlist_and_supabase_pause_have_distinct_highlights(self):
+        steam = triage_parser.build_card({
+            "subject": "Example Game from your Steam wishlist is now on sale!",
+            "from": "Steam <noreply@steampowered.com>",
+            "htmlBody": """
+                <a href="https://store.steampowered.com/app/123/"><img src="banner.jpg"></a>
+                <table><tr><td>-50%</td><td>R$ 100,00 R$ 50,00</td></tr></table>
+                <p>Offer ends Friday</p>
+                <a href="https://store.steampowered.com/wishlist/">View your Wishlist</a>
+            """,
+        })
+        self.assertEqual(steam["kind"], "offer")
+        self.assertEqual(steam["title"], "Example Game")
+        self.assertEqual(steam["payload"]["highlight"], "−50%  ·  R$ 50,00")
+        self.assertEqual(steam["actions"][0]["label"], "View game")
+
+        for subject, status in [("has been paused", "Project paused"), ("is going to be paused", "Pause scheduled")]:
+            with self.subTest(subject=subject):
+                supabase = triage_parser.build_card({
+                    "subject": f"Your Supabase Project Example {subject}.",
+                    "from": "Supabase <team@supabase.com>",
+                    "htmlBody": '<p>Project <a href=https://supabase.com/dashboard/project/example>Example</a>.</p>',
+                })
+                self.assertEqual(supabase["kind"], "service_update")
+                self.assertEqual(supabase["title"], "Example")
+                self.assertEqual(supabase["payload"]["highlight"], status)
+                self.assertEqual(supabase["actions"][0]["label"], "Open project")
+
+    def test_google_activity_link_and_amazon_password_code(self):
+        google = triage_parser.build_card({
+            "subject": "Alerta de segurança",
+            "from": "Google <no-reply@accounts.google.com>",
+            "htmlBody": '<a href=https://accounts.google.com/AccountChooser>Verificar atividade</a>',
+        })
+        self.assertEqual(google["actions"][1]["label"], "Verificar atividade")
+        self.assertEqual(google["actions"][1]["handler"], "open_url")
+
+        amazon = triage_parser.build_card({
+            "subject": "Assistência de senha da Amazon",
+            "from": "Amazon <account-update@amazon.com.br>",
+            "plainBody": "Para verificar sua identidade, use o seguinte código:\r\n\r\n:482913\r\n",
+        })
+        self.assertEqual(amazon["kind"], "otp")
+        self.assertEqual(amazon["actions"][0]["copyText"], "482913")
+
+    def test_amazon_payment_confirmation_preserves_delivery_stage(self):
+        card = triage_parser.build_card({
+            "subject": 'Confirmação de pagamento: “Item...”',
+            "from": "Amazon <order-update@amazon.com.br>",
+            "plainBody": "Seu pagamento foi recebido\nPedido feito\nEnviado\nSaiu para entrega\nEntregue\nChega 7 dezembro",
+            "htmlBody": '<a href=https://www.amazon.com.br/order-details>Visualizar ou editar pedido</a>',
+        })
+        self.assertEqual(card["kind"], "order")
+        self.assertTrue(card["payload"]["paymentConfirmed"])
+        self.assertEqual(card["payload"]["stage"], 0)
+        self.assertEqual(card["payload"]["etaValue"], "7 dezembro")
+        self.assertEqual(card["actions"][0]["id"], "view_order")
+
+    def test_amazon_order_microdata_and_no_raw_html_dump(self):
+        msg = {
+            "id": "m-amz-1",
+            "threadId": "t-amz-1",
+            "subject": 'Enviado: "Filtro de Linha com 6..."',
+            "from": "Amazon.com.br <shipment-tracking@amazon.com.br>",
+            "plainBody": (
+                "Seus pedidos\r\n\r\n"
+                "https://www.amazon.com.br/gp/css/order-history?ref_=fed_yo_default\r\n\r\n"
+                "Sua conta\r\n\r\n"
+                "https://www.amazon.com.br/your-account?ref_=fed_ya_default\r\n\r\n"
+                "Seu pacote foi enviado! Se o pacote não for entregue até amanhã, entre em contato.\r\n"
+            ),
+            "htmlBody": (
+                '<div itemscope itemtype="http://schema.org/ParcelDelivery">'
+                '  <link itemprop="trackingUrl" href="https://www.amazon.com.br/progress-tracker/package?orderId=702-3031402-9851426"/>'
+                '  <meta itemprop="expectedArrivalUntil" content="2099-12-10T23:59:59-03:00"/>'
+                '  <div itemprop="carrier" itemscope itemtype="http://schema.org/Organization">'
+                '    <meta itemprop="name" content="Amazon"/>'
+                '  </div>'
+                '  <div itemprop="itemShipped" itemscope itemtype="http://schema.org/Product">'
+                '    <meta itemprop="name" content="Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras"/>'
+                '    <meta itemprop="image" content="https://m.media-amazon.com/images/I/51example.jpg"/>'
+                '    <link itemprop="url" href="https://www.amazon.com.br/dp/B07EXAMPLE"/>'
+                '  </div>'
+                '  <div itemprop="partOfOrder" itemscope itemtype="http://schema.org/Order">'
+                '    <meta itemprop="orderNumber" content="702-3031402-9851426"/>'
+                '    <link itemprop="url" href="https://www.amazon.com.br/gp/your-account/order-details?orderID=702-3031402-9851426"/>'
+                '    <div itemprop="merchant" itemscope itemtype="http://schema.org/Organization">'
+                '      <meta itemprop="name" content="Amazon.com.br"/>'
+                '    </div>'
+                '    <link itemprop="orderStatus" href="http://schema.org/OrderInTransit"/>'
+                '  </div>'
+                '</div>'
+            ),
+        }
+        card = triage_parser.build_card(msg)
+        self.assertEqual(card["kind"], "order")
+        self.assertEqual(card["service"]["id"], "amazon")
+        p = card["payload"]
+        self.assertEqual(p["itemName"], "Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras")
+        self.assertEqual(p["itemImage"], "https://m.media-amazon.com/images/I/51example.jpg")
+        self.assertEqual(p["orderNumber"], "702-3031402-9851426")
+        self.assertEqual(p["merchant"], "Amazon")
+        self.assertEqual(p["stage"], 1)
+        self.assertEqual(p["statusKey"], "shipped")
+        self.assertEqual(p["etaKind"], "date")
+        self.assertEqual(p["summary"], "")
+        action_ids = [a["id"] for a in card["actions"]]
+        self.assertEqual(action_ids, ["track_order", "view_order", "view_item"])
+
+    def test_amazon_order_plain_text_fallback_never_parses_history_or_false_delivered(self):
+        msg = {
+            "id": "m-amz-2",
+            "subject": 'Saiu para entrega: "Filtro de Linha com 6..."',
+            "from": "Amazon.com.br <shipment-tracking@amazon.com.br>",
+            "plainBody": (
+                "Seus pedidos\n"
+                "https://www.amazon.com.br/gp/css/order-history?ref_=fed_yo_default\n"
+                "Entrega prevista para amanhã\n"
+                "Caso não seja entregue, fale conosco.\n"
+                "https://www.amazon.com.br/gp/r.html?U=https%3A%2F%2Fwww.amazon.com.br%2Fprogress-tracker%2Fpackage%3ForderId%3D702-3031402-9851426\n"
+            ),
+            "htmlBody": (
+                '<img src="https://m.media-amazon.com/images/I/51filtro.jpg" alt="Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras" width="120" height="120"/>'
+                '<a href="https://www.amazon.com.br/gp/r.html?U=https%3A%2F%2Fwww.amazon.com.br%2Fprogress-tracker%2Fpackage%3ForderId%3D702-3031402-9851426">Rastrear pacote</a>'
+            ),
+        }
+        card = triage_parser.build_card(msg)
+        self.assertEqual(card["kind"], "order")
+        p = card["payload"]
+        self.assertEqual(p["orderNumber"], "702-3031402-9851426")
+        self.assertNotEqual(p["orderNumber"], "history")
+        self.assertEqual(p["statusKey"], "out_for_delivery")
+        self.assertEqual(p["stage"], 2)
+        self.assertEqual(p["etaKind"], "tomorrow")
+        self.assertEqual(p["itemName"], "Filtro de Linha com 6 Tomadas EPE 1006 Branco Intelbras")
+        self.assertEqual(p["itemImage"], "https://m.media-amazon.com/images/I/51filtro.jpg")
+        self.assertEqual(p["summary"], "")
 
     def test_snooze_and_mark_paid_actions(self):
         with tempfile.TemporaryDirectory() as tmp:

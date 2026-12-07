@@ -397,7 +397,7 @@ ApplicationWindow {
                 const meta = (event.modifiers & Qt.MetaModifier) !== 0;
                 if (ctrl || alt || meta)
                     return;
-                if (!event.text || event.text.length !== 1 || event.text.charCodeAt(0) <= 32)
+                if (!event.text || event.text.length !== 1 || event.text.charCodeAt(0) <= 32 || event.text.charCodeAt(0) === 127)
                     return;
                 const fv = panesHost.activeFolderView();
                 if (!fv)

@@ -1143,7 +1143,7 @@ FocusScope {
         if (!root.active || root.renamingPath.length > 0 || root.ui.modal)
             return;
         root.ui.view = root;
-        if (root.store.searchOnType && event.text.length === 1 && event.text.charCodeAt(0) > 32
+        if (root.store.searchOnType && event.text.length === 1 && event.text.charCodeAt(0) > 32 && event.text.charCodeAt(0) !== 127
             && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
             root.store.typeToSearchRequested(event.text);
             event.accepted = true;

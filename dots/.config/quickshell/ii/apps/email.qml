@@ -157,11 +157,12 @@ ApplicationWindow {
                 }
 
                 readonly property bool useTriageView: EmailService.tasksModeEnabled && (root.activeTab === "inbox" || root.activeTab === "all_inboxes")
+                readonly property bool showMailboxLoading: EmailService.loading && emailInbox.model.count === 0 && EmailService.authenticated && root.activeTab !== "settings"
 
                 TriageView {
                     id: triageView
                     anchors.fill: parent
-                    visible: EmailService.authenticated && root.activeTab !== "settings" && parent.useTriageView
+                    visible: EmailService.authenticated && parent.useTriageView && !parent.showMailboxLoading
                     opacity: (root.emailActive || root.activeTab === "compose") ? 0.0 : 1.0
                     scale: (root.emailActive || root.activeTab === "compose") ? 0.95 : 1.0
                     enabled: visible && !root.emailActive && root.activeTab !== "compose"
@@ -410,7 +411,7 @@ ApplicationWindow {
                 Rectangle {
                     anchors.fill: parent
                     color: Config.options.appearance.transparency.enable ? Appearance.colors.colLayer0 : Appearance.m3colors.m3surfaceContainerLow
-                    visible: EmailService.loading && emailInbox.model.count === 0 && EmailService.authenticated && root.activeTab !== "settings"
+                    visible: parent.showMailboxLoading
                     z: 100
                     radius: Appearance.rounding.windowRounding
 

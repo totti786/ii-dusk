@@ -2,6 +2,7 @@ import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.dynamicIsland.core
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
@@ -36,9 +37,11 @@ Scope {
     readonly property bool popupOnLeftSide: BarPlacement.vertical && !BarPlacement.bottom
     readonly property bool popupOnRightSide: !BarPlacement.vertical || BarPlacement.bottom
 
+    readonly property bool ownedByIsland: Config.options.panelFamily === "ii" && IslandPolicy.ownsPhoneCall
+
     ShellPopupLoader {
         id: popupLoader
-        wanted: PhoneCallService.active && !root.hiddenForThisCall
+        wanted: !root.ownedByIsland && PhoneCallService.active && !root.hiddenForThisCall
 
         sourceComponent: PanelWindow {
             contentItem.LayoutMirroring.enabled: Translation.isRtl

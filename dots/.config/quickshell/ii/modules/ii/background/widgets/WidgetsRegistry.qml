@@ -1160,6 +1160,15 @@ Singleton {
             "configPage": "widgets/DesktopMediaPlayersConfig.qml"
         },
         {
+            "widgetId": "media_lyrics",
+            "name": Translation.tr("Lyrics (2x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/LyricsMediaWidget.qml"),
+            "icon": "lyrics",
+            "description": Translation.tr("Card-less 2x1 synced lyrics widget with smooth wave animations, word-by-word karaoke, and three color variants."),
+            "configPage": "widgets/DesktopMediaLyricsConfig.qml"
+        },
+        {
             "widgetId": "compact_media",
             "family": "media",
             "size": "2x1",
