@@ -98,7 +98,7 @@ PanelWindow {
     readonly property real frontCenterY: win.height - win.cardH / 2 - win.bottomMargin
     readonly property real lift: 46 * win.u
     readonly property int reach: 5 // cards drawn each side of the front one
-    readonly property int imageReach: 2 // only nearby cards decode image data
+    readonly property int imageReach: win.reach // load thumbnails for all cards in the fan
 
     // ── the wallpaper being applied, per target ────────────────────────────
     function currentTargetPath() {
