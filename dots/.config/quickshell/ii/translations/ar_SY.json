@@ -23362,5 +23362,10 @@
   "Audio Preset widget disabled": "ودجت الإعداد الصوتي المسبق معطّل",
   "Add the portrait or the landscape Audio Preset widget in Desktop Widgets settings to use this page.": "أضف ودجت الإعداد الصوتي المسبق العمودي أو الأفقي في إعدادات ودجتات سطح المكتب لاستخدام هذه الصفحة.",
   "Toggle audio effects app": "تبديل تطبيق المؤثرات الصوتية",
-  "Toggle audio effects": "تبديل المؤثرات الصوتية"
+  "Toggle audio effects": "تبديل المؤثرات الصوتية",
+  "Extract all": "استخراج الكل",
+  "Extract %1 selected": "استخراج المحدد (%1)",
+  "Extracted %1 items.": "استُخرج %1 من العناصر.",
+  "Only the first 20000 items are shown.": "تُعرض أول 20000 عنصر فقط.",
+  "This archive can't be read.": "تعذّرت قراءة هذا الأرشيف."
 }

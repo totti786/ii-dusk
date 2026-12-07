@@ -971,6 +971,8 @@ FocusScope {
         }
         if (item.isDir || item.kind === "folder") {
             root.store.navigate(item.path, root.paneIndex);
+        } else if (item.path.startsWith("/") && root.ui.isBrowsableArchive(item.path)) {
+            root.ui.browseArchive(item.path);
         } else {
             // Said first: opening may answer with a message of its own
             root.store.showToast(Translation.tr("Opening “%1”").arg(FileOps.displayName(item)), "open_in_new", "", null);

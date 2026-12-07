@@ -559,6 +559,27 @@ Item {
         root.toast(Translation.tr("Pick a device to send to"), "send_to_mobile");
     }
 
+    function isBrowsableArchive(path: string): bool {
+        return /\.(zip|7z|rar|tar|tgz|tbz2|txz|tzst|tar\.(gz|bz2|xz|zst))$/i.test(path);
+    }
+
+    function browseArchive(path: string): void {
+        const folder = FileOps.dirname(path);
+        root.openDialog(archiveComp, { path: path, dest: folder }, dialog => {
+            dialog.extractedTo.connect(where => FileOps.mutated([where]));
+            dialog.openRequested.connect(file => {
+                if (root.isBrowsableArchive(file))
+                    root.browseArchive(file);
+                else
+                    FileManagerService.openWithDefault(file);
+            });
+            dialog.extractAllRequested.connect(() => {
+                root.closeDialog();
+                FileOps.extract(path, false, folder, "", null);
+            });
+        });
+    }
+
     function openSelection(v: var): void {
         const sel = root.selection(v);
         if (sel.length === 1)
@@ -1348,6 +1369,7 @@ Item {
     Component { id: duComp; DiskUsageDialog {} }
     Component { id: compareComp; CompareDialog {} }
     Component { id: fileDiffComp; FileDiffDialog {} }
+    Component { id: archiveComp; ArchiveDialog {} }
     Component { id: bulkComp; BulkRenameDialog {} }
     Component {
         id: helpComp
