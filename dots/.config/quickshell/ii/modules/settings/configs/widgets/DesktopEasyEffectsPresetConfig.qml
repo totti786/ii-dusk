@@ -45,7 +45,7 @@ ContentPage {
         }
 
         StyledText {
-            text: Translation.tr("EasyEffects Preset Options")
+            text: Translation.tr("Audio Preset Options")
             font.pixelSize: Appearance.font.pixelSize.large
             font.family: Appearance.font.family.title
             color: Appearance.colors.colOnLayer0
@@ -61,8 +61,8 @@ ContentPage {
             anchors.fill: parent
             icon: "graphic_eq"
             shape: MaterialShape.Shape.Circle
-            title: Translation.tr("EasyEffects Preset widget disabled")
-            description: Translation.tr("Add the portrait or the landscape EasyEffects Preset widget in Desktop Widgets settings to use this page.")
+            title: Translation.tr("Audio Preset widget disabled")
+            description: Translation.tr("Add the portrait or the landscape Audio Preset widget in Desktop Widgets settings to use this page.")
         }
     }
 

@@ -917,7 +917,7 @@ Singleton {
             id: "easyEffects",
             tier: "live",
             icon: "graphic_eq",
-            label: "EasyEffects",
+            label: "Audio effects",
             preferredSide: "right",
             canDetach: true,
             settleMs: 0,

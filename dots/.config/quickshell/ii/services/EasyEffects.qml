@@ -25,6 +25,10 @@ import "easyEffects/EasyEffectsLogic.js" as Logic
  * Commands go over EasyEffects' socket (one connection, opened on demand and dropped
  * when idle). Without it (EasyEffects 7, a sandbox that hides it) the command line
  * does the same for loading presets and bypass.
+ *
+ * With `easyEffects.backend` set to "light", EasyEffects is never launched: the same
+ * actions drive scripts/easyeffects/light_engine.py, a PipeWire filter chain that reads
+ * the same preset files. Off there means stopped; it has no bypass.
  */
 Singleton {
     id: root
@@ -38,7 +42,12 @@ Singleton {
     readonly property bool flatpakInstalled: root.flatpakMajor > 0
     readonly property bool bothInstalled: root.nativeInstalled && root.flatpakInstalled
     readonly property bool preferFlatpak: root.options?.preferFlatpak ?? false
-    readonly property bool available: root.nativeInstalled || root.flatpakInstalled
+    readonly property bool nativeAvailable: root.nativeInstalled || root.flatpakInstalled
+    property bool _detected: false
+    /// Picked in the settings, or the only choice because EasyEffects isn't installed.
+    readonly property bool light: (root.options?.backend ?? "easyeffects") === "light" || (root._detected && !root.nativeAvailable)
+    property bool lightInstalled: false
+    readonly property bool available: root.light ? root.lightInstalled : root.nativeAvailable
     readonly property bool isFlatpak: root.flatpakInstalled && (root.preferFlatpak || !root.nativeInstalled)
     readonly property int majorVersion: (root.isFlatpak ? root.flatpakMajor : root.nativeMajor) || 8
     readonly property string flatpakId: "com.github.wwmm.easyeffects"
@@ -65,7 +74,10 @@ Singleton {
 
     // ── Live state ──────────────────────────────────────────────────────
     readonly property bool running: root.available && root._sinkPresent
-    readonly property bool _sinkPresent: Pipewire.nodes.values.some(node => node?.name === "easyeffects_sink")
+    readonly property bool _sinkPresent: {
+        const wanted = root.light ? ["ii_fx_source", "ii_fx_sink"] : ["easyeffects_sink"];
+        return Pipewire.nodes.values.some(node => wanted.includes(node?.name));
+    }
     property bool starting: false
     property bool bypassed: false
     /// Effects are on: EasyEffects runs and is not bypassed. What every on/off surface shows.
@@ -131,7 +143,9 @@ Singleton {
     }
 
     function disable(): void {
-        if (root.running)
+        if (root.light)
+            root.quit();
+        else if (root.running)
             root.setBypass(true);
     }
 
@@ -148,6 +162,10 @@ Singleton {
         root.starting = true;
         root._launchedHere = true;
         startTimeout.restart();
+        if (root.light) {
+            root._light(["start"]);
+            return;
+        }
         const args = root.majorVersion >= 8 ? ["--service-mode", "--hide-window"] : ["--gapplication-service"];
         Quickshell.execDetached(root.isFlatpak ? root.flatpakRun.concat(args) : ["easyeffects"].concat(args));
     }
@@ -155,7 +173,7 @@ Singleton {
     /// Pick the build to use. A running EasyEffects is the other one then, so it is stopped
     /// and the chosen build started once its sink is gone.
     function setPreferFlatpak(on: bool): void {
-        if (!root.options || on === root.preferFlatpak)
+        if (!root.options || root.light || on === root.preferFlatpak)
             return;
         const wasRunning = root.running;
         root.options.preferFlatpak = on;
@@ -165,14 +183,53 @@ Singleton {
         root._job(["pkill", "-x", "easyeffects"], null);
     }
 
+    /// Switches engine, carrying on or off across. The old one is stopped first, so the
+    /// two never filter the same microphone.
+    function setBackend(name: string): void {
+        if (!root.options || name === (root.light ? "light" : "easyeffects"))
+            return;
+        const wasRunning = root.running;
+        root._job(root.light ? ["python3", root.lightScript, "stop"] : ["pkill", "-x", "easyeffects"], () => {
+            root.starting = false;
+            root.bypassed = false;
+            root.inputPreset = "";
+            root.outputPreset = "";
+            root.options.backend = name;
+            root.refreshPresets();
+            if (wasRunning)
+                Qt.callLater(root.start);
+        });
+    }
+
+    readonly property string lightScript: Quickshell.shellPath("scripts/easyeffects/light_engine.py")
+
+    /// Runs the lightweight engine's controller; what it prints on failure is the reason.
+    function _light(args: var, done: var): void {
+        root._job(["python3", root.lightScript].concat(args), (code, text) => {
+            if (code !== 0) {
+                root.starting = false;
+                Quickshell.execDetached(["notify-send", "-a", "Shell", "-i", "dialog-warning",
+                    "Audio effects", String(text).trim() || "The lightweight engine failed."]);
+            }
+            if (done)
+                done(code === 0, text);
+        });
+    }
+
     function quit(): void {
         if (!root.running)
             return;
+        if (root.light) {
+            root._light(["stop"]);
+            return;
+        }
         if (!root._send("quit_app"))
             root._cli(["-q"]);
     }
 
     function openNativeWindow(): void {
+        if (root.light)
+            return;
         if (!root.running) {
             Quickshell.execDetached(root.isFlatpak ? root.flatpakRun : ["easyeffects"]);
             return;
@@ -182,6 +239,13 @@ Singleton {
     }
 
     function setBypass(on: bool): void {
+        if (root.light) {
+            if (on)
+                root.quit();
+            else
+                root.start();
+            return;
+        }
         if (!root.running)
             return;
         root.bypassed = on;
@@ -191,7 +255,10 @@ Singleton {
     }
 
     function toggleBypass(): void {
-        root.setBypass(!root.bypassed);
+        if (root.light)
+            root.toggle();
+        else
+            root.setBypass(!root.bypassed);
     }
 
     /**
@@ -201,6 +268,19 @@ Singleton {
     function loadPreset(name: string, pipeline = "output", announce = false): void {
         if (!root.available || name.length === 0)
             return;
+        if (root.light) {
+            root._light(["load", pipeline, name], ok => {
+                if (!ok)
+                    return;
+                if (pipeline === "input")
+                    root.inputPreset = name;
+                else
+                    root.outputPreset = name;
+                if (announce)
+                    root.announce(name);
+            });
+            return;
+        }
         if (!root.running) {
             root._pendingPreset = { name: name, pipeline: pipeline, announce: announce };
             root.start();
@@ -227,7 +307,7 @@ Singleton {
     function announce(name: string): void {
         if (!(root.options?.osdOnSwitch ?? true))
             return;
-        GlobalStates.osdNoticeRequested(Logic.iconFor(name), "EasyEffects", name);
+        GlobalStates.osdNoticeRequested(Logic.iconFor(name), "Audio effects", name);
     }
 
     // ── Live values (the app's editor) ──────────────────────────────────
@@ -261,6 +341,16 @@ Singleton {
     function refreshState(): void {
         if (!root.running)
             return;
+        if (root.light) {
+            root._job(["python3", root.lightScript, "status"], (code, text) => {
+                if (code !== 0 || !root.light)
+                    return;
+                const state = JSON.parse(text);
+                root.inputPreset = state.inputPreset;
+                root.outputPreset = state.outputPreset;
+            });
+            return;
+        }
         // Bypass answers with a bare digit and no newline, so it always rides in front
         // of a query whose answer ends the line (see _onLine).
         root._send("get_global_bypass", reply => {
@@ -322,6 +412,14 @@ Singleton {
     property int _pendingBypass: -1
 
     onRunningChanged: {
+        if (root.light) {
+            // Nothing supervises the filter, so if it goes without being switched off (a
+            // crash, a PipeWire restart) bring it back. `resume` does nothing after "off".
+            if (root.running)
+                lightRecover.stop();
+            else
+                lightRecover.restart();
+        }
         if (!root.running) {
             root._dropSocket();
             root._socketIndex = 0;
@@ -339,6 +437,15 @@ Singleton {
     }
 
     Timer {
+        id: lightRecover
+        interval: 4000
+        onTriggered: {
+            if (root.light && !root.running)
+                root._light(["resume"]);
+        }
+    }
+
+    Timer {
         id: startSettle
         interval: 1500
         onTriggered: root._onStarted()
@@ -351,6 +458,10 @@ Singleton {
     }
 
     function _onStarted(): void {
+        if (root.light) {
+            root.refreshState();
+            return;
+        }
         if (root._pendingBypass === 0) {
             root._pendingBypass = -1;
             root.setBypass(false);
@@ -391,6 +502,11 @@ Singleton {
 
     property bool _launchedHere: false
     property bool _restartOnSwitch: false
+    // The lightweight engine reads a preset only when it starts.
+    onPresetFileWritten: (pipeline, name) => {
+        if (root.light && root.running && name === (pipeline === "input" ? root.inputPreset : root.outputPreset))
+            root.loadPreset(name, pipeline, false);
+    }
     Component.onCompleted: detectProc.running = true
 
     // Switching the default device switches the preset: the one saved for the new device
@@ -456,7 +572,9 @@ Singleton {
             + "v=$(easyeffects --version 2>/dev/null | grep -o '[0-9]\\+' | head -1); echo \"native ${v:-8}\"; fi; "
             + "if command -v flatpak >/dev/null 2>&1 && flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1; then "
             + "v=$(flatpak info com.github.wwmm.easyeffects 2>/dev/null | awk '/Version:/{print $2}' | cut -d. -f1); "
-            + "echo \"flatpak ${v:-8}\"; fi"]
+            + "echo \"flatpak ${v:-8}\"; fi; "
+            + "for p in /usr/lib/ladspa/librnnoise_ladspa.so /usr/lib*/lv2/lsp-plugins.lv2 /usr/lib*/lv2/calf.lv2; do "
+            + "[ -e \"$p\" ] && { echo light; break; }; done"]
         stdout: StdioCollector {
             onStreamFinished: {
                 for (const line of String(this.text).trim().split("\n")) {
@@ -464,11 +582,25 @@ Singleton {
                     const major = parseInt(parts[1], 10) || 8;
                     if (parts[0] === "native")
                         root.nativeMajor = major;
+                    else if (parts[0] === "light")
+                        root.lightInstalled = true;
                     else if (parts[0] === "flatpak")
                         root.flatpakMajor = major;
                 }
+                root._detected = true;
+                root.seedPresets();
             }
         }
+    }
+
+    /// Copies the shipped presets in, once, never over a file that exists.
+    function seedPresets(): void {
+        root._job(["bash", "-c", "[ -e \"$2/.ii-defaults\" ] && exit 0; for p in input output; do mkdir -p \"$2/$p\"; "
+            + "for f in \"$1/$p\"/*.json; do t=\"$2/$p/${f##*/}\"; [ -e \"$t\" ] || cp \"$f\" \"$t\"; done; done; "
+            + "touch \"$2/.ii-defaults\"", "_", Quickshell.shellPath("defaults/easyeffects"), root.presetsDir], code => {
+            if (code === 0)
+                root.refreshPresets();
+        });
     }
 
     // ── Preset folders ──────────────────────────────────────────────────
@@ -581,7 +713,7 @@ Singleton {
                         const entry = JSON.parse(line.slice(tab + 1));
                         (line.slice(0, tab) === "input" ? input : output).push(entry);
                     } catch (error) {
-                        console.warn("[EasyEffects] Unreadable autoload entry:", error);
+                        console.warn("[audio effects] Unreadable autoload entry:", error);
                     }
                 });
                 root.outputAutoload = output;
@@ -601,7 +733,7 @@ Singleton {
             try {
                 done(JSON.parse(text));
             } catch (error) {
-                console.warn("[EasyEffects] Unreadable preset", name, error);
+                console.warn("[audio effects] Unreadable preset", name, error);
                 done(null);
             }
         });
@@ -623,7 +755,7 @@ Singleton {
                 try {
                     found[line.slice(0, tab)] = JSON.parse(line.slice(tab + 1));
                 } catch (error) {
-                    console.warn("[EasyEffects] Unreadable preset", line.slice(0, tab));
+                    console.warn("[audio effects] Unreadable preset", line.slice(0, tab));
                 }
             });
             done(found);
@@ -705,7 +837,7 @@ Singleton {
     function pickAndImport(done: var): void {
         root._job(["bash", "-c", "if command -v kdialog >/dev/null 2>&1; then "
             + "kdialog --getopenfilename \"$HOME\" '*.json' 2>/dev/null; elif command -v zenity >/dev/null 2>&1; then "
-            + "zenity --file-selection --file-filter='EasyEffects presets | *.json' 2>/dev/null; else exit 3; fi"], (code, text) => {
+            + "zenity --file-selection --file-filter='audio presets | *.json' 2>/dev/null; else exit 3; fi"], (code, text) => {
             const path = String(text).trim();
             if (code === 3 || path.length === 0) {
                 if (done)
@@ -790,6 +922,8 @@ Singleton {
     }
 
     function _cli(args: var): void {
+        if (root.light)
+            return;
         const base = root.isFlatpak ? root.flatpakRun : ["easyeffects"];
         Quickshell.execDetached(base.concat(args));
     }
@@ -834,7 +968,7 @@ Singleton {
      * so the caller can fall back to the command line.
      */
     function _send(line: string, reply: var, prefix: bool): bool {
-        if (!root.running || root._socketFailed) {
+        if (root.light || !root.running || root._socketFailed) {
             if (reply)
                 reply(null);
             return false;
@@ -904,7 +1038,7 @@ Singleton {
             return;
         }
         root._socketFailed = true;
-        console.warn("[EasyEffects] No local socket; falling back to the command line");
+        console.warn("[audio effects] No local socket; falling back to the command line");
         unsent.forEach(line => root._replayOnCli(line));
     }
 
@@ -936,7 +1070,7 @@ Singleton {
         id: replyTimeout
         interval: 2500
         onTriggered: {
-            console.warn("[EasyEffects] Socket stopped answering; reconnecting on the next command");
+            console.warn("[audio effects] Socket stopped answering; reconnecting on the next command");
             root._dropSocket();
         }
     }

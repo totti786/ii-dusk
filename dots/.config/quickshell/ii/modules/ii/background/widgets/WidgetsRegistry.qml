@@ -573,28 +573,28 @@ Singleton {
         },
         {
             "widgetId": "easy_effects_pill",
-            "name": Translation.tr("EasyEffects Pill 1x0.5"),
+            "name": Translation.tr("Audio effects Pill 1x0.5"),
             "category": "System",
             "qmlPath": Qt.resolvedUrl("system/EasyEffectsPillWidget.qml"),
             "icon": "graphic_eq",
-            "description": Translation.tr("1x0.5 system quick toggle pill widget for EasyEffects.")
+            "description": Translation.tr("1x0.5 system quick toggle pill widget for audio effects.")
         },
         {
             "widgetId": "easyeffects_preset_portrait",
-            "name": Translation.tr("EasyEffects Preset (portrait)"),
+            "name": Translation.tr("Audio Preset (portrait)"),
             "category": "System",
             "qmlPath": Qt.resolvedUrl("system/EasyEffectsPresetWidget.qml"),
             "icon": "graphic_eq",
-            "description": Translation.tr("The EasyEffects preset card with a live contour texture: shape, name, effects, and buttons that work. Standing."),
+            "description": Translation.tr("The audio preset card with a live contour texture: shape, name, effects, and buttons that work. Standing."),
             "configPage": "widgets/DesktopEasyEffectsPresetConfig.qml"
         },
         {
             "widgetId": "easyeffects_preset_landscape",
-            "name": Translation.tr("EasyEffects Preset (landscape)"),
+            "name": Translation.tr("Audio Preset (landscape)"),
             "category": "System",
             "qmlPath": Qt.resolvedUrl("system/EasyEffectsPresetWidget.qml"),
             "icon": "graphic_eq",
-            "description": Translation.tr("The EasyEffects preset card with a live contour texture, laid out wide: art on the left, the rest beside it."),
+            "description": Translation.tr("The audio preset card with a live contour texture, laid out wide: art on the left, the rest beside it."),
             "configPage": "widgets/DesktopEasyEffectsPresetConfig.qml"
         },
         {

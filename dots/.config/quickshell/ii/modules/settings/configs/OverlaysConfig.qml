@@ -306,10 +306,10 @@ Item {
                 accent: "tertiary"
                 symbol: "graphic_eq"
                 shape: MaterialShape.Shape.Clover4Leaf
-                title: Translation.tr("EasyEffects")
+                title: Translation.tr("Audio effects")
                 summary: EasyEffects.available
                     ? Translation.tr("Presets, the effect chain and per-device defaults in one window.")
-                    : Translation.tr("EasyEffects isn't installed.")
+                    : Translation.tr("Audio effects aren't installed.")
                 keys: ["Super", "Alt", "E"]
                 canOpen: EasyEffects.available
                 checked: Config.options.easyEffects?.appEnable ?? true

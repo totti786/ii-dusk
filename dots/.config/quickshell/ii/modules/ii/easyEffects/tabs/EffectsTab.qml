@@ -167,7 +167,7 @@ Item {
                             if (root.editor.presetName.length === 0)
                                 return Translation.tr("Load a preset from the Presets tab to see its effects.");
                             if (!EasyEffects.running)
-                                return Translation.tr("EasyEffects isn't running: edits are saved to the file only.");
+                                return Translation.tr("Effects are off: edits are saved to the file only.");
                             return root.chain.length === 1 ? Translation.tr("1 effect")
                                 : Translation.tr("%1 effects, in the order the sound goes through them").arg(root.chain.length);
                         }

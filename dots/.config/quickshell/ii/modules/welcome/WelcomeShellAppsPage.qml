@@ -106,10 +106,10 @@ Item {
             },
             {
                 id: "easyeffects",
-                title: Translation.tr("EasyEffects"),
+                title: Translation.tr("Audio effects"),
                 summary: EasyEffects.available
                     ? Translation.tr("Audio presets & effect chains")
-                    : Translation.tr("EasyEffects isn't installed"),
+                    : Translation.tr("Audio effects aren't installed"),
                 symbol: "graphic_eq",
                 customLogo: "",
                 customLogoFallback: "",

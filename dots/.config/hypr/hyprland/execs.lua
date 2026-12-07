@@ -41,7 +41,9 @@ hl.on("hyprland.start", function()
     hl.exec_cmd(
         "until busctl --user status org.kde.StatusNotifierWatcher >/dev/null 2>&1; do sleep 0.2; done; "
         .. "pf=$(jq -r '.easyEffects.preferFlatpak // false' ~/.config/illogical-impulse/config.json 2>/dev/null); "
-        .. "if flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1 && { [ \"$pf\" = true ] || ! command -v easyeffects >/dev/null 2>&1; }; "
+        .. "if [ \"$(jq -r '.easyEffects.backend // \"\"' ~/.config/illogical-impulse/config.json 2>/dev/null)\" = light ] || { ! command -v easyeffects >/dev/null 2>&1 && ! flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1; }; "
+        .. "then python3 ~/.config/quickshell/ii/scripts/easyeffects/light_engine.py resume; "
+        .. "elif flatpak info com.github.wwmm.easyeffects >/dev/null 2>&1 && { [ \"$pf\" = true ] || ! command -v easyeffects >/dev/null 2>&1; }; "
         .. "then flatpak run --env=TMPDIR=$XDG_RUNTIME_DIR/app/com.github.wwmm.easyeffects com.github.wwmm.easyeffects --hide-window --service-mode; "
         .. "else easyeffects --hide-window --service-mode; fi")
 

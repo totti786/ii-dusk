@@ -92,7 +92,7 @@ Singleton {
         { id: "calculator", name: "Calculator", icon: "calculate", category: "shell", searchable: true, enabled: () => true },
         { id: "quickshare", name: "Quick Share", icon: "send_to_mobile", category: "shell", searchable: true, enabled: () => true },
         { id: "syncplay", name: "Syncplay", icon: "group", category: "shell", searchable: true, enabled: () => true },
-        { id: "easyEffects", name: "EasyEffects", icon: "graphic_eq", category: "shell", searchable: true, enabled: () => Config.options.easyEffects?.appEnable ?? true },
+        { id: "easyEffects", name: "Audio effects", icon: "graphic_eq", category: "shell", searchable: true, enabled: () => Config.options.easyEffects?.appEnable ?? true },
         {
             id: "email",
             name: "Email",

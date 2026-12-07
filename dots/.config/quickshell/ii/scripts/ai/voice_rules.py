@@ -244,7 +244,7 @@ TOGGLE_NAMES = (
 TOGGLE_LABELS = {"wifi": "Wi-Fi", "bluetooth": "Bluetooth", "nightlight": "Night light", "dnd": "Do not disturb",
                  "awake": "Keep awake", "gamemode": "Game mode", "reducemotion": "Reduce motion",
                  "systemsounds": "System sounds", "autodnd": "Auto do not disturb", "osk": "On-screen keyboard",
-                 "screenfilter": "Screen filter", "antiflashbang": "Anti-flashbang", "easyeffects": "EasyEffects",
+                 "screenfilter": "Screen filter", "antiflashbang": "Anti-flashbang", "easyeffects": "Audio effects",
                  "vpn": "VPN", "tailscale": "Tailscale", "quickshare": "Quick Share", "localsend": "LocalSend",
                  "phonewebcam": "Phone webcam", "phonemic": "Phone mic"}
 

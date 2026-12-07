@@ -39,14 +39,19 @@ Singleton {
     function isMultiOutputNode(node) {
         return node.name === root.multiOutputSinkName || node.name.startsWith(`output.${root.multiOutputSinkName}_`)
     }
+    // The lightweight effects filter applies itself to the real mic. Picked as a device
+    // it would listen to the next source instead, so it is never offered.
+    function isEffectsFilterNode(node) {
+        return ["ii_fx_source", "ii_fx_source_in", "ii_fx_sink", "ii_fx_sink_out"].includes(node.name)
+    }
     function appNodes(isSink) {
         return Pipewire.nodes.values.filter((node) => { // Should be list<PwNode> but it breaks ScriptModel
-            return root.correctType(node, isSink) && node.isStream && !root.isMultiOutputNode(node)
+            return root.correctType(node, isSink) && node.isStream && !root.isMultiOutputNode(node) && !root.isEffectsFilterNode(node)
         })
     }
     function devices(isSink) {
         return Pipewire.nodes.values.filter(node => {
-            return root.correctType(node, isSink) && !node.isStream && !root.isMultiOutputNode(node)
+            return root.correctType(node, isSink) && !node.isStream && !root.isMultiOutputNode(node) && !root.isEffectsFilterNode(node)
         })
     }
     readonly property list<var> outputAppNodes: root.appNodes(true)

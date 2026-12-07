@@ -30,7 +30,7 @@ hyprshutdown grim slurp notify-send xdg-open matugen mpv ffmpeg ffprobe yt-dlp m
 
 Packages by area (all installed here unless marked absent):
 
-- **Audio and media:** pipewire, pipewire-audio, wireplumber, libpulse, mpv, ffmpeg, flac, cava, easyeffects, songrec, gstreamer, playerctl, yt-dlp, aria2, qbittorrent-nox, syncplay, stremio-service, obs-studio, gpu-screen-recorder
+- **Audio and media:** pipewire, pipewire-audio, wireplumber, libpulse, mpv, ffmpeg, flac, cava, noise-suppression-for-voice, lsp-plugins-lv2, calf (optional), songrec, gstreamer, playerctl, yt-dlp, aria2, qbittorrent-nox, syncplay, stremio-service, obs-studio, gpu-screen-recorder
 - **Images and documents:** imagemagick, librsvg, resvg, libjxl, poppler, tesseract, loupe, nsxiv, zathura, gnome-epub-thumbnailer, highlight
 - **Desktop:** wl-clipboard, grim, slurp, hyprpicker, hyprshutdown, wtype, ydotool, libnotify, xdg-utils, xdg-user-dirs, kconfig, xsettingsd, xorg-xrdb, fontconfig, gtk3 (gtk-launch), gtk-update-icon-cache, brightnessctl, ddcutil, v4l-utils
 - **Network and devices:** networkmanager-iwd (nmcli), iw, bluez-utils, avahi, tailscale, openssh, sshfs, smbclient, android-tools (adb), scrcpy, droidcam, kdeconnect-minimal, udisks2, fuse3, fprintd, fwupd, cups

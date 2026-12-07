@@ -82,7 +82,7 @@ ColumnLayout {
 
             OsdToggleIconButton {
                 iconText: "graphic_eq"
-                label: EasyEffects.active ? Translation.tr("Disable EasyEffects") : Translation.tr("Enable EasyEffects")
+                label: EasyEffects.active ? Translation.tr("Disable audio effects") : Translation.tr("Enable audio effects")
                 toggled: EasyEffects.active
                 onClicked: {
                     EasyEffects.toggle();

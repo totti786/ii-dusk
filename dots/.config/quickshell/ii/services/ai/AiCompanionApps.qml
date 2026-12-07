@@ -96,7 +96,7 @@ Singleton {
         { id: "quickshare", names: ["quickshare", "share files"], target: "quickshare", openFn: "open",
           argKind: "none", note: "QuickShare" },
         { id: "easyeffects", names: ["easyeffects", "audio effects"], target: "easyeffects", openFn: "open",
-          argFn: "openTab", argKind: "tab", note: "EasyEffects" },
+          argFn: "openTab", argKind: "tab", note: "Audio effects" },
         { id: "games", names: ["games", "game center"], target: "gamecenter", openFn: "open",
           argKind: "none", note: "Games" }
     ]

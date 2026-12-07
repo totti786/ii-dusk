@@ -240,7 +240,7 @@ ContentPage {
 
         ConfigSwitch {
             buttonIcon: "graphic_eq"
-            text: Translation.tr("Show EasyEffects")
+            text: Translation.tr("Show audio effects")
             checked: Config.options.bar.dashboardButton.showEasyEffects
             onCheckedChanged: {
                 Config.options.bar.dashboardButton.showEasyEffects = checked;

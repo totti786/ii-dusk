@@ -855,7 +855,7 @@ fi`]
                         shapeOn: MaterialShape.Shape.Sunny
                         shapeOff: MaterialShape.Shape.Circle
                         title: Translation.tr("PC audio")
-                        summary: Translation.tr("Sinks, per-app volume, and EasyEffects presets")
+                        summary: Translation.tr("Sinks, per-app volume, and audio presets")
                         checked: Config.options.iiTools.audio.enable
                         onToggled: value => Config.options.iiTools.audio.enable = value
                     }

@@ -229,7 +229,7 @@ QtObject {
         osk: {id: "onScreenKeyboard", name: "On-screen keyboard"},
         screenfilter: {id: "screenShader", name: "Screen filter"},
         antiflashbang: {id: "antiFlashbang", name: "Anti-flashbang"},
-        easyeffects: {id: "easyEffects", name: "EasyEffects"},
+        easyeffects: {id: "easyEffects", name: "Audio effects"},
         vpn: {id: "vpn", name: "VPN", ownWords: true},
         tailscale: {id: "tailscale", name: "Tailscale", ownWords: true},
         quickshare: {id: "quickShare", name: "Quick Share", ownWords: true},

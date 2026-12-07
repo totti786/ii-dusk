@@ -1,0 +1,140 @@
+{
+    "output": {
+        "blocklist": [],
+        "plugins_order": [
+            "equalizer#0",
+            "limiter#0"
+        ],
+        "equalizer#0": {
+            "bypass": false,
+            "input-gain": -3,
+            "output-gain": 0,
+            "num-bands": 4,
+            "split-channels": false,
+            "balance": 0,
+            "pitch-left": 0,
+            "pitch-right": 0,
+            "mode": "IIR",
+            "decramp": "Off",
+            "left": {
+                "band0": {
+                    "type": "Hi-pass",
+                    "mode": "RLC (BT)",
+                    "slope": "x2",
+                    "solo": false,
+                    "mute": false,
+                    "gain": 0,
+                    "frequency": 120,
+                    "q": 0.7,
+                    "width": 4
+                },
+                "band1": {
+                    "type": "Bell",
+                    "mode": "RLC (BT)",
+                    "slope": "x1",
+                    "solo": false,
+                    "mute": false,
+                    "gain": -2,
+                    "frequency": 300,
+                    "q": 1,
+                    "width": 4
+                },
+                "band2": {
+                    "type": "Bell",
+                    "mode": "RLC (BT)",
+                    "slope": "x1",
+                    "solo": false,
+                    "mute": false,
+                    "gain": 4,
+                    "frequency": 2500,
+                    "q": 1,
+                    "width": 4
+                },
+                "band3": {
+                    "type": "Hi-shelf",
+                    "mode": "RLC (BT)",
+                    "slope": "x1",
+                    "solo": false,
+                    "mute": false,
+                    "gain": 1,
+                    "frequency": 8000,
+                    "q": 0.7,
+                    "width": 4
+                }
+            },
+            "right": {
+                "band0": {
+                    "type": "Hi-pass",
+                    "mode": "RLC (BT)",
+                    "slope": "x2",
+                    "solo": false,
+                    "mute": false,
+                    "gain": 0,
+                    "frequency": 120,
+                    "q": 0.7,
+                    "width": 4
+                },
+                "band1": {
+                    "type": "Bell",
+                    "mode": "RLC (BT)",
+                    "slope": "x1",
+                    "solo": false,
+                    "mute": false,
+                    "gain": -2,
+                    "frequency": 300,
+                    "q": 1,
+                    "width": 4
+                },
+                "band2": {
+                    "type": "Bell",
+                    "mode": "RLC (BT)",
+                    "slope": "x1",
+                    "solo": false,
+                    "mute": false,
+                    "gain": 4,
+                    "frequency": 2500,
+                    "q": 1,
+                    "width": 4
+                },
+                "band3": {
+                    "type": "Hi-shelf",
+                    "mode": "RLC (BT)",
+                    "slope": "x1",
+                    "solo": false,
+                    "mute": false,
+                    "gain": 1,
+                    "frequency": 8000,
+                    "q": 0.7,
+                    "width": 4
+                }
+            }
+        },
+        "limiter#0": {
+            "bypass": false,
+            "input-gain": 0,
+            "output-gain": 0,
+            "lookahead": 5,
+            "attack": 5,
+            "release": 5,
+            "threshold": -1,
+            "sidechain-preamp": 0,
+            "stereo-link": 100,
+            "alr-attack": 5,
+            "alr-release": 50,
+            "alr-knee": 0,
+            "alr-knee-smooth": -5,
+            "alr": false,
+            "gain-boost": false,
+            "input-to-sidechain": -80.01,
+            "input-to-link": -80.01,
+            "sidechain-to-input": -80.01,
+            "sidechain-to-link": -80.01,
+            "link-to-input": -80.01,
+            "link-to-sidechain": -80.01,
+            "mode": "Herm Thin",
+            "oversampling": "None",
+            "dithering": "None",
+            "sidechain-type": "Internal"
+        }
+    }
+}

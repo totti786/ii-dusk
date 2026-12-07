@@ -20,7 +20,7 @@ Item {
     // The apps Lite does not load unless asked to. Each switch is a key under lite.extras.
     readonly property var extras: [
         { key: "modes", icon: "tune", title: Translation.tr("Modes & routines"), hint: Translation.tr("Super+Alt+Y") },
-        { key: "easyEffects", icon: "graphic_eq", title: Translation.tr("EasyEffects"), hint: Translation.tr("Super+Alt+E") },
+        { key: "easyEffects", icon: "graphic_eq", title: Translation.tr("Audio effects"), hint: Translation.tr("Super+Alt+E") },
         { key: "usage", icon: "bar_chart", title: Translation.tr("Usage"), hint: Translation.tr("Super+Alt+U") },
         { key: "health", icon: "monitor_heart", title: Translation.tr("System health"), hint: Translation.tr("Ctrl+Alt+H") },
         { key: "colorPicker", icon: "colorize", title: Translation.tr("Color picker"), hint: Translation.tr("Super+Shift+C") },

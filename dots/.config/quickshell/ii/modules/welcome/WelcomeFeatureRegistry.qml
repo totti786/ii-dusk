@@ -73,7 +73,7 @@ QtObject {
     }, {
         "id": "easyEffects",
         "page": "system",
-        "titleKey": "EasyEffects",
+        "titleKey": "Audio effects",
         "descriptionKey": "Equalizer, presets and effects for your speakers and your microphone.",
         "icon": "instant_mix",
         "shape": MaterialShape.Shape.Pentagon,

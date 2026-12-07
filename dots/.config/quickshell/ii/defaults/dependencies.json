@@ -352,9 +352,9 @@
         {
             "id": "easyeffects",
             "tier": "optional",
-            "label": "EasyEffects",
+            "label": "Audio effects",
             "description": "Audio presets and the equaliser.",
-            "packages": [{ "name": "easyeffects", "bin": "easyeffects" }]
+            "packages": [{ "name": "noise-suppression-for-voice", "fedora": null }, { "name": "lsp-plugins-lv2" }, { "name": "calf" }]
         },
         {
             "id": "openrgb",

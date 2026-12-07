@@ -1397,7 +1397,7 @@ Scope {
                                                  }
                                                     StyledText {
                                                         id: easyEffectsBtnText
-                                                        text: EasyEffects.active ? Translation.tr("EasyEffects On") : Translation.tr("EasyEffects Off")
+                                                        text: EasyEffects.active ? Translation.tr("Audio effects On") : Translation.tr("Audio effects Off")
                                                         font.pixelSize: Appearance.font.pixelSize.small
                                                         color: easyEffectsBtn.contentColor
                                                         elide: Text.ElideRight
@@ -1415,7 +1415,7 @@ Scope {
 
                                             StyledToolTip {
                                                 id: easyEffectsBtnToolTip
-                                                text: EasyEffects.active ? Translation.tr("EasyEffects On") : Translation.tr("EasyEffects Off")
+                                                text: EasyEffects.active ? Translation.tr("Audio effects On") : Translation.tr("Audio effects Off")
                                                 extraVisibleCondition: !easyEffectsBtnText.visible || easyEffectsBtnText.truncated
                                             }
 

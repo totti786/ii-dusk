@@ -74,7 +74,7 @@ const activities = [
     { id: "systemTray", key: "disableSystemTray", widget: "systemTray", group: "live", icon: "apps", shape: "Puffy",
       label: "System tray", tip: "The tray's programs as a bubble beside the island: its first icon contracted, every program aligned in the card, with the bar tray's activate, context menus and drag-to-pin. Off by default" },
     { id: "easyEffects", key: "disableEasyEffects", widget: "easyEffects", group: "live", icon: "graphic_eq", shape: "Clover8Leaf",
-      label: "EasyEffects", tip: "EasyEffects' preset as a bubble beside the island while it runs: scroll it to switch presets, rest on it for the device's presets, bypass and the app",
+      label: "Audio effects", tip: "The audio preset as a bubble beside the island while it runs: scroll it to switch presets, rest on it for the device's presets, bypass and the app",
       needs: "easyEffects" },
     { id: "gameCenter", key: "disableGameCenter", widget: "gameCenter", group: "live", icon: "sports_esports", shape: "Cookie9Sided",
       label: "Now playing", tip: "A game started from Games, as a bubble beside the island while it runs: how long you have played, and a card with the cover, a button to open Games, and stop" },

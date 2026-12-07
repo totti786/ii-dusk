@@ -299,7 +299,7 @@ Rectangle {
                         symbol: "bubble_chart"
                         shapeKind: MaterialShape.Shape.Cookie12Sided
                         title: Translation.tr("Island bubble")
-                        description: Translation.tr("The preset beside the Dynamic Island while EasyEffects runs: scroll to switch, rest on it for more")
+                        description: Translation.tr("The preset beside the Dynamic Island while effects are on: scroll to switch, rest on it for more")
                         toggle: true
                         checked: root.islandBubble
                         onToggled: checked => root.setIslandBubble(checked)
@@ -317,6 +317,28 @@ Rectangle {
                     title: Translation.tr("Editor")
                     symbol: "instant_mix"
                     shapeKind: MaterialShape.Shape.Clover4Leaf
+
+                    EasyEffectsSettingRow {
+                        visible: EasyEffects.nativeAvailable
+                        symbol: "memory"
+                        shapeKind: MaterialShape.Shape.Cookie9Sided
+                        title: Translation.tr("Engine")
+                        description: EasyEffects.light
+                            ? Translation.tr("A PipeWire filter that uses far less memory. Some effects are not available, and a preset that needs one is refused.")
+                            : Translation.tr("Every effect. Lightweight uses far less memory but covers fewer of them.")
+
+                        EasyEffectsFilterChip {
+                            label: Translation.tr("EasyEffects")
+                            selected: !EasyEffects.light
+                            onTriggered: EasyEffects.setBackend("easyeffects")
+                        }
+
+                        EasyEffectsFilterChip {
+                            label: Translation.tr("Lightweight")
+                            selected: EasyEffects.light
+                            onTriggered: EasyEffects.setBackend("light")
+                        }
+                    }
 
                     EasyEffectsSettingRow {
                         symbol: "hearing"
@@ -351,7 +373,7 @@ Rectangle {
                 }
 
                 Section {
-                    title: Translation.tr("EasyEffects")
+                    title: Translation.tr("Audio effects")
                     symbol: "graphic_eq"
                     shapeKind: MaterialShape.Shape.Cookie12Sided
 
@@ -380,7 +402,7 @@ Rectangle {
                         shapeKind: MaterialShape.Shape.Flower
                         title: EasyEffects.running ? Translation.tr("Running") : Translation.tr("Not running")
                         description: EasyEffects.available
-                            ? `${EasyEffects.isFlatpak ? "Flatpak" : Translation.tr("Native")} · EasyEffects ${EasyEffects.majorVersion} · ${EasyEffects.presetsDir}`
+                            ? (EasyEffects.light ? Translation.tr("Lightweight") : `${EasyEffects.isFlatpak ? "Flatpak" : Translation.tr("Native")} · EasyEffects ${EasyEffects.majorVersion}`) + ` · ${EasyEffects.presetsDir}`
                             : Translation.tr("Not installed")
 
                         EasyEffectsButton {

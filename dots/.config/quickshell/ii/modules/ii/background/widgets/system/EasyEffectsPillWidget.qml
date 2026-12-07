@@ -81,7 +81,7 @@ AbstractBackgroundWidget {
             anchors.right: parent.right
             anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
-            text: Translation.tr("EasyEffects")
+            text: Translation.tr("Audio effects")
             font.pixelSize: 24
             font.weight: Font.Bold
             color: root.contentColor

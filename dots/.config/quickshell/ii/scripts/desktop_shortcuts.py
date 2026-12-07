@@ -168,7 +168,7 @@ SHELL_APPS = {
     "gallery": {"name": "Gallery", "icon": "material:photo_library", "exec": "qs -c ii ipc call gallery open"},
     "clock": {"name": "Clock", "icon": "material:alarm", "exec": "qs -c ii ipc call clock open"},
     "notes": {"name": "Notes", "icon": "material:note_stack", "exec": "qs -c ii ipc call notes open"},
-    "easyeffects": {"name": "EasyEffects", "icon": "material:graphic_eq", "exec": "qs -c ii ipc call easyEffects open"},
+    "easyeffects": {"name": "Audio effects", "icon": "material:graphic_eq", "exec": "qs -c ii ipc call easyEffects open"},
     "email": {"name": "Email", "icon": "material:mail", "exec": "qs -c ii ipc call email open"},
     "calendar": {"name": "Calendar", "icon": "material:calendar_month", "exec": "qs -c ii ipc call calendar open"},
     "usage": {"name": "App Usage", "icon": "material:bar_chart", "exec": "qs -c ii ipc call usage open"},

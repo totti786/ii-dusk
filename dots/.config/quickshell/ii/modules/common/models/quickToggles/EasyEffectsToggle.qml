@@ -7,7 +7,7 @@ import qs.modules.common.functions
 import qs.modules.common.widgets
 
 QuickToggleModel {
-    name: Translation.tr("EasyEffects")
+    name: Translation.tr("Audio effects")
     statusText: {
         if (!EasyEffects.running)
             return EasyEffects.starting ? Translation.tr("Starting…") : Translation.tr("Off");
@@ -25,5 +25,5 @@ QuickToggleModel {
         EasyEffects.toggle()
     }
 
-    tooltipText: Translation.tr("EasyEffects | Right-click for presets")
+    tooltipText: Translation.tr("Audio effects | Right-click for presets")
 }

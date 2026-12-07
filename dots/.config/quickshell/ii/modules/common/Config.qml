@@ -8072,6 +8072,9 @@ Singleton {
                 // Which build to run when both are installed: the distro package (false) or
                 // the Flatpak. Also read by the Hyprland autostart (hyprland/execs.lua).
                 property bool preferFlatpak: false
+                // "easyeffects", or "light": a PipeWire filter chain (noise reduction only so
+                // far) that never starts EasyEffects. Also read by hyprland/execs.lua.
+                property string backend: "easyeffects"
                 property string startTab: "last" // "last" | "presets" | "effects" | "devices"
                 // What the quick switchers cycle: "device" keeps to the family of the output
                 // device's default preset ("A50 · Music" -> every "A50 · …"), "all" is every preset.

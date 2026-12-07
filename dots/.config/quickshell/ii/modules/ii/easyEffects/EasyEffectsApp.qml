@@ -80,29 +80,29 @@ Scope {
 
     GlobalShortcut {
         name: "easyEffectsToggle"
-        description: "Toggles the EasyEffects app"
+        description: "Toggles the audio effects app"
         onPressed: root.requestToggle()
     }
 
     GlobalShortcut {
         name: "easyEffectsNextPreset"
-        description: "Switches to the next EasyEffects preset for the output device"
+        description: "Switches to the next audio preset for the output device"
         onPressed: EasyEffects.cyclePreset(1)
     }
 
     GlobalShortcut {
         name: "easyEffectsPreviousPreset"
-        description: "Switches to the previous EasyEffects preset for the output device"
+        description: "Switches to the previous audio preset for the output device"
         onPressed: EasyEffects.cyclePreset(-1)
     }
 
     GlobalShortcut {
         name: "easyEffectsBypassToggle"
-        description: "Turns EasyEffects' effects off or back on"
+        description: "Turns the audio effects off or back on"
         onPressed: {
             EasyEffects.toggle();
             GlobalStates.osdPillRequested("graphic_eq", EasyEffects.active
-                ? Translation.tr("EasyEffects off") : Translation.tr("EasyEffects on"),
+                ? Translation.tr("Audio effects off") : Translation.tr("Audio effects on"),
                 EasyEffects.active ? "off" : "on");
         }
     }
@@ -142,6 +142,12 @@ Scope {
 
         function previous(): void {
             EasyEffects.cyclePreset(-1);
+        }
+
+        /// easyeffects | light
+        function engine(name: string): void {
+            if (name === "easyeffects" || name === "light")
+                EasyEffects.setBackend(name);
         }
 
         /// on | off | toggle: "on" turns the effects off (bypass on).

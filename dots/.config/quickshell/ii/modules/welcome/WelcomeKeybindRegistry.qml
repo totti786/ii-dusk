@@ -122,9 +122,9 @@ QtObject {
         "matchers": ["Shell: Toggle System Health"]
     }, {
         "id": "easyEffects",
-        "labelKey": "EasyEffects",
+        "labelKey": "Audio effects",
         "icon": "instant_mix",
-        "matchers": ["Shell: Toggle EasyEffects"]
+        "matchers": ["Shell: Toggle audio effects"]
     }]
 
     readonly property var actions: [...everydayActions, ...exploreActions, ...featureActions]

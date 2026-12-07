@@ -184,7 +184,7 @@ Item {
             if (noPicker)
                 return root.say(Translation.tr("Install kdialog or zenity to pick a file"));
             if (name.length > 0 || ok)
-                root.say(ok ? Translation.tr("Imported \"%1\"").arg(name) : Translation.tr("That file isn't an EasyEffects preset"));
+                root.say(ok ? Translation.tr("Imported \"%1\"").arg(name) : Translation.tr("That file isn't an audio preset"));
             EasyEffects.refreshPresets();
         });
     }

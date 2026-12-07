@@ -243,7 +243,7 @@ ColumnLayout {
 
             ConfigSwitch {
                 buttonIcon: "graphic_eq"
-                text: Translation.tr("EasyEffects")
+                text: Translation.tr("Audio effects")
                 visible: (Config.options.bar.floatingNotch.enable || Config.options.bar.floatingNotch.centerInBar) && EasyEffects.available
                 checked: !(Config.options.bar.floatingNotch.disableEasyEffects ?? false)
                 onCheckedChanged: {
@@ -251,7 +251,7 @@ ColumnLayout {
                     if (Config.options.dynamicIsland?.widgets?.easyEffects)
                         Config.options.dynamicIsland.widgets.easyEffects.enable = checked;
                 }
-                StyledToolTip { text: Translation.tr("EasyEffects' preset as a bubble beside the island while it runs: scroll it to switch presets, rest on it for the device's presets, bypass and the app") }
+                StyledToolTip { text: Translation.tr("The audio preset as a bubble beside the island while it runs: scroll it to switch presets, rest on it for the device's presets, bypass and the app") }
             }
 
             ConfigSwitch {

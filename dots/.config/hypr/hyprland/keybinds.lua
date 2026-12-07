@@ -89,7 +89,7 @@ hl.bind("SUPER + ALT + T", hl.dsp.global("quickshell:clockToggle"), { descriptio
 hl.bind("SUPER + ALT + G", hl.dsp.global("quickshell:panadoroToggle"), { description = "Panadoro: Toggle habits, tasks and focus" })
 --##! Modules
 --##! Overlays
-hl.bind("SUPER + ALT + E", hl.dsp.global("quickshell:easyEffectsToggle"), { description = "Shell: Toggle EasyEffects" })
+hl.bind("SUPER + ALT + E", hl.dsp.global("quickshell:easyEffectsToggle"), { description = "Shell: Toggle audio effects" })
 --##! Modules
 --##! Bar & panels
 hl.bind("SUPER + U", hl.dsp.global("quickshell:sidebarLeftToggle"), { description = "Shell: Toggle left sidebar" })

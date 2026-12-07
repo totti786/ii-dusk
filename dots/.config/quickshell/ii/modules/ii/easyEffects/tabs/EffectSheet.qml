@@ -164,13 +164,14 @@ EasyEffectsSheet {
         StyledText {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: Translation.tr("This effect is newer than the shell's editor. Its settings are edited in EasyEffects' own window.")
+            text: EasyEffects.light ? Translation.tr("The shell's editor doesn't cover this effect yet.") : Translation.tr("This effect is newer than the shell's editor. Its settings are edited in EasyEffects' own window.")
             font.pixelSize: EasyEffectsStyle.textNormal
             color: EasyEffectsStyle.colOnSurfaceVariant
         }
 
         EasyEffectsButton {
             symbol: "filter_none"
+            visible: !EasyEffects.light
             label: Translation.tr("Open EasyEffects")
             onClicked: EasyEffects.openNativeWindow()
         }

@@ -141,7 +141,7 @@ Item {
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        text: Translation.tr("EasyEffects loads a device's preset whenever that device becomes the default. The quick switchers offer presets from the same family.")
+                        text: Translation.tr("A device's preset loads whenever that device becomes the default. The quick switchers offer presets from the same family.")
                         font.pixelSize: EasyEffectsStyle.textNormal
                         color: EasyEffectsStyle.colOnTertiaryContainer
                         opacity: EasyEffectsStyle.opacityBannerText

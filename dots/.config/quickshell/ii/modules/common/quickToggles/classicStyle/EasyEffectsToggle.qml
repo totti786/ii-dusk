@@ -22,7 +22,7 @@ QuickToggleButton {
 
     StyledToolTip {
         text: EasyEffects.running && EasyEffects.outputPreset.length > 0
-            ? Translation.tr("EasyEffects: %1 | Right-click for presets").arg(EasyEffects.outputPreset)
-            : Translation.tr("EasyEffects | Right-click for presets")
+            ? Translation.tr("Audio effects: %1 | Right-click for presets").arg(EasyEffects.outputPreset)
+            : Translation.tr("Audio effects | Right-click for presets")
     }
 }

@@ -356,7 +356,7 @@ Singleton {
         {
             id: "easyeffects_indicator",
             icon: "graphic_eq",
-            title: "EasyEffects preset",
+            title: "Audio preset",
             configPage: "IndicatorsConfig.qml"
         },
         {

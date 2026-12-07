@@ -81,7 +81,9 @@ GROUPS = [
         ("wtype", "cmd", "wtype", "wtype", False, "Typing text"),
         ("fprintd", "cmd", "fprintd-verify", "fprintd", False, "Fingerprint unlock"),
         ("udisksctl", "cmd", "udisksctl", "udisks2", False, "Removable drives"),
-        ("easyeffects", "cmd", "easyeffects", "easyeffects", False, "Audio effects"),
+        ("noise-suppression", "pkg", "noise-suppression-for-voice", "noise-suppression-for-voice", False, "Lightweight microphone noise reduction"),
+        ("lsp-plugins", "pkg", "lsp-plugins-lv2", "lsp-plugins-lv2", False, "Equaliser and dynamics effects"),
+        ("calf", "pkg", "calf", "calf", False, "Bass, reverb and stereo effects"),
     ]),
     ("media", "Media and files", [
         ("mpv", "cmd", "mpv", "mpv", True, "Playback everywhere"),

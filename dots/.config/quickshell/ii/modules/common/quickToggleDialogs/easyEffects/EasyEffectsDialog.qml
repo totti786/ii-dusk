@@ -39,7 +39,7 @@ WindowDialog {
 
         WindowDialogTitle {
             Layout.fillWidth: true
-            text: Translation.tr("EasyEffects")
+            text: Translation.tr("Audio effects")
         }
 
         StyledSwitch {
@@ -56,9 +56,9 @@ WindowDialog {
         Layout.topMargin: -8
         text: {
             if (!EasyEffects.available)
-                return Translation.tr("EasyEffects isn't installed.");
+                return Translation.tr("Audio effects aren't installed.");
             if (EasyEffects.starting)
-                return Translation.tr("Starting EasyEffects…");
+                return Translation.tr("Starting effects…");
             if (!EasyEffects.running)
                 return Translation.tr("Not running. Pick a preset to start it with that preset.");
             const preset = EasyEffects.outputPreset.length > 0 ? EasyEffects.outputPreset : Translation.tr("no preset");
@@ -189,7 +189,7 @@ WindowDialog {
                 visible: root.presets.length === 0
                 wrapMode: Text.WordWrap
                 horizontalAlignment: Text.AlignHCenter
-                text: Translation.tr("No presets yet. Create them in the EasyEffects app.")
+                text: Translation.tr("No presets yet.")
                 font.pixelSize: Appearance.font.pixelSize.small
                 color: Appearance.colors.colSubtext
             }

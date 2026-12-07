@@ -272,13 +272,44 @@ def build(source):
     return table
 
 
+# Effects Easy Effects runs as a stereo LV2 plugin, every port bound by one macro each.
+ENGINE_PLUGINS = ["compressor", "expander", "gate", "limiter", "filter", "delay", "loudness", "equalizer",
+                  "bass_enhancer", "exciter", "deesser", "reverb", "crusher", "stereo_tools"]
+BIND_RE = re.compile(r'BIND_LV2_PORT(_DB|_INVERTED_BOOL)?\(\s*"(\w+)"\s*,\s*(\w+)\s*,[^;]*?(?:,\s*(true|false)\s*)?\);')
+BAND_BIND_RE = re.compile(r'BIND_BANDS_PROPERTY(_DB)?\(\s*settings_(\w+)\s*,\s*(\w+)\s*,\s*(\w+)')
+
+
+def engine_map(source):
+    """Which plugin port each setting drives, for light_engine.py."""
+    result = {}
+    for plugin in ENGINE_PLUGINS:
+        cpp = source.read(f"src/{plugin}.cpp")
+        uri = re.search(r'lv2_plugin_uri = "([^"]+)"', cpp).group(1)
+        ports = []
+        for kind, port, prop, floor in BIND_RE.findall(cpp):
+            convert = {"_DB": "db_floor" if floor == "true" else "db", "_INVERTED_BOOL": "invert"}.get(kind, "")
+            ports.append([port, prop, convert])
+        entry = {"uri": uri, "ports": ports}
+        bands = [[channel, prefix, key.lower(), "db" if db else ""] for db, channel, prefix, key in BAND_BIND_RE.findall(cpp)]
+        if bands:
+            entry["bandPorts"] = bands
+        result[plugin] = entry
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tag", default="v8.3.0")
     parser.add_argument("--source", help="local Easy Effects checkout")
     parser.add_argument("--out", default=str(DEFAULT_OUT))
+    parser.add_argument("--engine-out", help="only write the lightweight engine's port map here")
     args = parser.parse_args()
 
+    if args.engine_out:
+        mapping = engine_map(Source(args.tag, args.source))
+        Path(args.engine_out).write_text(json.dumps(mapping, separators=(",", ":")) + "\n")
+        print(f"wrote {args.engine_out} ({len(mapping)} effects)")
+        return
     table = build(Source(args.tag, args.source))
     version = args.tag.lstrip("v")
     # One effect per line: small, and a regenerated table still diffs by effect.

@@ -196,7 +196,7 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
-                brandTitle: "EasyEffects"
+                brandTitle: "Audio effects"
                 brandSymbol: "graphic_eq"
                 canToggle: root.canExpandRail
                 onToggleRequested: root.appState.railExpanded = !root.appState.railExpanded
@@ -205,7 +205,7 @@ FocusScope {
                 currentTab: root.currentTab
                 expanded: root.railExpanded
                 settingsOpen: root.settingsOpen
-                settingsTooltip: Translation.tr("EasyEffects settings")
+                settingsTooltip: Translation.tr("Audio effects settings")
                 badges: root.badges
                 onSelected: tabId => root.selectTab(tabId)
                 onSettingsRequested: root.toggleSettings()
@@ -222,15 +222,15 @@ FocusScope {
 
                 EasyEffectsTopBar {
                     Layout.fillWidth: true
-                    title: root.settingsOpen ? Translation.tr("EasyEffects settings")
+                    title: root.settingsOpen ? Translation.tr("Audio effects settings")
                         : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
                     subtitle: {
                         if (root.settingsOpen)
                             return "";
                         if (!EasyEffects.available)
-                            return Translation.tr("EasyEffects isn't installed");
+                            return Translation.tr("Audio effects aren't installed");
                         if (!EasyEffects.running)
-                            return EasyEffects.starting ? Translation.tr("Starting EasyEffects…") : Translation.tr("EasyEffects isn't running");
+                            return EasyEffects.starting ? Translation.tr("Starting effects…") : Translation.tr("Effects are off");
                         const device = deviceView.label;
                         const preset = editor.presetName.length > 0 ? editor.presetName : Translation.tr("no preset");
                         return `${device} · ${preset}${EasyEffects.bypassed && deviceView.isCurrent ? " · " + Translation.tr("bypassed") : ""}`;
@@ -341,7 +341,7 @@ FocusScope {
                     }
 
                     EasyEffectsButton {
-                        visible: EasyEffects.available
+                        visible: EasyEffects.available && !EasyEffects.light
                         iconOnly: true
                         symbol: "filter_none"
                         label: Translation.tr("Open EasyEffects' own window")
@@ -430,7 +430,7 @@ FocusScope {
             ClockEmptyState {
                 anchors.centerIn: parent
                 symbol: "graphic_eq"
-                title: Translation.tr("EasyEffects isn't installed")
+                title: Translation.tr("Audio effects aren't installed")
                 subtitle: Translation.tr("Install EasyEffects (the easyeffects package or the Flathub app) to use presets and effects here.")
             }
         }

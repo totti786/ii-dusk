@@ -836,7 +836,7 @@ QtObject {
             revert: was => { Config.options.sounds.monoAudio = !!was; }
         },
         easyEffects: {
-            id: "easyEffects", category: "sound", label: "EasyEffects", icon: "equalizer",
+            id: "easyEffects", category: "sound", label: "Audio effects", icon: "equalizer",
             editor: "switch", volatile: false,
             available: () => EasyEffects.available,
             read: () => EasyEffects.active,

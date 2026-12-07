@@ -79,7 +79,7 @@ AbstractBackgroundWidget {
         showButtons: root.options.showButtons ?? true
 
         onEditRequested: {
-            if (Config.options.easyEffects?.appEnable ?? true)
+            if ((Config.options.easyEffects?.appEnable ?? true) || EasyEffects.light)
                 GlobalStates.openEasyEffectsApp("effects");
             else
                 EasyEffects.openNativeWindow();

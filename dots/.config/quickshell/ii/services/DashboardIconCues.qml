@@ -144,7 +144,7 @@ Singleton {
         },
         {
             channel: "easyeffects",
-            title: "EasyEffects",
+            title: "Audio effects",
             icon: "graphic_eq",
             cues: [
                 { name: "on", label: "Effects on" },

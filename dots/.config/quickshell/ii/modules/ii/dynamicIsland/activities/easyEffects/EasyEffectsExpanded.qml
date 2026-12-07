@@ -170,7 +170,7 @@ Item {
             Layout.fillWidth: true
             visible: root.presets.length === 0
             wrapMode: Text.WordWrap
-            text: Translation.tr("No presets yet. Create one in the EasyEffects app.")
+            text: Translation.tr("No presets yet.")
             font.pixelSize: Appearance.font.pixelSize.small
             color: Appearance.colors.colSubtext
         }
