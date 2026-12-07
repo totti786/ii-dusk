@@ -33,7 +33,8 @@ FocusScope {
     readonly property bool hasChanges: jellyfinChanged || changedAddons.length > 0
         || [pathAnime, pathShows, pathMovies, speed, autoFetch, alClientId, alAuto, alAddMissing,
             alRewatch, alComplete, alDates, streamHls, streamStremio, streamPrefer, streamAsk,
-            streamQuality, animeDownloadQuality, loadAhead, keepStreams, streamCacheLimit].some(field => field.changed)
+            streamKorean, streamArabic, streamQuality, animeDownloadQuality, loadAhead,
+            syncplayDownloads, keepStreams, streamCacheLimit].some(field => field.changed)
     readonly property string sourceMessage: sourceError ? Translation.tr("Could not read the add-ons.")
         : addonRows.length > 0 && s.addons === undefined ? Translation.tr("This Mediator backend does not support add-on switches.")
         : addonRows.length > 0 ? ""
@@ -97,6 +98,7 @@ FocusScope {
         streamQuality.original = streamQuality.value = st.quality ?? "best";
         animeDownloadQuality.original = animeDownloadQuality.value = Config.options.mediator.animeDownloadQuality ?? "1080";
         loadAhead.original = loadAhead.value = root.s.playback?.load_ahead ?? "everything";
+        syncplayDownloads.original = syncplayDownloads.checked = root.s.playback?.syncplay_downloads ?? true;
         keepStreams.original = keepStreams.checked = root.s.playback?.keep_streams ?? false;
         streamCacheLimit.original = streamCacheLimit.text = String(root.s.playback?.stream_cache_gib ?? 2);
         root.disabledAddons = root.savedDisabledAddons.slice();
@@ -134,6 +136,7 @@ FocusScope {
         if (streamArabic.changed) p["streaming.arabic"] = streamArabic.checked;
         if (streamQuality.changed) p["streaming.quality"] = streamQuality.value;
         if (loadAhead.changed) p["playback.load_ahead"] = loadAhead.value;
+        if (syncplayDownloads.changed) p["playback.syncplay_downloads"] = syncplayDownloads.checked;
         if (keepStreams.changed) p["playback.keep_streams"] = keepStreams.checked;
         if (streamCacheLimit.changed) p["playback.stream_cache_gib"] = streamCacheLimit.text;
         for (const name of root.changedAddons)
@@ -494,6 +497,11 @@ FocusScope {
                         if (MediatorService.watchTogether !== checked)
                             MediatorService.watchTogether = checked;
                     }
+                }
+                SettingsToggle {
+                    id: syncplayDownloads
+                    label: Translation.tr("Play downloads in Watch Together")
+                    hint: Translation.tr("Plays a downloaded episode from disk instead of streaming it. A friend needs the same file name to join; turn this off when they only have the stream.")
                 }
             }
 

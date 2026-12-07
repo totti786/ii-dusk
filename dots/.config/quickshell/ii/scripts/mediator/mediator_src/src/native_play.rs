@@ -242,11 +242,11 @@ fn run(cfg: &Config, ep: &Endpoints, provider_id: &str, episode_id: &str, o: &Op
     let cache_quality = if is_stremio { wanted.lock().unwrap().clone() }
         else if o.quality.is_empty() { "best".into() } else { o.quality.clone() };
     // A downloaded episode is played from disk: at the start, queued behind another, or switched
-    // to. Not for a Syncplay room, whose other members cannot open our files, and not over a
-    // stream picked by hand.
+    // to. In a Syncplay room only when playback.syncplay_downloads is on (members match files by
+    // name, so a friend without the file cannot join), and not over a stream picked by hand.
     let downloaded = |eid: &str| -> Option<(Vec<Value>, Value, Source)> {
         let picked = is_stremio && stremio::recall(provider_id, eid).is_some_and(|s| s["chosen"] == true);
-        if cfg.player == "syncplay" || picked {
+        if (cfg.player == "syncplay" && !cfg.syncplay_downloads) || picked {
             return None;
         }
         let has = |state: &Value| state["show_id"] == *provider_id && state["episodes"].as_array().is_some_and(|l| l.iter().any(|e| e["id"] == eid));

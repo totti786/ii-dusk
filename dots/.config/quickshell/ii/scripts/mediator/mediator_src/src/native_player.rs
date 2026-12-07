@@ -113,6 +113,11 @@ fn room_keys(control: &str, sock: &str, done: &AtomicBool, goto: &Mutex<Option<S
     }
 }
 
+/// How an item is named in the room's playlist (see `room_add`).
+fn room_entry(url: &str) -> String {
+    player::syncplay_playlist_entry(url)
+}
+
 fn room_state(path: &str) -> Option<(RoomList, bool)> {
     let v = room_call(path, &json!({"cmd": "state"}), "state")?;
     let items = v["playlist"]["items"].as_array()?.iter().filter_map(|i| i.as_str().map(String::from)).collect();
@@ -122,8 +127,11 @@ fn room_state(path: &str) -> Option<(RoomList, bool)> {
 
 /// Adds a link to the room's playlist, vouching for its host (a stream host changes from one
 /// episode to the next, and Syncplay will not switch to an untrusted one).
+///
+/// A local file goes in by its bare name: Syncplay identifies files by name in each member's own
+/// media directories, and a full path would leak ours and match nothing for anyone else.
 fn room_add(path: &str, url: &str) -> bool {
-    room_call(path, &json!({"cmd": "playlist-add", "item": url, "trust": true, "id": 1}), "ack")
+    room_call(path, &json!({"cmd": "playlist-add", "item": room_entry(url), "trust": true, "id": 1}), "ack")
         .map(|v| v["ok"] == true)
         .unwrap_or(false)
 }
@@ -344,6 +352,9 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
     let mut cmd: Vec<String>;
     if let Some(sp) = &o.syncplay {
         flags.retain(|f| f != "--no-terminal"); // syncplay starts mpv itself, as it does for local files
+        // syncplay indexes into every option value and crashes on an empty one (a local file has no
+        // referer), which leaves the room with no player at all
+        flags.retain(|f| !f.ends_with('='));
         // Keep --load-scripts=no and still load uosc/thumbfast. syncplay keeps its mpv options in a
         // dict keyed by option name and always sets "script" to its own syncplayintf.lua, so a
         // `--script=` of ours would replace it; list options also take -append, -add and -pre.
@@ -546,7 +557,7 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
                     if room.items.is_empty() {
                         // The one playing goes in first, so adding the next does not switch to it
                         if room_add(&control, &first) {
-                            ours.insert(first.clone());
+                            ours.insert(room_entry(&first));
                         }
                         nap(1.0);
                         continue;
@@ -556,14 +567,14 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
                     let wanted = goto.lock().unwrap().take();
                     if let Some(target) = wanted {
                         let known = by_url.lock().unwrap().iter().find(|(_, v)| v.0 == target).map(|(u, _)| u.clone());
-                        let url = match known.filter(|u| room.items.contains(u)) {
+                        let url = match known.filter(|u| room.items.contains(&room_entry(u))) {
                             Some(u) => Some(u),
                             None => match resolve_next(&target) {
                                 Ok((ep, src)) => {
                                     let l = label(name, &ep);
                                     by_url.lock().unwrap().insert(src.url.clone(), (target.clone(), ep, l));
                                     if room_add(&control, &src.url) {
-                                        ours.insert(src.url.clone());
+                                        ours.insert(room_entry(&src.url));
                                         Some(src.url)
                                     } else {
                                         None
@@ -573,12 +584,12 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
                             },
                         };
                         if let (Some(url), Some((fresh, _))) = (url, room_state(&control)) {
-                            if let Some(i) = fresh.items.iter().position(|x| *x == url) {
+                            if let Some(i) = fresh.items.iter().position(|x| *x == room_entry(&url)) {
                                 room_play(&control, i);
-                                if !room.items.contains(&url) {
+                                if !room.items.contains(&room_entry(&url)) {
                                     // what follows the jump is fed from here on
                                     let held: HashSet<String> = by_url.lock().unwrap().iter()
-                                        .filter(|(u, _)| fresh.items.contains(*u)).map(|(_, v)| v.0.clone()).collect();
+                                        .filter(|(u, _)| fresh.items.contains(&room_entry(u))).map(|(_, v)| v.0.clone()).collect();
                                     let after = order.iter().position(|x| *x == target).map(|p| p + 1).unwrap_or(order.len());
                                     pending = order[after.min(order.len())..].iter().filter(|e| !held.contains(*e)).cloned().collect();
                                 }
@@ -591,7 +602,7 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
                         nap(2.0);
                         continue;
                     }
-                    if ours.is_empty() && !room.items.contains(&first) {
+                    if ours.is_empty() && !room.items.contains(&room_entry(&first)) {
                         return; // the room already has someone else's list: leave it alone
                     }
                     if !room.items.last().map(|l| ours.contains(l)).unwrap_or(false) {
@@ -609,7 +620,7 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
                     // Known before it is added, so that an advance is recognised whoever causes it
                     by_url.lock().unwrap().insert(src.url.clone(), (eid, ep, ep_label));
                     if room_add(&control, &src.url) {
-                        ours.insert(src.url.clone());
+                        ours.insert(room_entry(&src.url));
                     } else {
                         return;
                     }

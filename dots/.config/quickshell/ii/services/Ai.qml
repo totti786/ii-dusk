@@ -6664,7 +6664,7 @@ Singleton {
         const setting = String(call.args?.setting ?? "");
         const raw = String(call.args?.value ?? "").trim();
         const allowed = {
-            "playback.speed": "number", "playback.keep_streams": "boolean", "playback.stream_cache_gib": "number",
+            "playback.speed": "number", "playback.keep_streams": "boolean", "playback.syncplay_downloads": "boolean", "playback.stream_cache_gib": "number",
             "playback.load_ahead": "string", "streaming.quality": "string", "streaming.hls": "boolean",
             "streaming.stremio": "boolean", "streaming.prefer_stremio": "boolean",
             "streaming.ask_before_torrent": "boolean", "session.watch_together": "boolean"

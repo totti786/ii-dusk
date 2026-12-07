@@ -141,6 +141,8 @@ pub struct Config {
     /// one of `LOAD_AHEAD`
     pub load_ahead: String,
     pub keep_streams: bool,
+    /// Watch Together plays a finished download from disk instead of streaming it
+    pub syncplay_downloads: bool,
     pub stream_cache_gib: f64,
     pub auto_fetch: bool,
 }
@@ -157,6 +159,7 @@ impl Default for Config {
             finish_tail: 120.0,
             load_ahead: "everything".into(),
             keep_streams: false,
+            syncplay_downloads: true,
             stream_cache_gib: 2.0,
             picker: "auto".into(),
             player: "mpv".into(),
@@ -256,6 +259,7 @@ pub fn parse(text: &str) -> Config {
     c.finish_ratio = f(pb, "finish_ratio", c.finish_ratio);
     c.finish_tail = f(pb, "finish_tail", c.finish_tail);
     c.load_ahead = Some(s(pb, "load_ahead", "")).filter(|v| LOAD_AHEAD.contains(&v.as_str())).unwrap_or(c.load_ahead);
+    c.syncplay_downloads = pb.and_then(|table| table.get("syncplay_downloads")).and_then(T::as_bool).unwrap_or(true);
     c.keep_streams = pb.and_then(|table| table.get("keep_streams")).and_then(T::as_bool).unwrap_or(false);
     let cache_gib = f(pb, "stream_cache_gib", c.stream_cache_gib);
     if valid_cache_limit(cache_gib) {
@@ -384,7 +388,7 @@ fn setting_kind(key: &str) -> Option<Kind> {
         "streaming.hls" | "streaming.stremio" | "streaming.prefer_stremio" | "streaming.ask_before_torrent" | "streaming.korean" | "streaming.arabic" => Bool,
         "streaming.quality" => Quality,
         "playback.load_ahead" => LoadAhead,
-        "playback.keep_streams" => Bool,
+        "playback.keep_streams" | "playback.syncplay_downloads" => Bool,
         "playback.stream_cache_gib" => CacheLimit,
         "anilist.token" | "anilist.username" | "anilist.client_id" => Str,
         "anilist.auto" | "anilist.add_missing" | "anilist.rewatch" | "anilist.complete" | "anilist.dates" => Bool,
@@ -398,7 +402,7 @@ pub fn settings_view(c: &Config) -> Value {
         "path": config_path().to_string_lossy(),
         "libraries": {"anime": lib("anime"), "shows": lib("shows"), "movies": lib("movies")},
         "playback": {"speed": c.speed, "finish_ratio": c.finish_ratio, "finish_tail": c.finish_tail, "load_ahead": c.load_ahead,
-            "keep_streams": c.keep_streams, "stream_cache_gib": c.stream_cache_gib},
+            "keep_streams": c.keep_streams, "syncplay_downloads": c.syncplay_downloads, "stream_cache_gib": c.stream_cache_gib},
         "posters": {"auto_fetch": c.auto_fetch},
         "jellyfin": {"url": c.jellyfin.url, "username": c.jellyfin.username, "user_id": c.jellyfin.user_id,
             "token_set": !c.jellyfin.token.is_empty(), "include": c.jellyfin.include, "configured": c.jellyfin.configured()},
