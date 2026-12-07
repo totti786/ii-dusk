@@ -321,9 +321,28 @@ Scope {
         if (!Config.ready || !Persistent.ready)
             return;
         if (Config.options.lock.launchOnStartup && Persistent.isNewHyprlandInstance) {
-            root.lock();
+            startupLockCheck.running = true;
         } else {
             KeyringStorage.fetchKeyringData();
+        }
+    }
+
+    // The startup lock stands in for a login password, for the autologin at boot.
+    // Any later Hyprland session in the same boot was started by typing one, so
+    // only the first locks. If the check itself fails, it locks.
+    Process {
+        id: startupLockCheck
+        command: ["bash", "-c", `
+            f=/tmp/ii-first-session-$(id -u)-$(cat /proc/sys/kernel/random/boot_id)
+            (set -C; echo "$HYPRLAND_INSTANCE_SIGNATURE" > "$f") 2>/dev/null
+            [ -O "$f" ] && [ -s "$f" ] && [ "$(cat "$f")" != "$HYPRLAND_INSTANCE_SIGNATURE" ] && exit 10
+            exit 0
+        `]
+        onExited: exitCode => {
+            if (exitCode === 10)
+                KeyringStorage.fetchKeyringData();
+            else
+                root.lock();
         }
     }
 
