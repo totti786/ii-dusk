@@ -116,9 +116,13 @@ FocusScope {
                 tabs: root.tabs
                 currentTab: root.currentTab
                 expanded: root.railOpen
-                showSettings: false
+                // The system settings carry the rest: earbud controls, the pairing helper
+                // and the adapter details, on the Network page's Bluetooth tab.
+                showSettings: true
+                settingsTooltip: Translation.tr("System settings")
                 badges: root.badges
                 onSelected: tabId => root.selectTab(tabId)
+                onSettingsRequested: GlobalStates.openSettingsPage("network", "", Translation.tr("Bluetooth"))
 
                 Behavior on Layout.preferredWidth {
                     enabled: !ClockStyle.reducedMotion

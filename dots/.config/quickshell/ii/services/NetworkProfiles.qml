@@ -25,6 +25,7 @@ Singleton {
     property string editUuid: ""
 
     readonly property var wifiProfiles: root.profiles.filter(entry => entry.type === "802-11-wireless")
+    readonly property var vpnProfiles: root.profiles.filter(entry => entry.type === "vpn" || entry.type === "wireguard")
     readonly property var wiredProfiles: root.profiles.filter(entry => entry.type === "802-3-ethernet")
 
     function profileByUuid(uuid: string): var {

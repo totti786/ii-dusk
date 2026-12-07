@@ -179,6 +179,15 @@ Rectangle {
                 onToggled: value => root.device.trusted = value
             }
 
+            ClockFormToggle {
+                visible: root.paired
+                symbol: "block"
+                label: Translation.tr("Blocked")
+                description: Translation.tr("Refuses every connection from this device until it is unblocked")
+                checked: root.device?.blocked ?? false
+                onToggled: value => root.device.blocked = value
+            }
+
             RowLayout {
                 spacing: ClockStyle.gapSmall
                 ClockButton {

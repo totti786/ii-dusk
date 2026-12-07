@@ -270,6 +270,7 @@
             "packages": [
                 { "name": "iw", "bin": "iw" },
                 { "name": "dnsmasq", "bin": "dnsmasq" },
+                { "name": "hostapd", "bin": "hostapd" },
                 { "name": "nftables", "bin": ["nft", "iptables"] }
             ]
         },

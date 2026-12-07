@@ -589,7 +589,7 @@ Singleton {
      * for the NAT. Neither is a hard dependency of the package, and neither is
      * mentioned until the moment a hotspot comes up and hands out nothing.
      */
-    readonly property string kHotspotDeps: 'for b in dnsmasq iptables nft iw; do if command -v $b >/dev/null 2>&1 || [ -x /usr/bin/$b ] || [ -x /usr/sbin/$b ]; then echo "$b=yes"; else echo "$b=no"; fi; done'
+    readonly property string kHotspotDeps: 'for b in dnsmasq iptables nft iw hostapd; do if command -v $b >/dev/null 2>&1 || [ -x /usr/bin/$b ] || [ -x /usr/sbin/$b ]; then echo "$b=yes"; else echo "$b=no"; fi; done; if NetworkManager --print-config 2>/dev/null | grep -q "^wifi.backend=iwd"; then echo "iwd=yes"; else echo "iwd=no"; fi; if [ -x /usr/local/lib/ii-hotspot/ii-hotspot-ap ]; then echo "helper=yes"; else echo "helper=no"; fi'
     // The radio decides whether an access point may run beside the connection
     // it is sharing, and how many channels it can hold while doing it.
     readonly property string kIwCombinations: 'iw list 2>/dev/null | sed -n "/valid interface combinations/,/^[[:space:]]*[A-Z]/p"'
@@ -654,7 +654,8 @@ Singleton {
             const parts = root.splitEscaped(line);
             if (parts.length < 2)
                 return;
-            caps[parts[0].replace("WIFI-PROPERTIES.", "").toLowerCase()] = parts[1] === "yes";
+            // "unknown" is not a no: the driver just does not say, so it stays null.
+            caps[parts[0].replace("WIFI-PROPERTIES.", "").toLowerCase()] = parts[1] === "yes" ? true : parts[1] === "no" ? false : null;
         });
         return caps;
     }
@@ -773,6 +774,48 @@ Singleton {
         // Prints nmcli's success line, which is where the caller reads the uuid.
         root.runScript(root.kAddWithSecret, ["802-11-wireless-security.psk", "type", "wifi", "con-name", name,
             ...device, "ssid", ssid, ...pairs], "add", callback, root.secretEnv(secret));
+    }
+
+    // ---- Hotspot helper (concurrent access point) --------------------------
+    readonly property string kHelperConfig: '$HOME/.config/ii-hotspot/ap.conf'
+
+    // key=value lines the root helper reads as plain text: ssid, psk, hidden.
+    function readHelperProfile(callback): void {
+        root.runScript('cat "' + root.kHelperConfig + '" 2>/dev/null', [], "helperconf", (code, out) => {
+            const entry = { ssid: "", hasSecret: false, hidden: false };
+            out.split("\n").forEach(line => {
+                const at = line.indexOf("=");
+                if (at < 0)
+                    return;
+                const key = line.slice(0, at);
+                const value = line.slice(at + 1);
+                if (key === "ssid")
+                    entry.ssid = value;
+                else if (key === "psk")
+                    entry.hasSecret = value.length > 0;
+                else if (key === "hidden")
+                    entry.hidden = value === "1";
+            });
+            callback(code === 0 && entry.ssid.length > 0 ? entry : null);
+        });
+    }
+
+    // An empty secret keeps the password already stored.
+    function writeHelperProfile(ssid: string, secret: string, hidden: bool, callback): void {
+        root.runScript('umask 077; d="$HOME/.config/ii-hotspot"; f="$d/ap.conf"; mkdir -p "$d"; old=$(sed -n "s/^psk=//p" "$f" 2>/dev/null | head -1); iface=$(sed -n "s/^iface=//p" "$f" 2>/dev/null | head -1); { printf "ssid=%s\\npsk=%s\\nhidden=%s\\n" "$II_HS_SSID" "${II_HS_PSK:-$old}" "$II_HS_HIDDEN"; [ -n "$iface" ] && printf "iface=%s\\n" "$iface"; } > "$f"',
+            [], "helpersave", callback, { II_HS_SSID: ssid, II_HS_PSK: secret, II_HS_HIDDEN: hidden ? "1" : "0" });
+    }
+
+    function helperService(action: string, callback): void {
+        root.run(["systemctl", action, "ii-hotspot.service"], "helper" + action, callback);
+    }
+
+    function helperActive(callback): void {
+        root.run(["systemctl", "is-active", "--quiet", "ii-hotspot.service"], "helperactive", (code) => callback(code === 0));
+    }
+
+    function removeHelperProfile(callback): void {
+        root.runScript('rm -f "' + root.kHelperConfig + '"', [], "helperforget", callback);
     }
 
     // ---- Wired ------------------------------------------------------------

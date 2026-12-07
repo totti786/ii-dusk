@@ -82,7 +82,7 @@ Singleton {
             "subPages": ["widgets/CustomFontsConfig.qml", "widgets/SystemFontsConfig.qml"],
             "searchComponent": false,
             "searchSources": ["sections/InterfaceFontsOptionsSection.qml"],
-            "aliases": ["Base Icon Themes", "Decorative Options", "Shell family", "Panel family", "Tablet mode", "illogical-impulse", "Switch shell", "QR code", "QR style"]
+            "aliases": ["Base Icon Themes", "Decorative Options", "Shell family", "Panel family", "Tablet mode", "illogical-impulse", "Switch shell", "QR code", "QR style", "System fonts", "GTK font", "Firefox font", "Arabic font", "qt6ct font"]
         },
         {
             "id": "presets",
@@ -443,8 +443,8 @@ Singleton {
             "component": "modules/settings/configs/NetworkConfig.qml",
             "subPages": [],
             "searchSources": ["network/WifiTab.qml", "network/BluetoothTab.qml", "network/HotspotTab.qml",
-                "network/WiredTab.qml"],
-            "aliases": ["Wi-Fi", "WiFi", "Wireless", "Bluetooth", "Pairing", "Hotspot", "Tethering", "Access point", "Ethernet", "Wired", "802.1X", "Enterprise Wi-Fi", "Hidden network", "NetworkManager", "IP address", "DNS"]
+                "network/WiredTab.qml", "network/VpnTab.qml"],
+            "aliases": ["VPN", "WireGuard", "OpenVPN", "Wi-Fi", "WiFi", "Wireless", "Bluetooth", "Pairing", "Hotspot", "Tethering", "Access point", "Ethernet", "Wired", "802.1X", "Enterprise Wi-Fi", "Hidden network", "NetworkManager", "IP address", "DNS"]
         },
         {
             "id": "devicesPhone",

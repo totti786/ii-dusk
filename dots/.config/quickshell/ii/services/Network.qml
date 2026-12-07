@@ -66,7 +66,9 @@ Singleton {
                 return -1;
             if (!a.active && b.active)
                 return 1;
-            return b.strength - a.strength;
+            // Saved networks next, nameless ones last, then by signal.
+            const rank = n => (!n.ssid ? 2 : n.known ? 0 : 1);
+            return rank(a) - rank(b) || b.strength - a.strength;
         });
     }
 

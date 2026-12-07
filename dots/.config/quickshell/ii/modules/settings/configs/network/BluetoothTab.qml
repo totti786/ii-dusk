@@ -25,6 +25,21 @@ ContentPage {
     id: root
     forceWidth: false
 
+    // A device that never sent a name is shown by its address, and most of
+    // them are phones and trackers on rotating private addresses, so they stay
+    // out of the way until asked for.
+    property bool showUnnamed: false
+    readonly property var nearbyAll: Array.from(BluetoothStatus.unpairedDevices)
+    readonly property var namedNearby: root.nearbyAll.filter(device => root.hasName(device))
+    readonly property int unnamedCount: root.nearbyAll.length - root.namedNearby.length
+    readonly property var shownNearby: root.showUnnamed ? [...root.namedNearby, ...root.nearbyAll.filter(device => !root.hasName(device))] : root.namedNearby
+
+    // BlueZ fills a missing name with the address, dashed.
+    function hasName(device: var): bool {
+        const name = String(device?.name ?? "");
+        return name.length > 0 && name.replace(/-/g, ":").toUpperCase() !== String(device?.address ?? "").toUpperCase();
+    }
+
     // Sub-pages belong to NetworkConfig so the tab bar slides away cleanly.
     signal openSubPage(url page)
 
@@ -186,6 +201,20 @@ ContentPage {
             onCheckedChanged: Config.options.bluetooth.budsLink.enabled = checked
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            RippleButtonWithIcon {
+                materialIcon: "open_in_new"
+                mainText: Translation.tr("Open the Bluetooth app")
+                onClicked: GlobalStates.openBluetoothManagerApp("")
+            }
+        }
+
         InfoRow {
             label: Translation.tr("Adapter")
             value: {
@@ -237,10 +266,21 @@ ContentPage {
 
             StyledText {
                 Layout.fillWidth: true
-                text: BluetoothStatus.discovering ? Translation.tr("Scanning…")
-                    : Translation.tr("%1 devices in range").arg(nearbyRepeater.count)
+                text: {
+                    const hiding = root.unnamedCount > 0 && !root.showUnnamed;
+                    const base = BluetoothStatus.discovering ? Translation.tr("Scanning…")
+                        : Translation.tr("%1 devices in range").arg(nearbyRepeater.count);
+                    return hiding ? Translation.tr("%1  •  %2 unnamed hidden").arg(base).arg(root.unnamedCount) : base;
+                }
                 font.pixelSize: Appearance.font.pixelSize.smaller
                 color: Appearance.colors.colSubtext
+            }
+
+            RippleButtonWithIcon {
+                visible: root.unnamedCount > 0 || root.showUnnamed
+                materialIcon: root.showUnnamed ? "visibility_off" : "visibility"
+                mainText: root.showUnnamed ? Translation.tr("Hide unnamed") : Translation.tr("Show unnamed")
+                onClicked: root.showUnnamed = !root.showUnnamed
             }
 
             RippleButtonWithIcon {
@@ -265,7 +305,7 @@ ContentPage {
             Repeater {
                 id: nearbyRepeater
                 model: ScriptModel {
-                    values: BluetoothStatus.unpairedDevices
+                    values: root.shownNearby
                 }
 
                 delegate: BluetoothDeviceRow {
@@ -284,7 +324,9 @@ ContentPage {
             Layout.topMargin: 8
             horizontalAlignment: Text.AlignHCenter
             visible: BluetoothStatus.enabled && nearbyRepeater.count === 0
-            text: Translation.tr("Nothing new found yet. Put the other device in pairing mode.")
+            text: root.unnamedCount > 0 && !root.showUnnamed
+                ? Translation.tr("Only devices without a name nearby. Many phones, watches and trackers hide theirs on purpose.")
+                : Translation.tr("Nothing new found yet. Put the other device in pairing mode.")
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
         }

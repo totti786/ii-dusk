@@ -54,6 +54,12 @@ Item {
             "name": Translation.tr("Hotspot"),
             "sections": [Translation.tr("Hotspot"), Translation.tr("Access point"),
                 Translation.tr("Connected devices")]
+        },
+        {
+            "source": "network/VpnTab.qml",
+            "icon": "vpn_key",
+            "name": Translation.tr("VPN"),
+            "sections": [Translation.tr("VPN"), Translation.tr("Import a configuration")]
         }
     ]
 

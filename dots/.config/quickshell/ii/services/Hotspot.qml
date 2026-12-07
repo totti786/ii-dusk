@@ -45,12 +45,29 @@ Singleton {
     readonly property string interfaceName: NetworkState.wifiInterface
 
     readonly property bool apCapable: root.capabilities.ap === true
-    readonly property bool band24Capable: root.capabilities["2ghz"] === true
-    readonly property bool band5Capable: root.capabilities["5ghz"] === true
+    readonly property bool band24Capable: root.capabilities["2ghz"] !== false
+    readonly property bool band5Capable: root.capabilities["5ghz"] !== false
     readonly property bool dnsmasqAvailable: root.dependencies.dnsmasq === true
     readonly property bool firewallAvailable: root.dependencies.iptables === true
         || root.dependencies.nft === true
     readonly property bool iwAvailable: root.dependencies.iw === true
+    // With iwd driving the radio, NetworkManager can only offer a WPA2 access
+    // point, picks the channel itself, and the radio cannot serve it while it
+    // is also a client, whatever `iw` says about interface combinations.
+    readonly property bool iwdBackend: root.dependencies.iwd === true
+    readonly property bool hostapdAvailable: root.dependencies.hostapd === true
+    readonly property bool helperInstalled: root.dependencies.helper === true
+    // The access point can run on a virtual interface of its own, next to the
+    // client connection, through the root helper. It replaces NetworkManager's
+    // hotspot where iwd would otherwise take the whole radio.
+    // Where the radio can serve both at once, or where iwd would take all of it,
+    // the helper is the way to host a hotspot without losing the Wi-Fi.
+    readonly property bool helperEligible: root.supported
+        && (root.iwdBackend || (root.combinations.known && root.combinations.concurrent))
+    readonly property bool helperMode: root.helperEligible && root.helperInstalled && root.hostapdAvailable
+    property bool helperActive: false
+    // Neither iwd's access point nor the helper's can do more than WPA2.
+    readonly property bool wpa2Only: root.iwdBackend || root.helperMode
 
     // A radio that can hold one channel at a time has to put the access point
     // on whatever channel the client connection already uses, so the band is
@@ -58,11 +75,12 @@ Singleton {
     readonly property bool sharedChannel: root.combinations.known && root.combinations.channels === 1
     // An unknown combination list is not a refusal: iw is missing, and the
     // honest answer is to let the attempt decide.
-    readonly property bool concurrentCapable: !root.combinations.known || root.combinations.concurrent
+    readonly property bool concurrentCapable: root.helperMode
+        || (!root.iwdBackend && (!root.combinations.known || root.combinations.concurrent))
 
     readonly property bool supported: NetworkState.hasWifiDevice && root.apCapable
     readonly property bool ready: root.supported && root.dnsmasqAvailable && root.firewallAvailable
-    readonly property bool active: NetworkState.accessPointMode
+    readonly property bool active: root.helperMode ? root.helperActive : NetworkState.accessPointMode
 
     // What the hotspot would actually share. A second adapter is the good case;
     // sharing the one radio that is also serving the client connection is the
@@ -71,6 +89,10 @@ Singleton {
         && device.name !== root.interfaceName
         && (device.type === QNet.DeviceType.Wired || device.type === QNet.DeviceType.Wifi)) ?? null
     readonly property bool sharesOwnRadio: !root.uplinkDevice && NetworkState.wifiConnected
+        && root.concurrentCapable
+    // The saved profile asks for something the backend refuses to start.
+    readonly property bool profileUsable: !root.profile
+        || root.helperMode || !root.iwdBackend || root.securityOf(root.profile.keyMgmt) === "wpa-psk"
     readonly property string uplinkName: root.uplinkDevice?.name
         ?? (root.sharesOwnRadio ? root.interfaceName : "")
 
@@ -103,6 +125,8 @@ Singleton {
             NetworkCommands.readInterfaceCombinations(combos => {
                 root.combinations = combos;
                 root.environmentRead = true;
+                root.refreshProfile();
+                root.refreshHelperState();
             });
         });
     }
@@ -116,7 +140,28 @@ Singleton {
         });
     }
 
+    function refreshHelperState(): void {
+        if (!root.helperMode)
+            return;
+        NetworkCommands.helperActive(active => root.helperActive = active);
+    }
+
     function refreshProfile(): void {
+        if (root.helperMode) {
+            NetworkCommands.readHelperProfile(entry => {
+                root.profileRead = true;
+                root.profile = entry ? {
+                    uuid: "helper",
+                    name: root.profileName,
+                    ssid: entry.ssid,
+                    band: "",
+                    hidden: entry.hidden,
+                    keyMgmt: "wpa-psk",
+                    autoconnect: false
+                } : null;
+            });
+            return;
+        }
         NetworkCommands.readHotspotProfiles(rows => {
             root.profileRead = true;
             root.profile = rows.find(entry => entry.name === root.profileName) ?? (rows[0] ?? null);
@@ -128,7 +173,7 @@ Singleton {
             root.stations = [];
             return;
         }
-        NetworkCommands.readStations(root.interfaceName, rows => root.stations = rows);
+        NetworkCommands.readStations(root.helperMode ? "ap0" : root.interfaceName, rows => root.stations = rows);
     }
 
     /**
@@ -156,9 +201,48 @@ Singleton {
         return settings;
     }
 
+    function saveHelper(options: var, secret: string, startAfter: bool, callback): void {
+        NetworkCommands.writeHelperProfile(options.ssid, secret, options.hidden === true, (code, out, err) => {
+            if (code !== 0) {
+                root.busy = false;
+                root.lastError = root.errorText(err);
+                if (callback)
+                    callback(false);
+                return;
+            }
+            root.refreshProfile();
+            if (!startAfter) {
+                root.busy = false;
+                if (callback)
+                    callback(true);
+                return;
+            }
+            root.helperRun("restart", callback);
+        });
+    }
+
+    function helperRun(action: string, callback = null): void {
+        root.busy = true;
+        root.lastError = "";
+        NetworkCommands.helperService(action, (code, out, err) => {
+            root.lastError = code === 0 ? "" : (root.errorText(err) || Translation.tr("The hotspot service failed to start. `journalctl -u ii-hotspot` says why."));
+            NetworkCommands.helperActive(active => {
+                root.helperActive = active;
+                root.busy = false;
+                stationTimer.restart();
+                if (callback)
+                    callback(code === 0);
+            });
+        });
+    }
+
     function save(options: var, secret: string, startAfter: bool, callback = null): void {
         root.busy = true;
         root.lastError = "";
+        if (root.helperMode) {
+            root.saveHelper(options, secret, startAfter, callback);
+            return;
+        }
         const settings = root.settingsFor(options);
         const open = (options.security ?? "wpa-psk") === "open";
         if (!root.profile) {
@@ -200,6 +284,10 @@ Singleton {
     }
 
     function start(uuid: string, callback = null): void {
+        if (root.helperMode) {
+            root.helperRun("start", callback);
+            return;
+        }
         root.busy = true;
         root.lastError = "";
         NetworkCommands.activateProfileUuid(uuid, (code, out, err) => {
@@ -214,6 +302,10 @@ Singleton {
     }
 
     function stop(callback = null): void {
+        if (root.helperMode) {
+            root.helperRun("stop", callback);
+            return;
+        }
         if (!root.profile)
             return;
         root.busy = true;
@@ -229,6 +321,18 @@ Singleton {
     }
 
     function forget(callback = null): void {
+        if (root.helperMode) {
+            root.busy = true;
+            NetworkCommands.helperService("stop", () => NetworkCommands.removeHelperProfile(() => {
+                root.busy = false;
+                root.helperActive = false;
+                root.profile = null;
+                root.refreshProfile();
+                if (callback)
+                    callback(true);
+            }));
+            return;
+        }
         if (!root.profile)
             return;
         root.busy = true;
@@ -258,6 +362,15 @@ Singleton {
         repeat: true
         triggeredOnStart: true
         onTriggered: root.refreshStations()
+    }
+
+    // The helper's service is not NetworkManager's, so nothing announces it
+    // stopping, for instance when the Wi-Fi network it follows goes away.
+    Timer {
+        running: root.helperMode
+        interval: 4000
+        repeat: true
+        onTriggered: root.refreshHelperState()
     }
 
     Component.onCompleted: {

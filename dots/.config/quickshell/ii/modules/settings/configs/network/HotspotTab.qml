@@ -47,6 +47,21 @@ ContentPage {
 
     readonly property string installCommand: root.installCommandFor(SystemInfo.distroId)
 
+    function hostapdCommandFor(value: string): string {
+        const distro = String(value || "").toLowerCase();
+        if (["arch", "artix", "manjaro", "endeavouros", "cachyos"].indexOf(distro) >= 0)
+            return "sudo pacman -S hostapd";
+        if (["fedora", "rhel", "centos", "rocky", "almalinux"].indexOf(distro) >= 0)
+            return "sudo dnf install hostapd";
+        if (["debian", "ubuntu", "linuxmint", "pop", "popos", "zorin", "elementary", "kali", "raspbian"].indexOf(distro) >= 0)
+            return "sudo apt install hostapd";
+        if (["opensuse", "opensuse-tumbleweed", "opensuse-leap", "suse"].indexOf(distro) >= 0)
+            return "sudo zypper install hostapd";
+        return "# Install the hostapd package for " + (SystemInfo.distroName || "your distribution");
+    }
+
+    readonly property string helperSetup: "sudo " + Quickshell.shellPath("scripts/hotspot/install.sh")
+
     function dataLabel(bytes: real): string {
         if (bytes < 1024)
             return Translation.tr("%1 B").arg(bytes);
@@ -116,7 +131,7 @@ ContentPage {
         ssidField.text = profile.ssid;
         hiddenSwitch.checked = profile.hidden;
         root.bandValue = profile.band;
-        root.securityValue = Hotspot.securityOf(profile.keyMgmt);
+        root.securityValue = Hotspot.wpa2Only ? "wpa-psk" : Hotspot.securityOf(profile.keyMgmt);
         root.profileLoaded = true;
     }
 
@@ -140,7 +155,7 @@ ContentPage {
         Hotspot.save({
             ssid: ssidField.text,
             security: root.securityValue,
-            band: root.bandValue,
+            band: Hotspot.wpa2Only ? "" : root.bandValue,
             hidden: hiddenSwitch.checked
         }, secret, startAfter, () => passwordField.text = "");
     }
@@ -210,7 +225,7 @@ ContentPage {
         NoticeBox {
             Layout.fillWidth: true
             visible: Hotspot.probed && Hotspot.supported && !Hotspot.concurrentCapable
-                && NetworkState.wifiConnected
+                && !Hotspot.iwdBackend && NetworkState.wifiConnected
             materialIcon: "warning"
             text: Translation.tr("This radio cannot serve an access point and stay on a Wi-Fi network at the same time. Starting the hotspot will drop the current connection, and it will have nothing to share unless a cable is plugged in.")
         }
@@ -220,6 +235,42 @@ ContentPage {
             visible: Hotspot.probed && Hotspot.ready && Hotspot.sharedChannel && Hotspot.sharesOwnRadio
             materialIcon: "info"
             text: Translation.tr("The radio holds one channel at a time, so the hotspot has to use the channel of the network it is sharing. The band picked below is ignored while that network is connected.")
+        }
+
+        HelperCodeBox {
+            Layout.fillWidth: true
+            Layout.topMargin: 4
+            visible: Hotspot.probed && Hotspot.helperEligible && !Hotspot.helperMode
+            topLeftRadius: Appearance.rounding.large
+            topRightRadius: Appearance.rounding.large
+            bottomLeftRadius: Appearance.rounding.large
+            bottomRightRadius: Appearance.rounding.large
+            icon: "terminal"
+            title: Translation.tr("Hotspot beside Wi-Fi needs a one-time setup")
+            text: Translation.tr("This radio can serve a hotspot and stay on your Wi-Fi at the same time, but the system's own hotspot takes the whole radio and drops the connection. A small root helper runs the hotspot on a second interface instead. It is set up once.")
+            codeSnippet: Hotspot.hostapdAvailable ? root.helperSetup
+                : root.hostapdCommandFor(SystemInfo.distroId) + "\n" + root.helperSetup
+        }
+
+        NoticeBox {
+            Layout.fillWidth: true
+            visible: Hotspot.probed && Hotspot.supported && Hotspot.helperMode
+            materialIcon: "info"
+            text: Translation.tr("The hotspot runs beside your Wi-Fi connection, on the channel that connection uses. If you join a network on another channel, restart the hotspot. WPA2 only.")
+        }
+
+        NoticeBox {
+            Layout.fillWidth: true
+            visible: Hotspot.probed && Hotspot.supported && Hotspot.iwdBackend && !Hotspot.helperEligible && Hotspot.profileUsable
+            materialIcon: "info"
+            text: Translation.tr("Wi-Fi here runs on iwd, which can only host a WPA2 hotspot and cannot stay connected to a Wi-Fi network while hosting one. Share a cable connection, or expect the current Wi-Fi to drop.")
+        }
+
+        NoticeBox {
+            Layout.fillWidth: true
+            visible: Hotspot.probed && Hotspot.iwdBackend && !Hotspot.profileUsable
+            materialIcon: "lock_open"
+            text: Translation.tr("The saved hotspot has no password, and iwd refuses to host an open or WPA3 network. Set a password below and save it, and it will start.")
         }
 
         NoticeBox {
@@ -233,7 +284,7 @@ ContentPage {
             id: hotspotSwitch
             buttonIcon: "wifi_tethering"
             text: Translation.tr("Share this connection")
-            enabled: Hotspot.ready && root.hasProfile && !Hotspot.busy
+            enabled: Hotspot.ready && root.hasProfile && Hotspot.profileUsable && !Hotspot.busy
             checked: Hotspot.active
             // Hotspot owns this state, so the switch has to be handed its
             // binding back after the click that broke it.
@@ -305,11 +356,13 @@ ContentPage {
         Selector {
             label: Translation.tr("Security")
             currentValue: root.securityValue
-            options: [
-                { "displayName": Translation.tr("WPA2"), "value": "wpa-psk" },
-                { "displayName": Translation.tr("WPA3"), "value": "sae" },
-                { "displayName": Translation.tr("Open"), "value": "open" }
-            ]
+            options: Hotspot.wpa2Only
+                ? [{ "displayName": Translation.tr("WPA2"), "value": "wpa-psk" }]
+                : [
+                    { "displayName": Translation.tr("WPA2"), "value": "wpa-psk" },
+                    { "displayName": Translation.tr("WPA3"), "value": "sae" },
+                    { "displayName": Translation.tr("Open"), "value": "open" }
+                ]
             onPicked: newValue => root.securityValue = newValue
         }
 
@@ -355,6 +408,7 @@ ContentPage {
         }
 
         Selector {
+            visible: !Hotspot.wpa2Only
             label: Translation.tr("Band")
             currentValue: root.bandValue
             options: {
@@ -373,6 +427,7 @@ ContentPage {
 
         StyledText {
             Layout.fillWidth: true
+            visible: !Hotspot.wpa2Only
             wrapMode: Text.Wrap
             text: Translation.tr("2.4 GHz reaches further and through more walls; 5 GHz is faster and much less crowded.")
             font.pixelSize: Appearance.font.pixelSize.smaller

@@ -26,10 +26,20 @@ Rectangle {
     readonly property var connectedDevices: root.all.filter(d => d.connected)
     readonly property var pairedDevices: root.all.filter(d => !d.connected && (d.paired || d.bonded))
         .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
-    // A nearby device that never sent a name is only its address: not worth a card
-    readonly property var nearbyDevices: root.all.filter(d => !d.connected && !d.paired && !d.bonded
-        && (d.name ?? "") !== "" && d.name !== d.address.replace(/:/g, "-"))
+    // A nearby device that never sent a name is only its address, and most are phones and
+    // trackers on rotating private addresses, so they wait behind a button
+    property bool showUnnamed: false
+    readonly property var strangers: root.all.filter(d => !d.connected && !d.paired && !d.bonded)
+    readonly property var namedNearby: root.strangers.filter(d => root.hasName(d))
         .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""))
+    readonly property int unnamedCount: root.strangers.length - root.namedNearby.length
+    readonly property var nearbyDevices: root.showUnnamed
+        ? [...root.namedNearby, ...root.strangers.filter(d => !root.hasName(d))] : root.namedNearby
+
+    function hasName(device: var): bool {
+        const name = String(device?.name ?? "");
+        return name.length > 0 && name.replace(/-/g, ":").toUpperCase() !== String(device?.address ?? "").toUpperCase();
+    }
 
     color: "transparent"
 
@@ -106,6 +116,34 @@ Rectangle {
                 ]
             }
 
+            Rectangle {
+                Layout.fillWidth: true
+                visible: BluetoothStatus.available && BluetoothAgent.lastError.length > 0
+                implicitHeight: agentNotice.implicitHeight + ClockStyle.gap * 2
+                radius: ClockStyle.radiusLarge
+                color: ClockStyle.colSurfaceHigh
+
+                RowLayout {
+                    id: agentNotice
+                    anchors.fill: parent
+                    anchors.margins: ClockStyle.gap
+                    spacing: ClockStyle.gap
+
+                    MaterialSymbol {
+                        text: "key_off"
+                        iconSize: 22
+                        color: ClockStyle.colError
+                    }
+                    StyledText {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: Translation.tr("The pairing helper could not start, so devices that ask for a code cannot be paired from here. %1").arg(BluetoothAgent.lastError)
+                        color: ClockStyle.colOnBackground
+                        font.pixelSize: ClockStyle.textSmall
+                    }
+                }
+            }
+
             ClockPane {
                 Layout.fillWidth: true
                 visible: BluetoothStatus.enabled && root.connectedDevices.length > 0
@@ -144,11 +182,21 @@ Rectangle {
 
             ClockPane {
                 Layout.fillWidth: true
-                visible: BluetoothStatus.enabled && root.nearbyDevices.length > 0
+                visible: BluetoothStatus.enabled && (root.nearbyDevices.length > 0 || root.unnamedCount > 0)
                 title: Translation.tr("Nearby")
                 symbol: "radar"
                 shape: MaterialShape.Shape.SoftBurst
                 count: root.nearbyDevices.length
+                headerExtras: [
+                    ClockButton {
+                        visible: root.unnamedCount > 0 || root.showUnnamed
+                        variant: "text"
+                        symbol: root.showUnnamed ? "visibility_off" : "visibility"
+                        label: root.showUnnamed ? Translation.tr("Hide unnamed")
+                            : Translation.tr("Show %1 unnamed").arg(root.unnamedCount)
+                        onClicked: root.showUnnamed = !root.showUnnamed
+                    }
+                ]
                 Repeater {
                     model: BluetoothStatus.enabled ? root.nearbyDevices : []
                     delegate: BluetoothDeviceCard {
@@ -162,7 +210,7 @@ Rectangle {
 
             ClockEmptyState {
                 Layout.alignment: Qt.AlignHCenter
-                visible: BluetoothStatus.enabled && root.all.length === 0
+                visible: BluetoothStatus.enabled && root.all.length === 0 && root.unnamedCount === 0
                 symbol: BluetoothStatus.discovering ? "bluetooth_searching" : "bluetooth"
                 title: BluetoothStatus.discovering ? Translation.tr("Looking for devices") : Translation.tr("No devices")
                 subtitle: Translation.tr("Put a device in pairing mode and it will show up here")
