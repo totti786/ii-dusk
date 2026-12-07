@@ -79,7 +79,7 @@ Singleton {
             "name": "Interface & Fonts",
             "icon": "font_download",
             "component": "modules/settings/configs/InterfaceFontsConfig.qml",
-            "subPages": ["widgets/CustomFontsConfig.qml"],
+            "subPages": ["widgets/CustomFontsConfig.qml", "widgets/SystemFontsConfig.qml"],
             "searchComponent": false,
             "searchSources": ["sections/InterfaceFontsOptionsSection.qml"],
             "aliases": ["Base Icon Themes", "Decorative Options", "Shell family", "Panel family", "Tablet mode", "illogical-impulse", "Switch shell", "QR code", "QR style"]

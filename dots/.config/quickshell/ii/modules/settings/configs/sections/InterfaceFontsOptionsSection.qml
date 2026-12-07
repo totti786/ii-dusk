@@ -282,4 +282,67 @@ ColumnLayout {
             }
         }
     }
+
+    ContentSection {
+        title: Translation.tr("System fonts")
+        icon: "desktop_windows"
+
+        ContentSubsection {
+            title: Translation.tr("Interface font")
+            icon: "desktop_windows"
+            tooltip: Translation.tr("What Qt and GTK apps use for Latin and UI text, written to fontconfig and the GTK settings.")
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Arabic font")
+            icon: "translate"
+            tooltip: Translation.tr("What every app and the shell fall back to for Arabic glyphs.")
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Document font")
+            icon: "menu_book"
+            tooltip: Translation.tr("Serif family used for documents and long reading.")
+        }
+
+        ContentSubsection {
+            title: Translation.tr("Monospace font")
+            icon: "space_bar"
+            tooltip: Translation.tr("Fixed-pitch family for Qt and GTK apps, and the Firefox monospace size.")
+        }
+
+        ConfigSpinBox {
+            icon: "format_size"
+            text: Translation.tr("Interface size (pt, GTK and qt6ct)")
+            value: Config.options.appearance.fonts.system.uiSize
+            from: 7
+            to: 20
+            stepSize: 1
+            onValueChanged: Config.options.appearance.fonts.system.uiSize = value
+        }
+
+        ConfigSpinBox {
+            icon: "public"
+            text: Translation.tr("Firefox content size (px)")
+            value: Config.options.appearance.fonts.system.firefoxSize
+            from: 10
+            to: 28
+            stepSize: 1
+            onValueChanged: Config.options.appearance.fonts.system.firefoxSize = value
+        }
+
+        ConfigSwitch {
+            buttonIcon: "public"
+            text: Translation.tr("Write fonts into Firefox")
+            checked: Config.options.appearance.fonts.system.toFirefox
+            onCheckedChanged: Config.options.appearance.fonts.system.toFirefox = checked
+        }
+
+        ConfigSwitch {
+            buttonIcon: "widgets"
+            text: Translation.tr("Use system fonts in the shell")
+            checked: Config.options.appearance.fonts.system.toShell
+            onCheckedChanged: Config.options.appearance.fonts.system.toShell = checked
+        }
+    }
 }

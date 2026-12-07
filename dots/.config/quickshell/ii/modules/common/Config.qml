@@ -3830,6 +3830,22 @@ Singleton {
                     property string reading: "Readex Pro" // cookie clock quote
                     property string expressive: "Space Grotesk" // desktop widgets font, overview workspace number, user profile config
                     property bool roundnessFull: true
+                    // Desktop-wide fonts, written to fontconfig, GTK, qt6ct and Firefox by
+                    // scripts/fonts/apply_system_fonts.py. Separate from the families above:
+                    // those are the shell's own typography, these are what other apps use.
+                    property JsonObject system: JsonObject {
+                        property string ui: "Noto Sans"
+                        property string arabic: "Tajawal"
+                        property string document: "Noto Serif"
+                        property string monospace: "JetBrainsMono Nerd Font"
+                        property int uiSize: 10
+                        property int documentSize: 12
+                        property int monospaceSize: 10
+                        property int firefoxSize: 16
+                        property int firefoxMonospaceSize: 13
+                        property bool toFirefox: true
+                        property bool toShell: false
+                    }
                 }
                 property JsonObject transparency: JsonObject {
                     property bool enable: true

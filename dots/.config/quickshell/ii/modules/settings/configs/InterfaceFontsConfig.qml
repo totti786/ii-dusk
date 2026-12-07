@@ -303,6 +303,23 @@ Item {
             }
         }
 
+        // ── System fonts ──────────────────────────────────────────────────
+        LazyBlock {
+            placeholderHeight: 180
+            ContentSection {
+                title: Translation.tr("System fonts")
+                icon: "desktop_windows"
+                tooltip: Translation.tr("The families Qt apps, GTK apps and Firefox read. The Arabic family also covers the shell's Arabic glyphs.")
+
+                SubPageEntryButton {
+                    entryIcon: "font_download"
+                    entryTitle: Translation.tr("Fonts for the whole desktop")
+                    entryDescription: Translation.tr("Interface, Arabic, document and monospace families, with sizes — written to fontconfig, GTK, qt6ct and Firefox in one step")
+                    onClicked: interfaceFontsRoot.openSubPage("SystemFontsConfig.qml")
+                }
+            }
+        }
+
         // ── Install more fonts ────────────────────────────────────────────
         ProgressiveSectionLoader {
             source: Qt.resolvedUrl("sections/FontInstallSection.qml")

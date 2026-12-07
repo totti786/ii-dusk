@@ -1083,6 +1083,12 @@ load_theme() {
     cursor_theme=Fluent-dark-cursors font_name="Noto Sans 9"
     # shellcheck source=/dev/null
     [[ -f "$THEME_FILE" ]] && source "$THEME_FILE"
+    # Settings → Interface & Fonts → System fonts owns this now. config.json wins over the
+    # copy in ~/.theme, so logging in no longer resets GTK to whatever that file last said.
+    local configured_font configured_size
+    configured_font=$(jq -r '.appearance.fonts.system.ui // empty' "$SHELL_CONFIG_FILE" 2>/dev/null)
+    configured_size=$(jq -r '.appearance.fonts.system.uiSize // empty' "$SHELL_CONFIG_FILE" 2>/dev/null)
+    [[ -n "$configured_font" ]] && font_name="$configured_font ${configured_size:-10}"
     # The GTK theme follows the colour scheme (see ensure_gtk_theme), so a gtk_theme in
     # ~/.theme no longer applies.
     gtk_theme=$(gtk_theme_for_scheme)
