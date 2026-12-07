@@ -196,8 +196,10 @@ QtObject {
 
         if (stagePending)
             stageTimer.restart();
-        else
+        else if (manager.stagedInitialLoad) {
             manager.stagedInitialLoad = false;
+            console.info("[Startup] Desktop widgets built", Date.now() - StartupState.startedAt, "ms");
+        }
 
         let isBulkChange = (addCount + moveCount) > 0;
         if (isBulkChange) {

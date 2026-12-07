@@ -29,6 +29,9 @@ Singleton {
     function finish() {
         if (desktopReady) return;
         console.info("[Startup] Desktop ready; releasing remaining modules", Date.now() - startedAt, "ms");
+        // Before desktopReady: that releases the remaining panels, and the few
+        // widgets on the desktop should not queue behind them.
+        releaseWidgets();
         desktopReady = true;
     }
 
@@ -40,7 +43,7 @@ Singleton {
 
     function releaseWidgets() {
         if (widgetsReady) return;
-        console.info("[Startup] Loading desktop widgets last", Date.now() - startedAt, "ms");
+        console.info("[Startup] Loading desktop widgets", Date.now() - startedAt, "ms");
         widgetsReady = true;
     }
 }
