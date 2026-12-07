@@ -12,6 +12,24 @@ Singleton {
         });
     }
 
+    // hyprshutdown asks apps to close, waits for them, exits Hyprland, then runs `then`.
+    // It also closes the shell, so bring that back if the user presses Cancel.
+    // While locked its window would be hidden, so that case uses the plain path.
+    function endSession(then, label) {
+        const plain = then || "pkill -i Hyprland";
+        if (GlobalStates.screenLocked) {
+            closeAllWindows();
+            Quickshell.execDetached(["bash", "-c", plain]);
+            return;
+        }
+        Quickshell.execDetached(["bash", "-c", `
+            if ! command -v hyprshutdown >/dev/null; then eval "$3"; exit; fi
+            hyprshutdown --no-fork -t "$2" \${1:+-p "$1"} || { eval "$3"; exit; }
+            sleep 3
+            hyprctl version >/dev/null 2>&1 && ! qs -c ii ipc show >/dev/null 2>&1 && qs -c ii -d
+        `, "end-session", then, label, plain]);
+    }
+
     function changePassword() {
         Quickshell.execDetached(["bash", "-c", `${Config.options.apps.changePassword}`]);
     }
@@ -30,8 +48,7 @@ Singleton {
     }
 
     function logout() {
-        closeAllWindows();
-        Quickshell.execDetached(["pkill", "-i", "Hyprland"]);
+        endSession("", "Logging out...");
     }
 
     function launchTaskManager() {
@@ -44,17 +61,14 @@ Singleton {
     }
 
     function poweroff() {
-        closeAllWindows();
-        Quickshell.execDetached(["bash", "-c", `systemctl poweroff || loginctl poweroff`]);
+        endSession("systemctl poweroff || loginctl poweroff", "Shutting down...");
     }
 
     function reboot() {
-        closeAllWindows();
-        Quickshell.execDetached(["bash", "-c", `systemctl reboot || loginctl reboot`]);
+        endSession("systemctl reboot || loginctl reboot", "Restarting...");
     }
 
     function rebootToFirmware() {
-        closeAllWindows();
-        Quickshell.execDetached(["bash", "-c", `systemctl reboot --firmware-setup || loginctl reboot --firmware-setup`]);
+        endSession("systemctl reboot --firmware-setup || loginctl reboot --firmware-setup", "Restarting to firmware...");
     }
 }

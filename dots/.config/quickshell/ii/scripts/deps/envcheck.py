@@ -74,6 +74,7 @@ GROUPS = [
         ("notify-send", "cmd", "notify-send", "libnotify", True, "Notifications from scripts"),
         ("xdg-open", "cmd", "xdg-open", "xdg-utils", True, "Opening files and links"),
         ("matugen", "cmd", "matugen", "matugen", True, "Colour themes"),
+        ("hyprshutdown", "cmd", "hyprshutdown", "hyprshutdown", True, "Logout, power off and reboot"),
         ("hyprpicker", "cmd", "hyprpicker", "hyprpicker", False, "Colour picker"),
         ("ddcutil", "cmd", "ddcutil", "ddcutil", False, "External monitor brightness"),
         ("ydotool", "cmd", "ydotool", "ydotool", False, "Typing for the voice orb and dictation"),

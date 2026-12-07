@@ -26,13 +26,13 @@ QML modules imported and where they come from: `Quickshell.*` (quickshell), `Qt5
 ## 2. Programs the shell launches
 
 Required for the core shell: `hyprctl jq pactl wpctl playerctl nmcli bluetoothctl brightnessctl wl-copy wl-paste
-grim slurp notify-send xdg-open matugen mpv ffmpeg ffprobe yt-dlp magick rsvg-convert pdftoppm cargo`.
+hyprshutdown grim slurp notify-send xdg-open matugen mpv ffmpeg ffprobe yt-dlp magick rsvg-convert pdftoppm cargo`.
 
 Packages by area (all installed here unless marked absent):
 
 - **Audio and media:** pipewire, pipewire-audio, wireplumber, libpulse, mpv, ffmpeg, flac, cava, easyeffects, songrec, gstreamer, playerctl, yt-dlp, aria2, qbittorrent-nox, syncplay, stremio-service, obs-studio, gpu-screen-recorder
 - **Images and documents:** imagemagick, librsvg, resvg, libjxl, poppler, tesseract, loupe, nsxiv, zathura, gnome-epub-thumbnailer, highlight
-- **Desktop:** wl-clipboard, grim, slurp, hyprpicker, wtype, ydotool, libnotify, xdg-utils, xdg-user-dirs, kconfig, xsettingsd, xorg-xrdb, fontconfig, gtk3 (gtk-launch), gtk-update-icon-cache, brightnessctl, ddcutil, v4l-utils
+- **Desktop:** wl-clipboard, grim, slurp, hyprpicker, hyprshutdown, wtype, ydotool, libnotify, xdg-utils, xdg-user-dirs, kconfig, xsettingsd, xorg-xrdb, fontconfig, gtk3 (gtk-launch), gtk-update-icon-cache, brightnessctl, ddcutil, v4l-utils
 - **Network and devices:** networkmanager-iwd (nmcli), iw, bluez-utils, avahi, tailscale, openssh, sshfs, smbclient, android-tools (adb), scrcpy, droidcam, kdeconnect-minimal, udisks2, fuse3, fprintd, fwupd, cups
 - **Secrets:** libsecret (secret-tool), gnome-keyring, bitwarden-cli, rbw
 - **Theming:** matugen, pastel, kconfig, imagemagick

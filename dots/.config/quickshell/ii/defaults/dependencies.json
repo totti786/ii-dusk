@@ -145,11 +145,12 @@
             "id": "session",
             "tier": "required",
             "label": "Session",
-            "description": "Idle, lock, colour picker, portals, the secrets keyring and NetworkManager.",
+            "description": "Idle, lock, shutdown, colour picker, portals, the secrets keyring and NetworkManager.",
             "packages": [
                 { "name": "hypridle", "fedora": null, "bin": "hypridle" },
                 { "name": "hyprlock", "fedora": null, "bin": "hyprlock" },
                 { "name": "hyprpicker", "fedora": null, "bin": "hyprpicker" },
+                { "name": "hyprshutdown", "fedora": null, "bin": "hyprshutdown" },
                 { "name": "xdg-desktop-portal" },
                 { "name": "xdg-desktop-portal-gtk" },
                 { "name": "xdg-desktop-portal-hyprland", "fedora": null },
