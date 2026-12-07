@@ -53,6 +53,7 @@ Item {
     RowLayout {
         anchors {
             fill: parent
+            topMargin: ClockStyle.paneGap
             leftMargin: ClockStyle.pagePadding
             rightMargin: ClockStyle.pagePadding
             bottomMargin: ClockStyle.pagePadding
@@ -104,7 +105,7 @@ Item {
                     }
 
                     StyledText {
-                        text: Fmt.time(SyncplayService.position)
+                        text: Fmt.time(root.hasFile ? SyncplayService.position : 0)
                         font.pixelSize: ClockStyle.textNormal
                         font.family: ClockStyle.fontNumbers
                         color: ClockStyle.colOnSurfaceVariant
@@ -116,7 +117,7 @@ Item {
                         enabled: root.hasFile
                         from: 0
                         to: Math.max(1, SyncplayService.duration)
-                        value: SyncplayService.position
+                        value: root.hasFile ? SyncplayService.position : 0
                         usePercentTooltip: false
                         tooltipContent: Fmt.time(seek.value)
                         onMoved: SyncplayService.seek(seek.value)

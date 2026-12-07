@@ -57,6 +57,8 @@ FloatingWindow {
         ClockTopBar {
             Layout.fillWidth: true
             Layout.margins: ClockStyle.paneGap
+            Layout.leftMargin: ClockStyle.pagePadding
+            Layout.rightMargin: ClockStyle.pagePadding
             Layout.bottomMargin: 0
             title: Translation.tr("Syncplay")
             subtitle: root.inRoom
