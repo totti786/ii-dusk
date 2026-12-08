@@ -1847,7 +1847,7 @@ Singleton {
                     }],
                     windowList: HyprlandData.windowList || [],
                     allMonitors: HyprlandData.monitors || [],
-                    useWorkspaceMap: Config.options?.bar?.workspaces?.useWorkspaceMap ?? false,
+                    useWorkspaceMap: HyprlandData.workspaceMapActive,
                     workspaceMap: Config.options?.bar?.workspaces?.workspaceMap ?? [],
                     workspacesShown: Config.options?.bar?.workspaces?.shown || 10
                 });
@@ -2702,7 +2702,7 @@ Singleton {
             }],
             windowList: HyprlandData.windowList || [],
             allMonitors: HyprlandData.monitors || [],
-            useWorkspaceMap: Config.options?.bar?.workspaces?.useWorkspaceMap ?? false,
+            useWorkspaceMap: HyprlandData.workspaceMapActive,
             workspaceMap: Config.options?.bar?.workspaces?.workspaceMap ?? [],
             workspacesShown: Config.options?.bar?.workspaces?.shown || 10
         });
@@ -3482,6 +3482,15 @@ Singleton {
         }
     }
 
+    function sidebarKeepsBarVisibleFor(screenName: string, barEdge: string): bool {
+        if (!screenName)
+            return false;
+        // The target widths follow open state and physical side, including
+        // in inverted layouts. Floating panels have no sidebar target width.
+        return (barEdge !== "right" && root.effectiveLeftMonitor === screenName && root.leftSidebarTargetWidth > 0)
+            || (barEdge !== "left" && root.effectiveRightMonitor === screenName && root.rightSidebarTargetWidth > 0);
+    }
+
     property real animatedLeftSidebarWidth: 0
     property real animatedRightSidebarWidth: 0
 
@@ -3704,10 +3713,6 @@ Singleton {
 
     property bool dashboardPanelOpen: false // formerly sidebarRightOpen
     property bool policiesPanelOpen: false  // formerly sidebarLeftOpen
-    property bool dashboardOpenedByKeybind: false
-    property bool policiesOpenedByKeybind: false
-    readonly property bool sidebarKeepsBarVisible: (policiesPanelOpen && !policiesOpenedByKeybind)
-        || (dashboardPanelOpen && !dashboardOpenedByKeybind)
     property int dashboardWifiDialogOpenCount: 0
     property int dashboardBluetoothDialogOpenCount: 0
     readonly property bool dashboardWifiDialogOpen: dashboardWifiDialogOpenCount > 0
@@ -3930,7 +3935,7 @@ Singleton {
         return true;
     }
 
-    function toggleLeftSidebar(monitorName, fromKeybind) {
+    function toggleLeftSidebar(monitorName) {
         if (PanelFamily.nativeAppWindows) {
             if (root.leftSidebarHandler)
                 root.leftSidebarHandler(monitorName);
@@ -3940,26 +3945,23 @@ Singleton {
             root.policiesPanelOpen = false;
         } else {
             root.activeLeftSidebarMonitor = monitorName || Hyprland.focusedMonitor?.name || "";
-            root.policiesOpenedByKeybind = Boolean(fromKeybind);
             root.policiesPanelOpen = true;
         }
     }
 
-    function toggleRightSidebar(monitorName, fromKeybind) {
+    function toggleRightSidebar(monitorName) {
         if (root.dashboardPanelOpen) {
             root.dashboardPanelOpen = false;
         } else {
             root.activeRightSidebarMonitor = monitorName || Hyprland.focusedMonitor?.name || "";
-            root.dashboardOpenedByKeybind = Boolean(fromKeybind);
             root.dashboardPanelOpen = true;
         }
     }
 
-    function openLeftSidebar(monitorName, fromKeybind) {
+    function openLeftSidebar(monitorName) {
         if (PanelFamily.nativeAppWindows)
             return;
         root.activeLeftSidebarMonitor = monitorName || Hyprland.focusedMonitor?.name || "";
-        root.policiesOpenedByKeybind = Boolean(fromKeybind);
         root.policiesPanelOpen = true;
     }
 
@@ -4192,9 +4194,8 @@ Singleton {
         root.openRecents(name);
     }
 
-    function openRightSidebar(monitorName, fromKeybind) {
+    function openRightSidebar(monitorName) {
         root.activeRightSidebarMonitor = monitorName || Hyprland.focusedMonitor?.name || "";
-        root.dashboardOpenedByKeybind = Boolean(fromKeybind);
         root.dashboardPanelOpen = true;
     }
 
@@ -4463,8 +4464,6 @@ Singleton {
             if (Config.options.sidebar.position == "right" || Config.options.sidebar.position == "left") {
                 root.dashboardPanelOpen = false;
             }
-        } else {
-            root.policiesOpenedByKeybind = false;
         }
     }
 
@@ -4488,8 +4487,6 @@ Singleton {
             if (Config.options.sidebar.position == "right" || Config.options.sidebar.position == "left") {
                 root.policiesPanelOpen = false;
             }
-        } else {
-            root.dashboardOpenedByKeybind = false;
         }
     }
 
@@ -4592,14 +4589,14 @@ Singleton {
         name: "sidebarRightToggle"
         description: "Toggles right sidebar on press"
         onPressed: {
-            root.toggleRightSidebar("", true);
+            root.toggleRightSidebar();
         }
     }
     GlobalShortcut {
         name: "sidebarRightOpen"
         description: "Opens right sidebar on press"
         onPressed: {
-            root.openRightSidebar("", true);
+            root.openRightSidebar();
         }
     }
     GlobalShortcut {
@@ -4615,14 +4612,14 @@ Singleton {
         name: "sidebarLeftToggle"
         description: "Toggles left sidebar on press"
         onPressed: {
-            root.toggleLeftSidebar("", true);
+            root.toggleLeftSidebar();
         }
     }
     GlobalShortcut {
         name: "sidebarLeftOpen"
         description: "Opens left sidebar on press"
         onPressed: {
-            root.openLeftSidebar("", true);
+            root.openLeftSidebar();
         }
     }
     GlobalShortcut {

@@ -25,7 +25,8 @@ Singleton {
     }
 
     property string imageSearchEngineBaseUrl: Config.options.search.imageSearch.imageSearchEngineBaseUrl
-    property string fileUploadApiEndpoint: "https://uguu.se/upload"
+    property string fileUploadApiEndpoint: "https://litterbox.catbox.moe/resources/internals/api.php"
+    readonly property string lensSearchScriptPath: FileUtils.trimFileProtocol(`${Directories.scriptPath}/images/lens-search.sh`)
 
     function tempPng(label: string): string {
         return Directories.screenshotTemp + "/snip-" + label + "-" + Date.now() + "-" + Math.random().toString(36).slice(2) + ".png";
@@ -75,7 +76,7 @@ Singleton {
         const micArg = (Config.options.screenRecord.recordMic ?? false) ? " --mic" : "";
         const slurpRegion = `${recordX},${recordY} ${recordWidth}x${recordHeight}`;
         const uploadAndGetUrl = filePath => {
-            return `curl -sF files[]=@'${StringUtils.shellSingleQuoteEscape(filePath)}' ${root.fileUploadApiEndpoint} | jq -r '.files[0].url'`;
+            return `curl -sS -F reqtype=fileupload -F time=1h -F 'fileToUpload=@${StringUtils.shellSingleQuoteEscape(filePath)};filename=image.png;type=image/png' '${root.fileUploadApiEndpoint}'`;
         };
         switch (action) {
         case ScreenshotAction.Action.Copy:
@@ -104,6 +105,16 @@ Singleton {
             return ["bash", "-c", `umask 077; ${cropToStdout} > '${escapedPath}' && qs -c ii ipc call region editImage '${escapedPath}' true && ${cleanup}`];
         }
         case ScreenshotAction.Action.Search:
+            if (root.imageSearchEngineBaseUrl.includes("lens.google.com")) {
+                // uguu.se, the upload host for uploadbyurl, is gone (NXDOMAIN, 2026-12), so
+                // Lens opened with no image. lens-search.sh has the browser post the crop to
+                // Lens itself (a curl upload opens without the picture); no third-party host
+                // sees the image. The crop is passed by path and deleted right after.
+                const lensScript = StringUtils.shellSingleQuoteEscape(root.lensSearchScriptPath);
+                return ["bash", "-c", `${cropInPlace} && bash '${lensScript}' '${StringUtils.shellSingleQuoteEscape(screenshotPath)}' `
+                    + `|| notify-send -a 'Google Lens' 'Image search failed' 'Could not prepare the screenshot for Google Lens'; `
+                    + `${cleanup}`];
+            }
             return ["bash", "-c", `${cropInPlace} && xdg-open "${root.imageSearchEngineBaseUrl}$(${uploadAndGetUrl(screenshotPath)})" && ${cleanup}`];
             break;
         case ScreenshotAction.Action.AskAI:

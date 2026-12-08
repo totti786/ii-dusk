@@ -140,7 +140,6 @@ Item {
 
     onOverviewWantedChanged: root.syncOverviewShown()
     onIsOpenChanged: {
-        Qt.callLater(root._updateBlurExclusion);
         if (!root.isOpen)
             return;
         // Shortcuts queue the prefix before opening; a retained widget does
@@ -285,8 +284,8 @@ Item {
     // ── Shared animation spec ────────────────────────────────────────────────
     // Open:  emphasizedDecel [0.05,0.7,0.1,1] — fast-start, slow-settle (EaseOut).
     // Close: same curve but shorter — panel snaps shut quickly then eases out.
-    readonly property int _animDurationOpen: root.animStyle === "none" ? 0 : Math.round(450 * Appearance.animMultiplier)
-    readonly property int _animDurationClose: root.animStyle === "none" ? 0 : Math.round(280 * Appearance.animMultiplier)
+    readonly property int _animDurationOpen: root.animStyle === "none" ? 0 : Appearance.dur(450)
+    readonly property int _animDurationClose: root.animStyle === "none" ? 0 : Appearance.dur(280)
     readonly property var _openBezier: Appearance.animationCurves.emphasizedDecel
     readonly property var _closeBezier: Appearance.animationCurves.emphasizedDecel
 
@@ -364,8 +363,8 @@ Item {
         held: root.heldByGesture
         heldProgress: GlobalStates.gestureDragProgress
         animationsEnabled: root.animStyle !== "none"
-        openDuration: Math.round(600 * Appearance.animMultiplier)
-        closeDuration: Math.round(260 * Appearance.animMultiplier)
+        openDuration: Appearance.dur(600)
+        closeDuration: Appearance.dur(260)
         targetWidth: root.dropW
         targetHeight: root.dropH
         shoulderRadius: Appearance.rounding.windowRounding
@@ -377,8 +376,7 @@ Item {
         }
     }
 
-    // The part of the screen the drop covers right now: input mask, blur exclusion,
-    // and the content's clip.
+    // The part of the screen the drop covers right now: content clip.
     Item {
         id: dropContainer
         x: positioner.horizontalCenter - width / 2
@@ -386,11 +384,6 @@ Item {
         width: Math.min(root.dropW, dropSurface.visibleWidth)
         height: dropSurface.visibleHeight
         visible: dropSurface.visible
-
-        onXChanged: root._updateBlurExclusion()
-        onYChanged: root._updateBlurExclusion()
-        onWidthChanged: root._updateBlurExclusion()
-        onHeightChanged: root._updateBlurExclusion()
 
         // ── Content (clipped to the drop's length, never its width) ──────────
         Item {
@@ -501,8 +494,8 @@ Item {
         // smaller move than leaving the bar with it, and waiting on the full opening read
         // as a slow collapse.
         openDuration: Math.round((dropSurface.clock >= 1 ? 440 : 700) * Appearance.animMultiplier)
-        closeDuration: Math.round(240 * Appearance.animMultiplier)
-        tuckDuration: Math.round(460 * Appearance.animMultiplier)
+        closeDuration: Appearance.dur(240)
+        tuckDuration: Appearance.dur(460)
 
         barEdgeY: root.barEdgeY
         away: root.isBottomBar ? -1 : 1
@@ -534,28 +527,17 @@ Item {
         }
     }
 
-    readonly property var maskItem: dropContainer
-
-    function _updateBlurExclusion() {
-        var active = root.isOpen && dropContainer.width > 0 && dropContainer.height > 0;
-        var sx = dropContainer.x;
-        var sy = dropContainer.y;
-        var sw = dropContainer.width;
-        var sh = dropContainer.height;
-
-        const topR = dropSurface.liveFillet;
-        const bottomR = dropSurface.liveCornerRadius;
-        if (GlobalStates.searchDropActive !== active || GlobalStates.searchDropExclusionX !== sx || GlobalStates.searchDropExclusionY !== sy || GlobalStates.searchDropExclusionWidth !== sw || GlobalStates.searchDropExclusionHeight !== sh || GlobalStates.searchDropTopRadius !== topR || GlobalStates.searchDropBottomRadius !== bottomR) {
-            GlobalStates.searchDropActive = active;
-            GlobalStates.searchDropExclusionX = sx;
-            GlobalStates.searchDropExclusionY = sy;
-            GlobalStates.searchDropExclusionWidth = sw;
-            GlobalStates.searchDropExclusionHeight = sh;
-            GlobalStates.searchDropTopRadius = topR;
-            GlobalStates.searchDropBottomRadius = bottomR;
-        }
+    // Static target bounds for the Wayland input mask: avoids recalculating the
+    // PanelWindow Region on every frame of the drop's spring and morph clocks.
+    // Collapses to 0x0 while idle because Quickshell Region ignores Item.visible.
+    Item {
+        id: staticMaskBounds
+        visible: false
+        x: positioner.anchorX
+        y: positioner.anchorY
+        width: root.isWidgetActive ? dropState.targetW : 0
+        height: root.isWidgetActive ? dropState.targetH : 0
     }
 
-    onIsOverviewVisibleChanged: Qt.callLater(_updateBlurExclusion)
-    Component.onCompleted: Qt.callLater(_updateBlurExclusion)
+    readonly property var maskItem: staticMaskBounds
 }

@@ -168,7 +168,16 @@ ColumnLayout {
                     { displayName: Translation.tr("Smoke"), icon: "cloud", value: "smoke" },
                     { displayName: Translation.tr("Soft Warp Fade"), icon: "blur_on", value: "soft-warp-fade" },
                     { displayName: Translation.tr("Voronoi Shatter"), icon: "broken_image", value: "voronoi-shatter" },
-                    { displayName: Translation.tr("Zoom Blur Pull"), icon: "zoom_in", value: "zoom-blur-pull" }
+                    { displayName: Translation.tr("Zoom Blur Pull"), icon: "zoom_in", value: "zoom-blur-pull" },
+                    { displayName: Translation.tr("Sand Bloom"), icon: "grain", value: "sand-bloom" },
+                    { displayName: Translation.tr("Sand Maelstrom"), icon: "cyclone", value: "sand-maelstrom" },
+                    { displayName: Translation.tr("Sand Murmuration"), icon: "air", value: "sand-murmuration" },
+                    { displayName: Translation.tr("Sand Donut"), icon: "donut_large", value: "sand-donut" },
+                    { displayName: Translation.tr("Sand Globe"), icon: "public", value: "sand-globe" },
+                    { displayName: Translation.tr("Sand Helix"), icon: "genetics", value: "sand-helix" },
+                    { displayName: Translation.tr("Sand Galaxy"), icon: "flare", value: "sand-galaxy" },
+                    { displayName: Translation.tr("Sand Möbius"), icon: "all_inclusive", value: "sand-mobius" },
+                    { displayName: Translation.tr("Sand Tornado"), icon: "tornado", value: "sand-tornado" }
                 ]
             }
         }

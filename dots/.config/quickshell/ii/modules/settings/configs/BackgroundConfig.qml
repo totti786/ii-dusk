@@ -73,7 +73,7 @@ Item {
     readonly property string previewTransition: transitionTry ?? transitionValue
     readonly property string heroCaption: previewMode === "parallax" ? Translation.tr("Zoom %1%").arg(zoomPercent)
         : previewMode === "blur" ? Translation.tr("Blur %1%").arg(blurPercent)
-        : animateChanges ? nameOf(transitions, previewTransition) : Translation.tr("Changes instantly")
+        : animateChanges ? nameOf(allTransitions, previewTransition) : Translation.tr("Changes instantly")
 
     readonly property var transitions: [
         { "value": "", "name": Translation.tr("Crossfade"), "icon": "blur_on" },
@@ -84,10 +84,54 @@ Item {
         { "value": "Peel", "name": Translation.tr("Peel"), "icon": "sticky_note_2" },
         { "value": "transition", "name": Translation.tr("Transition"), "icon": "swap_horiz" },
         { "value": "pixelate", "name": Translation.tr("Pixelate"), "icon": "grid_on" },
-        { "value": "stripes", "name": Translation.tr("Stripes"), "icon": "view_column" }
+        { "value": "stripes", "name": Translation.tr("Stripes"), "icon": "view_column" },
+        { "value": "chromatic-bloom", "name": Translation.tr("Chromatic Bloom"), "icon": "palette" },
+        { "value": "colour-distance", "name": Translation.tr("Colour Distance"), "icon": "color_lens" },
+        { "value": "crosshatch", "name": Translation.tr("Crosshatch"), "icon": "grid_4x4" },
+        { "value": "crosswarp", "name": Translation.tr("Crosswarp"), "icon": "swap_horiz" },
+        { "value": "directional", "name": Translation.tr("Directional"), "icon": "arrow_forward" },
+        { "value": "directional-wipe", "name": Translation.tr("Directional Wipe"), "icon": "sweep" },
+        { "value": "fade-colour", "name": Translation.tr("Fade Colour"), "icon": "gradient" },
+        { "value": "glitch", "name": Translation.tr("Glitch"), "icon": "bolt" },
+        { "value": "glitch-displace", "name": Translation.tr("Glitch Displace"), "icon": "flash_on" },
+        { "value": "heat-melt", "name": Translation.tr("Heat Melt"), "icon": "local_fire_department" },
+        { "value": "ink-splash", "name": Translation.tr("Ink Splash"), "icon": "water_drop" },
+        { "value": "inkwell-drop", "name": Translation.tr("Inkwell Drop"), "icon": "invert_colors" },
+        { "value": "iris", "name": Translation.tr("Iris"), "icon": "camera" },
+        { "value": "morph", "name": Translation.tr("Morph"), "icon": "animation" },
+        { "value": "parametric-glitch", "name": Translation.tr("Parametric Glitch"), "icon": "tune" },
+        { "value": "perlin", "name": Translation.tr("Perlin"), "icon": "grain" },
+        { "value": "pixelfade-wave", "name": Translation.tr("Pixelfade Wave"), "icon": "waves" },
+        { "value": "plasma-flow", "name": Translation.tr("Plasma Flow"), "icon": "blur_circular" },
+        { "value": "polka-dots-curtain", "name": Translation.tr("Polka Dots Curtain"), "icon": "blur_linear" },
+        { "value": "puzzle-right", "name": Translation.tr("Puzzle Right"), "icon": "extension" },
+        { "value": "random-squares", "name": Translation.tr("Random Squares"), "icon": "apps" },
+        { "value": "smoke", "name": Translation.tr("Smoke"), "icon": "cloud" },
+        { "value": "soft-warp-fade", "name": Translation.tr("Soft Warp Fade"), "icon": "blur_on" },
+        { "value": "voronoi-shatter", "name": Translation.tr("Voronoi Shatter"), "icon": "broken_image" },
+        { "value": "zoom-blur-pull", "name": Translation.tr("Zoom Blur Pull"), "icon": "zoom_in" }
     ]
+    readonly property var sandTransitions: [
+        { "value": "sand-bloom", "name": Translation.tr("Sand Bloom"), "icon": "grain" },
+        { "value": "sand-maelstrom", "name": Translation.tr("Sand Maelstrom"), "icon": "cyclone" },
+        { "value": "sand-murmuration", "name": Translation.tr("Sand Murmuration"), "icon": "air" },
+        { "value": "sand-donut", "name": Translation.tr("Sand Donut"), "icon": "donut_large" },
+        { "value": "sand-globe", "name": Translation.tr("Sand Globe"), "icon": "public" },
+        { "value": "sand-helix", "name": Translation.tr("Sand Helix"), "icon": "genetics" },
+        { "value": "sand-galaxy", "name": Translation.tr("Sand Galaxy"), "icon": "flare" },
+        { "value": "sand-mobius", "name": Translation.tr("Sand Möbius"), "icon": "all_inclusive" },
+        { "value": "sand-tornado", "name": Translation.tr("Sand Tornado"), "icon": "tornado" }
+    ]
+    readonly property var allTransitions: transitions.concat(sandTransitions)
+    readonly property bool sandPluginLoaded: sandPluginProbe.status === Loader.Ready
     readonly property string transitionValue: background.wallpaperAnimation ?? ""
-    readonly property string transitionName: nameOf(transitions, transitionValue)
+    readonly property string transitionName: nameOf(allTransitions, transitionValue)
+
+    Loader {
+        id: sandPluginProbe
+        visible: false
+        source: Qt.resolvedUrl("../../ii/background/wallpaper/SandTransitionProbe.qml")
+    }
 
     readonly property var overviewStyles: [
         {
@@ -535,6 +579,58 @@ Item {
                         }
                     }
                 }
+            }
+
+            StyledText {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                text: Translation.tr("Particle transitions (Sand)")
+                font.pixelSize: Appearance.font.pixelSize.small
+                font.weight: Font.Medium
+                color: Appearance.colors.colSubtext
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                opacity: backgroundRoot.sandPluginLoaded ? 1.0 : 0.65
+
+                Repeater {
+                    model: backgroundRoot.sandTransitions
+
+                    delegate: ColorsChip {
+                        required property var modelData
+
+                        label: modelData.name
+                        symbol: modelData.icon
+                        chosen: backgroundRoot.transitionValue === modelData.value
+                        onHoveredChanged: {
+                            if (backgroundRoot.sandPluginLoaded)
+                                hovered ? backgroundRoot.queueTry(modelData.value) : backgroundRoot.clearTry();
+                        }
+                        onClicked: {
+                            if (!backgroundRoot.sandPluginLoaded) {
+                                backgroundRoot.openSubPage("SandTransitionConfig.qml");
+                                return;
+                            }
+                            backgroundRoot.background.wallpaperAnimation = modelData.value;
+                            hero.play();
+                        }
+                    }
+                }
+            }
+
+            BackgroundLinkRow {
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                symbol: backgroundRoot.sandPluginLoaded ? "grain" : "build"
+                title: Translation.tr("Particle transitions plugin (Sand)")
+                summary: backgroundRoot.sandPluginLoaded
+                    ? Translation.tr("Loaded · Quality: %1 · %2 ms · Rebuild or tune performance")
+                        .arg(backgroundRoot.background.sandTransitionQuality ?? "auto")
+                        .arg(backgroundRoot.background.sandTransitionDuration ?? 3600)
+                    : Translation.tr("Build the native SandTransition plugin to enable GPU particle transitions")
+                onClicked: backgroundRoot.openSubPage("SandTransitionConfig.qml")
             }
         }
 

@@ -523,6 +523,19 @@ hl.config({
     },
 })
 
+-- Optional ii Liquid Glass integration: activates only when the user has
+-- built/enabled it in Settings (never overrides an independent Hyprglass setup).
+do
+    local homeDir = os.getenv("HOME") or ""
+    local dataRoot = os.getenv("XDG_DATA_HOME") or (homeDir .. "/.local/share")
+    local configRoot = os.getenv("XDG_CONFIG_HOME") or (homeDir .. "/.config")
+    local enabledMarker = dataRoot .. "/ii/hyprglass/enabled"
+    local panelsLua = configRoot .. "/quickshell/ii/integrations/hyprglass/panels.lua"
+    if hl.plugin and hl.plugin.hyprglass and is_file_exists(enabledMarker) and is_file_exists(panelsLua) then
+        pcall(dofile, panelsLua)
+    end
+end
+
 -- >>> quickshell:managed:begin v1 - written by Settings -> Hyprland. Edits here are overwritten; put your own Lua above.
 hl.config({ input = { touchpad = { natural_scroll = false } } })  --@k input:touchpad:natural_scroll
 -- <<< quickshell:managed:end

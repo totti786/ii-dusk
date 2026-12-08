@@ -388,7 +388,7 @@ PanelWindow {
         let idx = Math.max(1, Math.min(10, intensity)) - 1;
         return intensitySpans[idx] !== undefined ? intensitySpans[idx] : 10;
     }
-    readonly property bool useWorkspaceMap: Config.options.bar.workspaces.useWorkspaceMap
+    readonly property bool useWorkspaceMap: HyprlandData.workspaceMapActive
     readonly property var workspaceMap: Config.options.bar.workspaces.workspaceMap
     readonly property int monitorIndex: HyprlandData.workspaceMapIndex(modelData.name)
     readonly property int workspaceOffset: useWorkspaceMap ? workspaceMap[monitorIndex] : 0
@@ -1034,7 +1034,7 @@ PanelWindow {
                     && bgWidgetsWindow.editProgress <= 0.001
                     && !GlobalStates.sidebarParallaxAnimating
                 NumberAnimation {
-                    duration: Math.round(450 * Appearance.animMultiplier)
+                    duration: Appearance.dur(450)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -1042,7 +1042,7 @@ PanelWindow {
                 enabled: !bgWidgetsWindow.overviewAnimationVisible
                     && bgWidgetsWindow.editProgress <= 0.001
                 NumberAnimation {
-                    duration: Math.round(450 * Appearance.animMultiplier)
+                    duration: Appearance.dur(450)
                     easing.type: Easing.OutCubic
                 }
             }
