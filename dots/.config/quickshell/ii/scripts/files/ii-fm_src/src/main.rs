@@ -205,6 +205,10 @@ fn watch(watchers: &Watchers, id: String, path: &str) -> std::io::Result<bool> {
 // ───────────────────────── requests ─────────────────────────
 
 fn main() {
+    // Asked by fm_helper_run.sh: getting here means the system's libraries load
+    if std::env::args().nth(1).as_deref() == Some("--check") {
+        return;
+    }
     let script = Arc::new(std::env::args().nth(1).expect("usage: ii-fm <fm_helper.py>"));
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let home = std::fs::canonicalize(&home).map(|p| p.to_string_lossy().into_owned()).unwrap_or(home);

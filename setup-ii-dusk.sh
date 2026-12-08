@@ -1736,8 +1736,9 @@ HELPERS_FAILED=0
 # are on for everyone. The tray watcher is a fix that does nothing at all until it
 # exists, and a shell without it loses its tray icons on every restart. System
 # Health is on by default and shows only its setup page until its helper exists.
+# File Manager uses ii-fm by itself once it is there, in place of a Python process.
 # So an update downloads them like any helper it refreshes.
-HELPERS_OFFERED_WHEN_MISSING=("sni_watcher" "health_watch")
+HELPERS_OFFERED_WHEN_MISSING=("sni_watcher" "health_watch" "ii-fm")
 
 # Installed by a privileged installer (INSTALLERS in rust-helpers.sh), so even its
 # download asks for a password, and is asked about first.
