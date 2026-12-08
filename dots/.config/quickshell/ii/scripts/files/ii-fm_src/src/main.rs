@@ -1,9 +1,10 @@
-//! The part of the file manager's backend that stays running: listing directories,
+//! The part of the file manager's backend that stays running: searching, listing directories,
 //! watching them, and the drive, network and phone queries the window repeats. Every other request goes to `fm_helper.py`, which is started when one
 //! arrives and closed once it has nothing left to do. The wire protocol is the Python
 //! helper's. Usage: ii-fm <path to fm_helper.py>
 mod devices;
 mod list;
+mod search;
 mod types;
 
 use serde_json::{json, Map, Value};
@@ -276,6 +277,19 @@ fn main() {
                     Ok(Value::Object(m)) => reply(&id, "result", m),
                     Ok(_) => {}
                     Err(why) => reply(&id, "error", one("message", json!(why))),
+                });
+            }
+            "search" => {
+                let cancelled = Arc::new(AtomicBool::new(false));
+                jobs.lock().unwrap().insert(id.to_string(), cancelled.clone());
+                let (jobs, home) = (jobs.clone(), home.clone());
+                thread::spawn(move || {
+                    let outcome = search::search(&req, &home, &cancelled, &|m| reply(&id, "partial", m));
+                    jobs.lock().unwrap().remove(&id.to_string());
+                    match outcome {
+                        Ok(m) => reply(&id, "result", m),
+                        Err(why) => reply(&id, "error", one("message", json!(why))),
+                    }
                 });
             }
             _ => forward(&python, &script, &id, &line),

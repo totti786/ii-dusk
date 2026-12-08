@@ -33,7 +33,7 @@ fn filemode(mode: u32) -> String {
     s
 }
 
-fn entry(path: &str, name: &str) -> (Value, String) {
+pub fn entry(path: &str, name: &str) -> (Value, String) {
     let hidden = name.starts_with('.');
     let Ok(lst) = std::fs::symlink_metadata(path) else {
         let mime = "application/octet-stream";
@@ -139,9 +139,14 @@ pub fn list(path: &str, home: &str, types: &std::sync::Mutex<Types>, cancelled: 
             Err(e) => return Outcome::Failed(message(&e)),
         };
         let os_name = item.file_name();
-        let Ok(name) = std::str::from_utf8(os_name.as_bytes()) else { return Outcome::Unsupported };
+        let name = match std::str::from_utf8(os_name.as_bytes()) {
+            Ok(n) => n.into(),
+            // Python starts the listing over, which only works before any of it has been sent
+            Err(_) if !streamed => return Outcome::Unsupported,
+            Err(_) => os_name.to_string_lossy(),
+        };
         let full = if p == "/" { format!("/{name}") } else { format!("{p}/{name}") };
-        let (value, mime) = entry(&full, name);
+        let (value, mime) = entry(&full, &name);
         entries.push(value);
         mimes.insert(mime);
         total_read += 1;
