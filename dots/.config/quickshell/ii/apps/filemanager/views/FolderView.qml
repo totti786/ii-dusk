@@ -630,7 +630,8 @@ FocusScope {
 
     Timer {
         id: searchDebounce
-        interval: 280
+        // Names are cheap to search; reading every file's contents is not
+        interval: root.filterContent ? 280 : 70
         repeat: false
         onTriggered: root.reload()
     }

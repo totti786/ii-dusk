@@ -395,6 +395,7 @@ def op_list(req: dict, job: Job | None = None) -> dict:
     mimes: set[str] = set()
     streamed = False
     sent = 0
+    shown_at = 0.0
     with os.scandir(p) as it:
         for e in it:
             if job is not None and job.cancelled.is_set():
@@ -402,8 +403,11 @@ def op_list(req: dict, job: Job | None = None) -> dict:
             ent = entry_for(e.path, e.name)
             entries.append(ent)
             mimes.add(ent["mime"])
-            # A huge folder shows up while it is still being read instead of all at once
-            if job is not None and len(entries) - sent >= 800 and len(entries) >= 1600:
+            # A huge folder shows up while it is still being read instead of all at once. After
+            # that only a slow read sends more: each batch makes the view sort and lay out again
+            if job is not None and len(entries) - sent >= 800 and len(entries) >= 1600 \
+                    and time.monotonic() - shown_at >= 0.7:
+                shown_at = time.monotonic()
                 send({"id": req["id"], "event": "partial", "entries": entries[sent:],
                       "thumbable": [m for m in mimes if m in thumbnailers()], "icons": {m: icon_names(m) for m in mimes}})
                 sent = len(entries)
