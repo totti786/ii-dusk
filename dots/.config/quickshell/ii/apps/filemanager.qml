@@ -258,7 +258,15 @@ ApplicationWindow {
     Component.onCompleted: {
         TransferService.windowFocused = root.active;
         FileManagerService.loadRoots(null);
-        FileManagerService.loadRcloneRemotes(null);
+        deferredRcloneTimer.start();
+    }
+
+    Timer {
+        id: deferredRcloneTimer
+        interval: 350
+        repeat: false
+        running: false
+        onTriggered: FileManagerService.loadRcloneRemotes(null)
     }
 
     // Reclaim destroyed Loader subtrees and textures promptly after page/tab switches.
@@ -522,21 +530,57 @@ ApplicationWindow {
                             onTrashMutated: sidebar.refreshTrashCount()
                         }
 
-                        // Contextual Details Side Sheet (Phase 7 — lazily loaded; 0 RAM when hidden)
-                        DetailsPanel {
-                            id: detailsPanel
-                            store: root.fmStore
-                            onTrashMutated: sidebar.refreshTrashCount()
+                        // Contextual Details Side Sheet (URL-loaded & async; 0 compile cost before first frame)
+                        Loader {
+                            id: detailsPanelLoader
+                            asynchronous: true
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: root.fmStore.detailsVisible
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : (wantOpen ? FileManagerStyle.detailsWidthNormal : 0)
+                            Layout.leftMargin: item ? item.Layout.leftMargin : (wantOpen ? 0 : -FileManagerStyle.paneGap)
+                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                } else {
+                                    source = "";
+                                }
+                            }
+                            Component.onCompleted: {
+                                if (active && !item)
+                                    Qt.callLater(() => {
+                                        if (detailsPanelLoader.active && !detailsPanelLoader.item)
+                                            detailsPanelLoader.setSource(Qt.resolvedUrl("./filemanager/details/DetailsPanel.qml"), { store: root.fmStore });
+                                    });
+                            }
+                            Connections {
+                                target: detailsPanelLoader.item
+                                function onTrashMutated() { sidebar.refreshTrashCount(); }
+                            }
                         }
 
-                        // Connect to a server: SMB/SFTP with a login, other addresses by URL
-                        ConnectServerSheet {
-                            id: connectServerSheet
-                            store: root.fmStore
-                            onAddressEntered: uri => fileUi.mountNet(uri)
+                        // Connect to Server Side Sheet (URL-loaded on demand; 0 startup compile cost)
+                        Loader {
+                            id: connectServerLoader
+                            Layout.fillHeight: true
+                            readonly property bool wantOpen: !!root.fmStore.connectServerOpen
+                            Layout.preferredWidth: item ? item.Layout.preferredWidth : 0
+                            Layout.leftMargin: item ? item.Layout.leftMargin : -FileManagerStyle.paneGap
+                            active: wantOpen || (item !== null && (item.shouldMount || item.Layout.preferredWidth > 0))
+                            visible: active
+                            onActiveChanged: {
+                                if (active) {
+                                    setSource(Qt.resolvedUrl("./filemanager/chrome/ConnectServerSheet.qml"), { store: root.fmStore });
+                                } else {
+                                    source = "";
+                                }
+                            }
+                            Connections {
+                                target: connectServerLoader.item
+                                function onAddressEntered(uri) { fileUi.mountNet(uri); }
+                            }
                         }
-
-
                     }
                 }
             }
@@ -700,7 +744,7 @@ ApplicationWindow {
                 }
             }
 
-            // Window-level overlays (0 RAM when closed via internal Loaders)
+            // Window-level overlays (URL-loaded on demand: 0 startup compile cost, 0 RAM when closed)
             Loader {
                 id: onboardingLoader
                 anchors.fill: parent
