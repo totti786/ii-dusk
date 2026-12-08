@@ -3857,7 +3857,7 @@ Singleton {
                     property bool terminal: true
                     property real terminalOpacity: 0.8
                 }
-                property int blurSize: 4
+                property int blurSize: 10
                 property JsonObject liquidGlass: JsonObject {
                     property bool enable: true
                     property real frost: 0.25
@@ -3878,13 +3878,13 @@ Singleton {
                     property bool opaqueWindows: false
                     // Blur behind translucent app windows and the scratchpad backdrop.
                     property bool appWindows: true
-                    property bool advancedOptions: true
+                    property bool advancedOptions: false
                     property int passes: 3
-                    property real noise: 0.046
-                    property real contrast: 0.997
+                    property real noise: 0.05
+                    property real contrast: 0.89
                     property real brightness: 1.0
-                    property real vibrancy: 0.259
-                    property real vibrancyDarkness: 0.228
+                    property real vibrancy: 0.2
+                    property real vibrancyDarkness: 0.2
                     property bool ignoreOpacity: true
                     property bool newOptimizations: true
                     property bool xray: false
