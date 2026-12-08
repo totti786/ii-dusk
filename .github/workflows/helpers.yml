@@ -9,7 +9,7 @@
 # never disagree; a fork with other sources simply finds no release and builds
 # locally.
 #   - Rust: static musl through cargo-zigbuild, x86_64 and aarch64, any distro.
-#   - app_stats_net (links the system's libbpf) and the C++ helpers: built in an
+#   - app_stats_net (links the system's libbpf), ii-fm (GLib) and the C++ helpers: built in an
 #     Arch Linux container, x86_64 only.
 #
 # A push builds the helpers whose release does not exist yet. A push when the last
@@ -77,6 +77,8 @@ jobs:
             kind=static
             # Links the system's libbpf: see the libbpf-sys features in its Cargo.toml.
             [[ "$name" == app_stats_net ]] && kind=arch
+            # Links GLib, for the same file types the Python helper finds.
+            [[ "$name" == ii-fm ]] && kind=arch
             helpers+=("$rust $name $kind")
           done < <(bash "$rust" prebuilt)
           while read -r name; do helpers+=("$cpp $name arch"); done < <(bash "$cpp" list)

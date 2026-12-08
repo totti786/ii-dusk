@@ -1,5 +1,6 @@
 #!/bin/sh
-# Starts the Rust file-manager backend when it is installed, the Python one otherwise.
-bin="$HOME/.local/share/quickshell-ii/bin/fm-helper"
-[ -x "$bin" ] && exec "$bin"
-exec /usr/bin/python3 "$(dirname "$0")/fm_helper.py"
+# Starts the compiled ii-fm when it has been built: it lists and watches directories itself and
+# runs fm_helper.py only for the other requests. Without it, fm_helper.py does everything.
+dir="$(dirname "$0")"
+[ -x "$dir/ii-fm" ] && exec "$dir/ii-fm" "$dir/fm_helper.py"
+exec /usr/bin/python3 "$dir/fm_helper.py"

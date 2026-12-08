@@ -43,7 +43,7 @@
 # .github/workflows/helpers.yml into one GitHub release per source hash: tag
 # <prefix>-<first 16 hex of the hash>, assets <name>-<arch> and SHA256SUMS. Most are
 # static musl builds for x86_64 and aarch64, which run on any distribution;
-# app_stats_net links the system's libbpf and is built on Arch for x86_64 only. The
+# app_stats_net links the system's libbpf and ii-fm its GLib; both are built on Arch for x86_64 only. The
 # hash is the same one the stamp holds, and the CI asks this script for it, so the
 # download is exactly the sources beside it; a fork with other sources finds no
 # release and builds instead. II_HELPERS_REPO overrides where releases are looked
@@ -89,6 +89,7 @@ HELPERS=(
     "ii_link:iiLink"
     "app_stats_net:appStats"
     "ii-tilawa:quran"
+    "ii-fm:files"
 )
 
 # name:installed path:installer, for helpers that do not run from beside their
@@ -115,6 +116,7 @@ PREBUILT=(
     "app_stats_net:app-stats-net"
     "ii-tilawa:ii-tilawa"
     "ii-quickshare:ii-quickshare"
+    "ii-fm:ii-fm"
 )
 RELEASES_REPO="${II_HELPERS_REPO:-totti786/ii-dusk}"
 

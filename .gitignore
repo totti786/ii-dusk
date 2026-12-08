@@ -146,3 +146,8 @@ dots/.config/quickshell/ii/scripts/filemanager/fs_helper
 /dots/.config/quickshell/ii/scripts/quran/ii-tilawa
 /dots/.config/quickshell/ii/scripts/quran/.ii-tilawa.stamp
 /dots/.config/quickshell/ii/scripts/quran/ii-tilawa_src/target/
+
+# Compiled File Manager helper
+/dots/.config/quickshell/ii/scripts/files/ii-fm
+/dots/.config/quickshell/ii/scripts/files/.ii-fm.stamp
+/dots/.config/quickshell/ii/scripts/files/ii-fm_src/target/

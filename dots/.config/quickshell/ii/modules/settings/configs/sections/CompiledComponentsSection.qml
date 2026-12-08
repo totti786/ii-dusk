@@ -37,6 +37,7 @@ ContentSection {
     readonly property var helpers: [
         { name: "mediator", dir: "mediator", title: Translation.tr("Mediator backend"), usedBy: Translation.tr("The media launcher and its daemon") },
         { name: "ii-tilawa", dir: "quran", title: Translation.tr("Recitation tracking"), usedBy: Translation.tr("Following your recitation on the mushaf") },
+        { name: "ii-fm", dir: "files", title: Translation.tr("File Manager helper"), usedBy: Translation.tr("File Manager, with less memory than the Python helper") },
         { name: "ii-quickshare", dir: "quickshare", title: Translation.tr("Quick Share daemon"), usedBy: Translation.tr("Sending files to and from Android phones") },
         { name: "health_watch", dir: "health", title: Translation.tr("System Health helper"), usedBy: Translation.tr("The System Health app: services, crashes, drives") },
         { name: "osk_autoshow", dir: "osk", title: Translation.tr("Keyboard auto-show"), usedBy: Translation.tr("On-screen keyboard that raises itself on text fields") },
