@@ -3859,7 +3859,7 @@ Singleton {
                 }
                 property int blurSize: 10
                 property JsonObject liquidGlass: JsonObject {
-                    property bool enable: true
+                    property bool enable: false
                     property real frost: 0.25
                     property real refraction: 3.20
                     property real depth: 0.90

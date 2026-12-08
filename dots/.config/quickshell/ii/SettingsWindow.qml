@@ -19,6 +19,7 @@ FloatingWindow {
     contentItem.LayoutMirroring.enabled: Translation.isRtl
     contentItem.LayoutMirroring.childrenInherit: true
     id: root
+    property bool _destroying: false
     property string firstRunFilePath: CF.FileUtils.trimFileProtocol(`${Directories.state}/user/first_run.txt`)
     property string firstRunFileContent: "This file is just here to confirm you've been greeted :>"
     property real contentPadding: 8
@@ -296,7 +297,11 @@ FloatingWindow {
         root.pendingNavigationRestore = null;
         root.observedHistoryPage = root.currentPage;
         root.observedHistorySubPage = root.currentSubPageUrl();
-        Qt.callLater(() => root.restoringNavigation = false);
+        Qt.callLater(() => {
+            if (!root || root._destroying)
+                return;
+            root.restoringNavigation = false;
+        });
     }
 
     function restoreNavigationState(target) {
@@ -543,7 +548,11 @@ FloatingWindow {
             GlobalStates.settingsPendingSection = "";
             // After the page switch below has been processed: if it changed
             // page, the loader takes it; if it did not, this does.
-            Qt.callLater(() => root.applyPendingSectionHighlight());
+            Qt.callLater(() => {
+                if (!root || root._destroying)
+                    return;
+                root.applyPendingSectionHighlight();
+            });
         }
         if (!pending || pending === "")
             return;
@@ -554,7 +563,11 @@ FloatingWindow {
                 root.currentPage = launcherIndex;
                 const targetSubPage = "ClipboardConfig.qml";
                 if (pageLoader.status === Loader.Ready) {
-                    Qt.callLater(() => root.restoreSubPagePath(targetSubPage));
+                    Qt.callLater(() => {
+                        if (!root || root._destroying)
+                            return;
+                        root.restoreSubPagePath(targetSubPage);
+                    });
                 } else {
                     root.pendingSubPage = targetSubPage;
                 }
@@ -567,7 +580,11 @@ FloatingWindow {
                 root.currentPage = devicesIndex;
                 const targetSubPage = "devices/IiToolsConfig.qml";
                 if (pageLoader.status === Loader.Ready) {
-                    Qt.callLater(() => root.restoreSubPagePath(targetSubPage));
+                    Qt.callLater(() => {
+                        if (!root || root._destroying)
+                            return;
+                        root.restoreSubPagePath(targetSubPage);
+                    });
                 } else {
                     root.pendingSubPage = targetSubPage;
                 }
@@ -583,7 +600,11 @@ FloatingWindow {
                     && pageLoader.status === Loader.Ready) {
                 const targetSubPage = root.pendingSubPage;
                 root.pendingSubPage = "";
-                Qt.callLater(() => root.restoreSubPagePath(targetSubPage));
+                Qt.callLater(() => {
+                    if (!root || root._destroying)
+                        return;
+                    root.restoreSubPagePath(targetSubPage);
+                });
             }
             return;
         }
@@ -680,8 +701,16 @@ FloatingWindow {
                 SearchRegistry.setSettingsActive(true);
                 settingsSearchBar.forceFocus();
                 root.consumePendingSettingsPage();
-                Qt.callLater(() => root.beginNavigationSession());
-                Qt.callLater(() => root.ensurePageReady());
+                Qt.callLater(() => {
+                    if (!root || root._destroying || !GlobalStates.settingsOpen)
+                        return;
+                    root.beginNavigationSession();
+                });
+                Qt.callLater(() => {
+                    if (!root || root._destroying || !root.pageWanted)
+                        return;
+                    root.ensurePageReady();
+                });
             } else {
                 root.pendingSearchText = "";
                 SearchRegistry.setSettingsActive(false);
@@ -729,7 +758,11 @@ FloatingWindow {
         } else if (GlobalStates.settingsOpen) {
             SearchRegistry.setSettingsActive(true);
             if (!GlobalStates.settingsSuspendedForScreenshot)
-                Qt.callLater(() => root.ensurePageReady());
+                Qt.callLater(() => {
+                    if (!root || root._destroying || !root.pageWanted)
+                        return;
+                    root.ensurePageReady();
+                });
         }
     }
 
@@ -744,6 +777,8 @@ FloatingWindow {
             // shown and drop the request on the floor.
             root.consumePendingSettingsPage();
             Qt.callLater(() => {
+                if (!root || root._destroying || !GlobalStates.settingsOpen)
+                    return;
                 SearchRegistry.setSettingsActive(true);
                 root.beginNavigationSession();
             });
@@ -758,6 +793,7 @@ FloatingWindow {
     }
 
     Component.onDestruction: {
+        root._destroying = true;
         if (!GlobalStates.settingsOpen)
             SearchRegistry.setSettingsActive(false);
     }
@@ -987,7 +1023,11 @@ FloatingWindow {
                     property bool _skeletonGateActive: false
 
                     Component.onCompleted: {
-                        Qt.callLater(() => root.ensurePageReady());
+                        Qt.callLater(() => {
+                            if (!root || root._destroying || !root.pageWanted)
+                                return;
+                            root.ensurePageReady();
+                        });
                     }
 
                     property bool _waitingForLoad: false

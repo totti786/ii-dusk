@@ -141,6 +141,29 @@ loaded() {
     qs "${args[@]}" ipc show 2>/dev/null | grep -q '^target '
 }
 
+# wayland_alive: true while the Wayland compositor for this session is still
+# reachable. When Hyprland crashes or the session ends, its stale socket stays
+# on tmpfs briefly (Connection refused); spawning qs into it makes Qt call
+# QMessageLogger::fatal -> abort() (SIGABRT) in createPlatformIntegration().
+wayland_alive() {
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+        local wl_sock="$WAYLAND_DISPLAY"
+        [[ "$wl_sock" == /* ]] || wl_sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$wl_sock"
+        [[ -S "$wl_sock" ]] || return 1
+        if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && have hyprctl; then
+            if have timeout; then
+                timeout 2 hyprctl version >/dev/null 2>&1 || return 1
+            else
+                hyprctl version >/dev/null 2>&1 || return 1
+            fi
+        elif have python3; then
+            python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM); s.settimeout(1); s.connect(sys.argv[1]); s.close()' "$wl_sock" 2>/dev/null || return 1
+        fi
+        return 0
+    fi
+    [[ -n "${DISPLAY:-}" ]]
+}
+
 not_started() {
     if [[ "$qt_ok" == false ]]; then
         if open_terminal; then
@@ -222,6 +245,7 @@ trap '((child > 0)) && kill -TERM "$child" 2>/dev/null; exit 0' TERM INT HUP
 early=0
 crashes=()
 while :; do
+    wayland_alive || exit 0
     started=$SECONDS
     qs "${args[@]}" &
     child=$!
@@ -262,6 +286,7 @@ while :; do
         printf '=== %s: %s after %ss\n' "$(date '+%F %T')" "$(describe "$rc")" "$ran"
         qs "${args[@]}" log -t 25 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240
     } >>"$crashlog" 2>/dev/null
+
     # Started again from elsewhere in the meantime: that one is the shell now.
     loaded && exit 0
 

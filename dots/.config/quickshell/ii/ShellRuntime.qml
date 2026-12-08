@@ -322,9 +322,9 @@ Scope {
 
     Loader {
         id: settingsLoader
-        // Seconds; 0 frees Settings as soon as it closes, a negative value never does.
+        // Seconds; 0 uses a short teardown grace period, a negative value never unloads.
         readonly property int unloadDelay: Config.options?.appearance?.settingsUnloadDelay ?? 0
-        readonly property bool keepAliveWanted: unloadDelay !== 0
+        readonly property int effectiveUnloadMs: unloadDelay > 0 ? unloadDelay * 1000 : 400
         // Raised when Settings opens, not when it closes: the close would
         // otherwise race `active` below and tear the window down first.
         property bool keptAlive: false
@@ -341,11 +341,9 @@ Scope {
         }
         onUnloadDelayChanged: {
             settingsUnloadTimer.stop();
-            if (!keepAliveWanted) {
-                keptAlive = false;
-            } else if (GlobalStates.settingsOpen) {
+            if (GlobalStates.settingsOpen) {
                 keptAlive = true;
-            } else if (keptAlive && unloadDelay > 0) {
+            } else if (keptAlive && unloadDelay >= 0) {
                 settingsUnloadTimer.restart();
             }
         }
@@ -353,9 +351,9 @@ Scope {
 
     Timer {
         id: settingsUnloadTimer
-        interval: Math.max(1, settingsLoader.unloadDelay) * 1000
+        interval: settingsLoader.effectiveUnloadMs
         onTriggered: {
-            if (!GlobalStates.settingsOpen)
+            if (!GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
                 settingsLoader.keptAlive = false;
         }
     }
@@ -365,8 +363,8 @@ Scope {
         function onSettingsOpenChanged() {
             if (GlobalStates.settingsOpen) {
                 settingsUnloadTimer.stop();
-                settingsLoader.keptAlive = settingsLoader.keepAliveWanted;
-            } else if (settingsLoader.keptAlive && settingsLoader.unloadDelay > 0) {
+                settingsLoader.keptAlive = true;
+            } else if (settingsLoader.keptAlive && settingsLoader.unloadDelay >= 0) {
                 settingsUnloadTimer.restart();
             }
         }
@@ -378,7 +376,7 @@ Scope {
     // window-owned search data have been released, never inside destruction.
     Timer {
         id: settingsGarbageCollect
-        interval: 0
+        interval: 1000
         onTriggered: {
             if (!settingsLoader.active)
                 gc();
@@ -389,9 +387,28 @@ Scope {
     // Quickshell lifecycle as Settings and is also destroyed on close.
     Loader {
         id: welcomeLoader
-        active: Config.ready && GlobalStates.welcomeOpen
+        property bool keptAlive: false
+        active: Config.ready && (GlobalStates.welcomeOpen || keptAlive)
         asynchronous: true
         source: "modules/welcome/WelcomeWindow.qml"
+    }
+
+    Timer {
+        id: welcomeUnloadTimer
+        interval: 400
+        onTriggered: if (!GlobalStates.welcomeOpen) welcomeLoader.keptAlive = false
+    }
+
+    Connections {
+        target: GlobalStates
+        function onWelcomeOpenChanged() {
+            if (GlobalStates.welcomeOpen) {
+                welcomeUnloadTimer.stop();
+                welcomeLoader.keptAlive = true;
+            } else if (welcomeLoader.keptAlive) {
+                welcomeUnloadTimer.restart();
+            }
+        }
     }
 
     // The Welcome's stand-in while it is stepped aside for Edit Mode. A layer
