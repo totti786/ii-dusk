@@ -38,6 +38,10 @@ output_path = '~/.config/gtk-4.0/gtk.css'
 input_path = '~/.config/matugen/templates/gtk-3.0/gtk.css'
 output_path = '~/.local/share/themes/adw-gtk3-matugen/gtk-3.0/colors.css'
 
+[templates.lazygit]
+input_path = '~/.config/matugen/templates/lazygit/theme.yml'
+output_path = '~/.config/lazygit/theme.yml'
+
 # Last on purpose: its post-hook flips the GTK theme so running apps reload, which
 # only helps once every other template (the GTK css above all) has been written.
 [templates.pywal]

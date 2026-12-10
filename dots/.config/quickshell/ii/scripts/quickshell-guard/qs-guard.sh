@@ -6,8 +6,7 @@
 # previous Qt crashes, or runs without loading its config. This starts the shell
 # and watches it:
 #
-#   - before starting, `qs --private-check-compat` compares the Qt the binary was
-#     built against with the one installed;
+#   - on a startup failure, `qs --private-check-compat` checks the Qt ABI;
 #   - a shell that exits with an error in its first 30 s is tried once more, and
 #     one that never answers over IPC (its config did not load) has not started;
 #   - when it has not started and Qt is the reason, a terminal opens on
@@ -30,7 +29,6 @@
 
 set -u
 
-dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 args=("$@")
 ((${#args[@]} > 0)) || args=(-c ii)
 # The shell and every process it spawns inherit this directory. A launcher's
@@ -42,7 +40,8 @@ cd "$HOME" 2>/dev/null || cd /
 # The shell's scripts use one Python environment; deps/bin/python3 sends a script that lives in the shell's
 # own trees there and leaves every other python3 caller on the system interpreter. Every process the shell
 # starts inherits this, whichever way Hyprland started the shell.
-export PATH="$dir/../deps/bin:$PATH"
+guard_script="$(readlink -f "${BASH_SOURCE[0]}")"
+export PATH="${guard_script%/*}/../deps/bin:$PATH"
 # The allocator setting every other shell start uses (see hyprland/execs.lua).
 export MALLOC_CONF="${MALLOC_CONF:-narenas:1}"
 
@@ -81,20 +80,35 @@ if ! have qs; then
     notify 3 600 "Quickshell is not installed, so the shell cannot start."
     exit 127
 fi
-if [[ "$(opt .health.guard.enable true)" == false ]]; then
+# Screen for a disabled setting before asking jq which section owns it.
+if [[ -r "$config" ]] && grep -zEq '"enable"[[:space:]]*:[[:space:]]*"?false|\\u[[:xdigit:]]{4}' "$config" &&
+    [[ "$(opt .health.guard.enable true)" == false ]]; then
     exec qs "${args[@]}"
 fi
 
 # ── Qt ──────────────────────────────────────────────────────────────────
 built="" installed=""
 qt_ok=true
-compat="$(qs --private-check-compat 2>&1)" || qt_ok=false
-if [[ "$qt_ok" == false ]]; then
+
+check_qt_compat() {
+    local compat
+    qt_ok=true
+    built="" installed=""
+    compat="$(qs --private-check-compat 2>&1)" && return 0
+    qt_ok=false
     compat="$(sed 's/\x1b\[[0-9;]*m//g' <<<"$compat")"
     [[ "$compat" =~ built\ against\ Qt\ ([0-9.]+) ]] && built="${BASH_REMATCH[1]}"
     [[ "$compat" =~ updated\ to\ Qt\ ([0-9.]+) ]] && installed="${BASH_REMATCH[1]}"
-fi
-rebuild_cmd="${dir/#$HOME/\~}/qs-rebuild.sh"
+    return 0
+}
+
+resolve_scripts() {
+    [[ -n "${dir:-}" ]] && return 0
+    local script
+    script="$(readlink -f "${BASH_SOURCE[0]}")"
+    dir="${script%/*}"
+    rebuild_cmd="${dir/#$HOME/\~}/qs-rebuild.sh"
+}
 
 qt_mismatch_text() {
     if [[ -n "$built" && -n "$installed" ]]; then
@@ -146,10 +160,12 @@ loaded() {
 # on tmpfs briefly (Connection refused); spawning qs into it makes Qt call
 # QMessageLogger::fatal -> abort() (SIGABRT) in createPlatformIntegration().
 wayland_alive() {
+    local check="${1:-full}"
     if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
         local wl_sock="$WAYLAND_DISPLAY"
-        [[ "$wl_sock" == /* ]] || wl_sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$wl_sock"
+        [[ "$wl_sock" == /* ]] || wl_sock="${XDG_RUNTIME_DIR:-/run/user/$UID}/$wl_sock"
         [[ -S "$wl_sock" ]] || return 1
+        [[ "$check" == socket ]] && return 0
         if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && have hyprctl; then
             if have timeout; then
                 timeout 2 hyprctl version >/dev/null 2>&1 || return 1
@@ -165,6 +181,8 @@ wayland_alive() {
 }
 
 not_started() {
+    resolve_scripts
+    check_qt_compat
     if [[ "$qt_ok" == false ]]; then
         if open_terminal; then
             notify 3 120 "The shell cannot start. $(qt_mismatch_text). A terminal is open to rebuild it."
@@ -175,11 +193,6 @@ not_started() {
         notify 3 600 "The shell cannot start ($1). See what it logged: qs log ${args[*]}"
     fi
 }
-
-# Still running is not enough: the log may be its only output.
-if [[ "$qt_ok" == false ]]; then
-    notify 0 600 "$(qt_mismatch_text). The shell may crash until it is rebuilt: $rebuild_cmd"
-fi
 
 # The Hyprland session this guard belongs to. Its lock file holds the compositor's pid and
 # is gone once that session ends. A guard that outlives its session must not restart the
@@ -202,14 +215,20 @@ session_gone() {
 # check is ~10 ms where it does not apply (NixOS, other distributions: exit 3)
 # and a package query plus a hash of the recipe on Arch and Fedora. Not while Qt
 # mismatches: that rebuild comes first and records the new stamp too.
-qsbuild="$(cd -P "$dir/../quickshell-build" 2>/dev/null && pwd)"
-builder="$qsbuild/qs-build.sh"
 offer_file="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/qs-build-offered"
 OFFER_EVERY=$((7 * 24 * 3600))
 
 offer_patch_rebuild() {
-    [[ "$qt_ok" == true && -n "$qsbuild" && -f "$builder" ]] || return 0
+    resolve_scripts
+    local qsbuild builder
+    qsbuild="$(cd -P "$dir/../quickshell-build" 2>/dev/null && pwd)"
+    builder="$qsbuild/qs-build.sh"
+    # This profile supplies file-based QML through the config, independently of the patch set.
+    [[ -f "$dir/../../../.ii-local-qml" ]] && return 0
+    [[ -n "$qsbuild" && -f "$builder" ]] || return 0
     [[ "$(bash "$builder" check 2>/dev/null)" == outdated ]] || return 0
+    check_qt_compat
+    [[ "$qt_ok" == true ]] || return 0
     # Built on purpose from another checkout that still exists (a developer's
     # tree with its own patches): offering this tree's set would undo it.
     local src
@@ -244,8 +263,10 @@ trap '((child > 0)) && kill -TERM "$child" 2>/dev/null; exit 0' TERM INT HUP
 
 early=0
 crashes=()
+display_check=socket
 while :; do
-    wayland_alive || exit 0
+    wayland_alive "$display_check" || exit 0
+    display_check=full
     started=$SECONDS
     qs "${args[@]}" &
     child=$!
@@ -311,6 +332,8 @@ while :; do
         notify 3 600 "The shell crashed again ($(describe "$rc")), 4 times in 10 minutes, so it was left stopped. Ctrl+Super+R starts it."
         exit 1
     fi
+    resolve_scripts
+    check_qt_compat
     if [[ "$qt_ok" == false ]]; then
         notify 0 30 "The shell crashed ($(describe "$rc")) and was restarted. $(qt_mismatch_text): $rebuild_cmd"
     else

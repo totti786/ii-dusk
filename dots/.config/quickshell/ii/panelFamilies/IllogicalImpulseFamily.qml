@@ -78,7 +78,6 @@ import qs.modules.ii.dynamicIsland
 import qs.modules.ii.dynamicIsland.core
 import qs.modules.ii.touchGestures
 import qs.modules.ii.editMode
-import qs.modules.tablet.appDrawer
 import qs.modules.ii.phoneControls
 import qs.modules.ii.recordingToolbar
 
@@ -96,7 +95,7 @@ Scope {
         panelUrl: Qt.resolvedUrl("../modules/ii/background/desktopMenu/DesktopMenu.qml")
     }
     PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/cheatsheet/Cheatsheet.qml")
+        panelUrl: Qt.resolvedUrl("../modules/ii/cheatsheet/CheatsheetController.qml")
     }
     PanelUrlLoader {
         // Multi-provider weather window; the Scope holds the keybind and IPC target.
@@ -314,18 +313,9 @@ Scope {
     // Optional primary surface for the ii family. This is the Tablet Family's
     // actual drawer, not a fork: only the tablet-native app/home actions are
     // disabled, while the shared Search panels are injected as usual.
-    PanelLoader {
+    PanelUrlLoader {
         extraCondition: Config.options.overview.useAppDrawer
-        component: TabletAppDrawer {
-            toolHostComponent: appDrawerToolHost
-            showTabletSystemApps: false
-            allowHomeScreenPlacement: false
-            allowDragToLaunch: false
-        }
-    }
-    Component {
-        id: appDrawerToolHost
-        SearchPanelHost {}
+        panelUrl: Qt.resolvedUrl("../modules/ii/overview/DesktopOverviewDrawer.qml")
     }
     // GNOME-like window scale-out during overview. Keep the scope out of the
     // object graph when the feature is disabled; its startup hook otherwise
@@ -334,10 +324,11 @@ Scope {
         active: !GlobalStates.overviewUsesAppDrawer
             && (Config.options?.background?.zoomOutEnabled ?? false)
             && (Config.options?.background?.windowZoomOnOverview ?? false)
-        sourceComponent: OverviewWindowTransition {}
+        source: Qt.resolvedUrl("../modules/ii/overview/OverviewWindowTransition.qml")
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/polkit/Polkit.qml")
+        startupEssential: true
     }
     // Kept loaded rather than gated: the Scope decides on its own whether BlueZ
     // is asking anything, and nothing is built until it is.
@@ -466,7 +457,7 @@ Scope {
     PanelUrlLoader {
         extraCondition: GlobalStates.connectModeActive
         panelUrl: Qt.resolvedUrl("../modules/ii/topLayer/TopLayer.qml")
-        priority: 4 // Carries the bar in connect mode: first paint
+        priority: 4 // Carries the bar in Connect mode: first paint
     }
     PanelUrlLoader {
         extraCondition: Config.ready && Boolean(Config.options && Config.options.interactions && Config.options.interactions.touchGestures && Config.options.interactions.touchGestures.enable)

@@ -4,6 +4,8 @@ import "services"
 import "panelFamilies"
 import "modules/ii/aiCompanion"
 import qs.modules.ii.killMode
+import qs.services.calendarImports
+import qs.services.maintenance
 
 import QtQuick
 import QtQuick.Window

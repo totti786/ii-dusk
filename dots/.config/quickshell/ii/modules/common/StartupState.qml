@@ -32,6 +32,11 @@ Singleton {
         // Before desktopReady: that releases the remaining panels, and the few
         // widgets on the desktop should not queue behind them.
         releaseWidgets();
+        // Upstream's services wait on PanelSchedule's first-paint flags, which its own
+        // family loaders raise; here CoreDesktop owns the first frame, so raise them here.
+        PanelSchedule.firstWallpaperFinished = true;
+        PanelSchedule.firstBarPainted = true;
+        PanelSchedule.firstBarFinished = true;
         desktopReady = true;
     }
 

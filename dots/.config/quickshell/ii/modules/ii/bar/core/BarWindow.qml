@@ -66,6 +66,7 @@ Scope {
                 StartupState.barPainted(root.screen.name);
             }
         }
+        BarStartupFrame {}
 
         property int monitorIndex: root.monitorIndex
         property bool hasActiveWindows: false

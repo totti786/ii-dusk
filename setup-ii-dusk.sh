@@ -55,6 +55,8 @@
 #       --hypr                Install the fork's ~/.config/hypr files (recommended)
 #       --no-hypr             Never install them, never ask
 #       --rebuild-quickshell  Rebuild the patched Quickshell first
+#       --local-qml           Deploy a file-based QML profile
+#       --no-local-qml        Return to the classic QML layout
 #       --build-helpers       Build the installed helpers here and keep those builds
 #       --prebuilt-helpers    Download every installed helper, dropping local builds
 #       --skip-base-check     Do not require illogical-impulse to be present
@@ -280,6 +282,7 @@ OPT_ASSUME_YES=false
 OPT_BACKUP=true
 OPT_KEEP_CONFIG="" # "" = per-command default, true/false = explicit
 OPT_REBUILD_QS=false
+OPT_LOCAL_QML="" # "" = keep the deployed layout
 OPT_II_SUBDIR=""
 OPT_RESTART=true
 OPT_FORCE=false
@@ -2385,24 +2388,39 @@ deps_required_step() {
 # carry_protected <live_dir> <stage_dir> — prints the number of files carried
 carry_protected() {
     local live="$1" stage="$2" n=0
-    [[ -d "$live" ]] || {
+    local -a roots=()
+    if [[ -f "$live/.ii-local-qml" ]]; then
+        [[ -d "$live/.ii-source" ]] && roots+=("$live/.ii-source")
+        roots+=("$live")
+    elif [[ -d "$live" ]]; then
+        roots+=("$live")
+    fi
+    ((${#roots[@]} > 0)) || {
         printf '0'
         return 0
     }
-    # One walk of the live tree for every pattern, not one per pattern.
-    local -a expr=()
-    local pattern f rel
-    for pattern in "${PROTECTED_PATTERNS[@]}"; do
-        ((${#expr[@]} > 0)) && expr+=(-o)
-        expr+=(-path "$live/$pattern")
+    # One walk per root for every pattern, not one per pattern.
+    # For local-qml deploys, also check the runtime root so regular files added
+    # directly under ~/.config/quickshell/ii (such as a new .env) are carried.
+    local root pattern f rel
+    local -A seen=()
+    for root in "${roots[@]}"; do
+        local -a expr=()
+        for pattern in "${PROTECTED_PATTERNS[@]}"; do
+            ((${#expr[@]} > 0)) && expr+=(-o)
+            expr+=(-path "$root/$pattern")
+        done
+        while IFS= read -r -d '' f; do
+            rel="${f#"$root"/}"
+            mkdir -p "$stage/$(dirname "$rel")"
+            cp -a "$f" "$stage/$rel"
+            ui_verbose "carried $rel"
+            if [[ -z "${seen[$rel]+x}" ]]; then
+                seen[$rel]=1
+                n=$((n + 1))
+            fi
+        done < <(find "$root" \( -path "$root/.ii-source" -o -path "$root/.ii-qml" \) -prune -o -type f \( "${expr[@]}" \) -print0 2>/dev/null)
     done
-    while IFS= read -r -d '' f; do
-        rel="${f#"$live"/}"
-        mkdir -p "$stage/$(dirname "$rel")"
-        cp -a "$f" "$stage/$rel"
-        ui_verbose "carried $rel"
-        n=$((n + 1))
-    done < <(find "$live" -type f \( "${expr[@]}" \) -print0 2>/dev/null)
     printf '%s' "$n"
 }
 
@@ -2437,6 +2455,30 @@ for newer, older in zip(backups, backups[1:]):
         except OSError:
             continue
 PY
+}
+
+local_qml_enabled() {
+    [[ "$OPT_LOCAL_QML" == true || ( -z "$OPT_LOCAL_QML" && -f "$TARGET_DIR/.ii-local-qml" ) ]]
+}
+
+stage_local_qml() {
+    local builder="$STAGE_DIR/scripts/startup/build-local-qml.py"
+    if [[ ! -f "$builder" ]]; then
+        if [[ "$OPT_LOCAL_QML" == true ]]; then
+            ui_fail "Local QML unavailable" "the staged config does not ship a module profile builder"
+            return 1
+        fi
+        ui_warn "The staged config does not support local QML. Using its classic layout."
+        return 0
+    fi
+    local packed="$STAGE_DIR-local-qml"
+    if ! run_logged python3 "$builder" --source "$STAGE_DIR" --output "$packed" --install-root "$TARGET_DIR"; then
+        ui_fail "Local QML staging failed" "see the setup log for module generation errors"
+        return 1
+    fi
+    rm -rf "$STAGE_DIR"
+    STAGE_DIR="$packed"
+    ui_ok "Local QML" "module profile generated"
 }
 
 # prune_backups [prefix] — keeps the newest BACKUPS_TO_KEEP of one family.
@@ -4179,6 +4221,9 @@ apply_config() {
         # a package since the last update is exactly the case this is for.
         if [[ "$OPT_FORCE" == true ]]; then
             ui_info "Redeploy" "--force"
+        elif [[ ( "$OPT_LOCAL_QML" == true && ! -f "$TARGET_DIR/.ii-local-qml" ) ||
+                ( "$OPT_LOCAL_QML" == false && -f "$TARGET_DIR/.ii-local-qml" ) ]]; then
+            ui_info "Redeploy" "QML layout change"
         elif [[ -n "$OPT_NATIVE" ]]; then
             # The flag is about this tree's binaries, and only a deployment acts on it.
             ui_info "Redeploy" "--$([[ "$OPT_NATIVE" == source ]] && printf 'build' || printf 'prebuilt')-helpers"
@@ -4212,6 +4257,7 @@ apply_config() {
         else
             source_dir="$LOCAL_SRC"
         fi
+        [[ -f "$source_dir/.ii-local-qml" ]] && source_dir="$source_dir/.ii-source"
         ui_verbose "source: $source_dir"
         copy_tree "$source_dir" "$STAGE_DIR" || return 1
     else
@@ -4293,7 +4339,11 @@ apply_config() {
     # Before the restart below, so the shell comes back on the new build and its
     # start guard finds nothing to offer. The old shell keeps running meanwhile:
     # pacman/dnf replace the binary under it.
-    patched_quickshell_step "$STAGE_DIR"
+    if local_qml_enabled; then
+        stage_local_qml || return 1
+    else
+        patched_quickshell_step "$STAGE_DIR"
+    fi
     run_quickshell_plan
 
     # Mirror before the swap, never after. The settings panel runs the mirrored
@@ -5122,6 +5172,8 @@ show_help() {
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --hypr" "$C_RST" "Install the fork's ~/.config/hypr files (recommended)"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-hypr" "$C_RST" "Never install them, never ask"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --rebuild-quickshell" "$C_RST" "Rebuild the patched Quickshell first"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --local-qml" "$C_RST" "Deploy file-based QML modules without replacing Quickshell"
+    printf '  %s%-24s%s %s\n' "$C_STEP" "    --no-local-qml" "$C_RST" "Return to the classic QML layout"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --build-helpers" "$C_RST" "Build the installed helpers here and keep those builds"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --prebuilt-helpers" "$C_RST" "Download every installed helper, dropping local builds"
     printf '  %s%-24s%s %s\n' "$C_STEP" "    --skip-base-check" "$C_RST" "Do not require illogical-impulse to be present"
@@ -5271,6 +5323,14 @@ parse_args() {
                 ;;
             --reset-config)
                 OPT_KEEP_CONFIG=false
+                shift
+                ;;
+            --local-qml)
+                OPT_LOCAL_QML=true
+                shift
+                ;;
+            --no-local-qml)
+                OPT_LOCAL_QML=false
                 shift
                 ;;
             --rebuild-quickshell)

@@ -9,7 +9,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("$HOME/.config/quickshell/$qsConfig/scripts/tray/sni_watcher")
 
     -- Bar, wallpaper
-    hl.exec_cmd("$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh")
     -- jemalloc defaults to 4 arenas per CPU, and the shell's ~50 threads each leave
     -- half-filled pages in their own: one arena measured ~100 MB less RAM with no
     -- change in startup time. It is read before main(), so it has to be in the
@@ -24,6 +23,7 @@ hl.on("hyprland.start", function()
         .. "else MALLOC_CONF=narenas:1 exec qs -c $qsConfig; fi")
     -- Relaunches the video or Wallpaper Engine wallpaper; switchwall.sh writes this script.
     hl.exec_cmd("$HOME/.config/hypr/custom/scripts/__restore_video_wallpaper.sh")
+    hl.exec_cmd("sleep 1.5 && exec \"$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh\"")
 
     -- Core components (authentication, lock screen, notification daemon)
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
@@ -71,7 +71,7 @@ hl.on("hyprland.start", function()
     local enabledMarker = dataRoot .. "/ii/hyprglass/enabled"
     local glassScript = configRoot .. "/quickshell/ii/scripts/hyprglass/build-hyprglass-plugin.sh"
     if is_file_exists(enabledMarker) and is_file_exists(glassScript) then
-        hl.exec_cmd("bash '" .. glassScript .. "' --autoload")
+        hl.exec_cmd("sleep 2 && exec bash '" .. glassScript .. "' --autoload")
     end
 end)
 

@@ -6,10 +6,8 @@ import qs.modules.common
 /**
  * A shell panel, created in its own turn of the event loop.
  *
- * The panel itself is built synchronously, exactly as it always was. What changed is
- * only when: a panel takes a slot from `PanelSchedule` the moment it first wants to
- * exist, and waits for that slot to come up instead of racing every other panel into
- * one pass. See PanelSchedule for why this is a queue and not asynchronous loading.
+ * A panel asks PanelSchedule for a slot as soon as it is wanted. Once granted, it
+ * builds synchronously on stock or incubates asynchronously on supported builds.
  */
 LazyLoader {
     id: root
@@ -19,6 +17,14 @@ LazyLoader {
     /// Higher builds first. Only what the first paint shows (bar, background, island,
     /// dock) should set it; everything else keeps 0.
     property int priority: 0
+    property string startupSurface: ""
+    property bool expectStartupFrame: false
+    property bool startupEssential: false
+
+    onExpectStartupFrameChanged: {
+        if (!root.expectStartupFrame && PanelSchedule.frameOwner === root)
+            PanelSchedule.finishStartupFrame(root.startupSurface, "hidden");
+    }
 
     /// Milliseconds the panel outlives its condition, so it can animate itself away
     property int linger: 0
@@ -60,6 +66,11 @@ LazyLoader {
     }
 
     on_ShouldLoadChanged: root._applyLoadState()
+    onItemChanged: {
+        if (root.active && root.wanted && root.granted && root.startupSurface !== ""
+                && PanelSchedule.traceStartup && !PanelSchedule.bootSettled)
+            console.info("II_BOOT", root.startupSurface, "loaded");
+    }
 
     onLoadingChanged: {
         if (root.loading && !root._countedIncubating) {
