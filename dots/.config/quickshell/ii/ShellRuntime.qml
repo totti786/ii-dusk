@@ -47,6 +47,23 @@ Scope {
         onTriggered: gc()
     }
 
+    // Compiled QML piles up in ~/.cache/quickshell/qmlcache for every path ever loaded (test
+    // trees, backups, scratch copies). Drop entries whose source is gone, at most once a day,
+    // well after start-up and at idle priority.
+    Timer {
+        interval: 180000
+        running: true
+        onTriggered: qmlCachePrune.running = true
+    }
+    Process {
+        id: qmlCachePrune
+        command: ["nice", "-n", "19", "ionice", "-c", "3", "python3",
+            Quickshell.shellPath("scripts/maintenance/prune-qmlcache.py")]
+        stdout: StdioCollector {
+            onStreamFinished: if (text.trim().length > 0) console.info("[Startup]", text.trim())
+        }
+    }
+
     // MangoHud has to be in Steam's environment before a game starts, so the
     // wiring happens at shell start instead of when the HUD is first opened.
     Process {
