@@ -265,11 +265,12 @@ PROTECTED_PATTERNS=(
 # live, so the fork never writes there.
 HYPR_EXCLUDE_DIRS=("custom")
 
-# The colour pipeline (scripts/colors/palette16.sh) rewrites both of these on
-# every wallpaper change.
-# The repo's copies are a snapshot of whatever wallpaper was set at commit time,
-# so they are seeded when missing and never overwritten afterwards.
-HYPR_SEED_ONLY=("hyprland/colors.lua" "hyprlock/colors.conf")
+# The colour pipeline rewrites hyprlock/colors.conf on every wallpaper change.
+# The repo's copy is a snapshot of whatever wallpaper was set at commit time, so
+# it is seeded when missing and never overwritten afterwards. hyprland/colors.lua
+# is a static boot fallback: live colours are pushed with `hyprctl eval` by
+# Appearance.qml (borders, background, pinned rule) and palette16.sh (the rest).
+HYPR_SEED_ONLY=("hyprlock/colors.conf")
 
 # ── Options ──────────────────────────────────────────────────────────────────
 COMMAND=""

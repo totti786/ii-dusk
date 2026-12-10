@@ -16828,5 +16828,8 @@
     "Use this choice for remaining items": "Usar esta escolha nos demais itens",
     "Keep both (auto-rename)": "Manter ambos (renomear)",
     "Replace existing": "Substituir existente",
-    "Cancel transfer": "Cancelar envio"
+    "Cancel transfer": "Cancelar envio",
+    "Lyrics translation": "Tradução das letras",
+    "Google Translate receives the lyrics when translation is enabled.": "O Google Tradutor recebe a letra quando a tradução está ativada.",
+    "Translation unavailable. Retry": "Tradução indisponível. Tentar novamente"
 }

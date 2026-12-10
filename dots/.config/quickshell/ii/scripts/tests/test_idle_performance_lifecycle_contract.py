@@ -28,7 +28,7 @@ class IdlePerformanceLifecycleContractTests(unittest.TestCase):
 
     def test_cava_consumers_hold_leases_and_gate_visibility(self):
         consumers = (
-            "modules/ii/dynamicIsland/styles/notch/NotchRestingFace.qml",
+            "modules/ii/dynamicIsland/styles/notch/resting/RestingMediaVizSlot.qml",
             "modules/ii/dynamicIsland/widgets/FloatingNotchMedia.qml",
             "modules/ii/bar/widgets/media/NeuralMedia.qml",
             "modules/ii/verticalBar/VerticalNeuralMedia.qml",

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs
 import qs.modules.common
 import qs.modules.ii.dynamicIsland.core
 
@@ -21,40 +22,49 @@ Item {
 
     visible: false
 
+    readonly property bool phoneIntegrationEnabled: Config.ready
+        && (Config.options.policies.phone !== 0)
+        && (Config.options.phone.service ?? "") !== "off"
+        && ((Config.options.iiTools?.enable ?? true) || (Config.options.phone.kdeconnectEnabled ?? true))
+
     // Helper for optional sources loaded by URL only when enabled in IslandPolicy.
     component OptionalSourceLoader: Loader {
         required property string policyId
         required property string fileName
+        property bool available: true
         property bool deferred: false
-        active: (!deferred || StartupState.desktopReady) && IslandPolicy.widgetEnabled(policyId)
+        active: available && (!deferred || StartupState.desktopReady) && IslandPolicy.widgetEnabled(policyId)
         source: active ? Qt.resolvedUrl(fileName) : ""
     }
 
     // ── Core / explicit surfaces (always active) ──────────────────────────────
-    readonly property WindowSwitcherSource windowSwitcher: WindowSwitcherSource {}
-    readonly property AskpassSource askpass: AskpassSource {}
-    readonly property SearchSource search: SearchSource {}
-    readonly property WallpaperSource wallpaper: WallpaperSource {}
-    readonly property SessionSource session: SessionSource {}
-    readonly property ColorPickerSource colorPicker: ColorPickerSource {}
-    readonly property DisplayModesSource displayModes: DisplayModesSource {}
+    readonly property alias core: coreSources
+    CoreSurfaceSources { id: coreSources }
+    readonly property var windowSwitcher: coreSources.states.windowSwitcher ?? null
+    readonly property var askpass: coreSources.states.askpass ?? null
+    readonly property var search: coreSources.states.search ?? null
+    readonly property var wallpaper: coreSources.states.wallpaper ?? null
+    readonly property var session: coreSources.states.session ?? null
+    readonly property var colorPicker: coreSources.states.colorPicker ?? null
+    readonly property var displayModes: coreSources.states.displayModes ?? null
     readonly property NotificationSource notification: NotificationSource {}
-    readonly property OsdSource osd: OsdSource {}
+    readonly property var osd: coreSources.states.osd ?? null
     readonly property LocalSendSource localSend: LocalSendSource {}
     readonly property WifiSource wifi: WifiSource {}
-    readonly property TeleprompterSource teleprompter: TeleprompterSource {}
+    readonly property var teleprompter: teleprompterLoader.item
 
     // ── Optional activity sources (URL-loaded only while enabled) ─────────────
-    OptionalSourceLoader { id: phoneCallLoader; policyId: "phoneCall"; fileName: "PhoneCallSource.qml" }
+    OptionalSourceLoader { id: teleprompterLoader; policyId: "teleprompter"; fileName: "TeleprompterSource.qml"; available: Config.options.dynamicIsland.widgets.teleprompter.enable }
+    OptionalSourceLoader { id: phoneCallLoader; policyId: "phoneCall"; fileName: "PhoneCallSource.qml"; available: sources.phoneIntegrationEnabled }
     OptionalSourceLoader { id: fingerprintLoader; policyId: "fingerprint"; fileName: "FingerprintSource.qml" }
     OptionalSourceLoader { id: alarmLoader; policyId: "alarm"; fileName: "AlarmSource.qml" }
     OptionalSourceLoader { id: reminderLoader; policyId: "reminder"; fileName: "ReminderSource.qml" }
     OptionalSourceLoader { id: reminderSoonLoader; policyId: "reminderSoon"; fileName: "ReminderSoonSource.qml" }
     OptionalSourceLoader { id: prayerLoader; policyId: "prayer"; fileName: "PrayerSource.qml"; deferred: true }
     OptionalSourceLoader { id: songRecLoader; policyId: "songRec"; fileName: "SongRecSource.qml"; deferred: true }
-    OptionalSourceLoader { id: sportsLoader; policyId: "sports"; fileName: "SportsSource.qml"; deferred: true }
-    OptionalSourceLoader { id: phoneLiveLoader; policyId: "phoneLive"; fileName: "PhoneLiveSource.qml"; deferred: true }
-    OptionalSourceLoader { id: vpnLoader; policyId: "vpn"; fileName: "VpnSource.qml"; deferred: true }
+    OptionalSourceLoader { id: sportsLoader; policyId: "sports"; fileName: "SportsSource.qml"; deferred: true; available: String(Config.options?.bar?.sports?.teamFilter ?? "").trim() !== "" }
+    OptionalSourceLoader { id: phoneLiveLoader; policyId: "phoneLive"; fileName: "PhoneLiveSource.qml"; deferred: true; available: sources.phoneIntegrationEnabled }
+    OptionalSourceLoader { id: vpnLoader; policyId: "vpn"; fileName: "VpnSource.qml"; deferred: true; available: (Config.options?.vpn?.enabled ?? true) || (Config.options?.tailscale?.enabled ?? true) }
     OptionalSourceLoader { id: aiLoader; policyId: "ai"; fileName: "AiSource.qml"; deferred: true }
     OptionalSourceLoader { id: companionLoader; policyId: "companion"; fileName: "CompanionSource.qml" }
     OptionalSourceLoader { id: mediaLoader; policyId: "media"; fileName: "MediaSource.qml" }
@@ -63,7 +73,7 @@ Item {
     OptionalSourceLoader { id: focusSessionLoader; policyId: "focus"; fileName: "FocusSource.qml"; deferred: true }
     OptionalSourceLoader { id: recordingLoader; policyId: "recording"; fileName: "RecordingSource.qml" }
     OptionalSourceLoader { id: audioRecordingLoader; policyId: "audioRecording"; fileName: "AudioRecordingSource.qml" }
-    OptionalSourceLoader { id: dictationLoader; policyId: "dictation"; fileName: "DictationSource.qml" }
+    OptionalSourceLoader { id: dictationLoader; policyId: "dictation"; fileName: "DictationSource.qml"; available: Config.options?.dictation?.enabled ?? false }
     OptionalSourceLoader { id: shelfLoader; policyId: "shelf"; fileName: "ShelfSource.qml"; deferred: true }
     OptionalSourceLoader { id: progressLoader; policyId: "progress"; fileName: "ProgressSource.qml" }
     OptionalSourceLoader { id: earbudsLoader; policyId: "earbuds"; fileName: "EarbudsSource.qml"; deferred: true }
@@ -72,11 +82,11 @@ Item {
     OptionalSourceLoader { id: batteryGlanceLoader; policyId: "batteryGlance"; fileName: "BatteryGlanceSource.qml"; deferred: true }
     OptionalSourceLoader { id: dateGlanceLoader; policyId: "date"; fileName: "DateGlanceSource.qml"; deferred: true }
     OptionalSourceLoader { id: privacyLoader; policyId: "privacy"; fileName: "PrivacySource.qml" }
-    OptionalSourceLoader { id: discordVoiceLoader; policyId: "discordVoice"; fileName: "DiscordVoiceSource.qml"; deferred: true }
-    OptionalSourceLoader { id: phoneMirrorLoader; policyId: "phoneMirror"; fileName: "PhoneMirrorSource.qml"; deferred: true }
-    OptionalSourceLoader { id: phoneMirrorErrorLoader; policyId: "phoneMirrorError"; fileName: "PhoneMirrorErrorSource.qml"; deferred: true }
-    OptionalSourceLoader { id: phoneKeyboardLoader; policyId: "phoneKeyboard"; fileName: "PhoneKeyboardSource.qml"; deferred: true }
-    OptionalSourceLoader { id: phoneLinkLoader; policyId: "phoneLink"; fileName: "PhoneLinkSource.qml"; deferred: true }
+    OptionalSourceLoader { id: discordVoiceLoader; policyId: "discordVoice"; fileName: "DiscordVoiceSource.qml"; deferred: true; available: GlobalStates.discordClientSeen }
+    OptionalSourceLoader { id: phoneMirrorLoader; policyId: "phoneMirror"; fileName: "PhoneMirrorSource.qml"; deferred: true; available: sources.phoneIntegrationEnabled }
+    OptionalSourceLoader { id: phoneMirrorErrorLoader; policyId: "phoneMirrorError"; fileName: "PhoneMirrorErrorSource.qml"; deferred: true; available: sources.phoneIntegrationEnabled }
+    OptionalSourceLoader { id: phoneKeyboardLoader; policyId: "phoneKeyboard"; fileName: "PhoneKeyboardSource.qml"; deferred: true; available: sources.phoneIntegrationEnabled }
+    OptionalSourceLoader { id: phoneLinkLoader; policyId: "phoneLink"; fileName: "PhoneLinkSource.qml"; deferred: true; available: sources.phoneIntegrationEnabled }
     OptionalSourceLoader { id: workspacesLoader; policyId: "workspaces"; fileName: "WorkspaceSource.qml" }
     OptionalSourceLoader { id: clipboardLoader; policyId: "clipboard"; fileName: "ClipboardSource.qml" }
     OptionalSourceLoader { id: batteryLoader; policyId: "battery"; fileName: "BatterySource.qml" }
@@ -89,7 +99,7 @@ Item {
     OptionalSourceLoader { id: gameCenterLoader; policyId: "gameCenter"; fileName: "GameCenterSource.qml"; deferred: true }
     OptionalSourceLoader { id: soundscapesLoader; policyId: "soundscapes"; fileName: "SoundscapesSource.qml"; deferred: true }
     OptionalSourceLoader { id: quickShareLoader; policyId: "quickShare"; fileName: "QuickShareSource.qml"; deferred: true }
-    OptionalSourceLoader { id: healthLoader; policyId: "health"; fileName: "HealthSource.qml"; deferred: true }
+    OptionalSourceLoader { id: healthLoader; policyId: "health"; fileName: "HealthSource.qml"; deferred: true; available: Config.options?.health?.enable ?? true }
     OptionalSourceLoader { id: monitorAlertLoader; policyId: "monitorAlert"; fileName: "MonitorAlertSource.qml"; deferred: true }
 
     readonly property var phoneCall: phoneCallLoader.item

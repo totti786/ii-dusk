@@ -258,6 +258,9 @@ class SourceCoverageTest(unittest.TestCase):
                               re.MULTILINE)
             if match:
                 self.sources[match.group(1)] = path.name
+        core = (self.CORE / "sources/CoreSurfaceSources.qml").read_text(encoding="utf-8")
+        for activity_id in re.findall(r'\{id: "([a-zA-Z]+)", condition:', core):
+            self.sources[activity_id] = "CoreSurfaceSources.qml"
 
     def test_every_activity_has_a_source_except_the_clock(self):
         # The clock is not an event: nothing *happens* to make a clock, it is simply what
@@ -274,18 +277,23 @@ class SourceCoverageTest(unittest.TestCase):
         wiring = (self.CORE / "sources/IslandSources.qml").read_text(encoding="utf-8")
         listed = wiring.split("readonly property var all: [", 1)[1].split("]", 1)[0]
         for activity_id, filename in self.sources.items():
-            type_name = filename[:-4]
-            eager = re.search(rf"readonly property {type_name} (\w+):", wiring)
-            if eager:
-                name = eager.group(1)
-            else:
-                loader = re.search(rf'id: (\w+Loader); [^\n]*fileName: "{filename}"', wiring)
-                self.assertIsNotNone(loader, f"{type_name} is never loaded")
-                prop = re.search(rf"readonly property var (\w+): {loader.group(1)}\.item", wiring)
-                self.assertIsNotNone(prop, f"{type_name} has no named property")
-                name = prop.group(1)
-            self.assertRegex(listed, rf"\b{name}\b",
-                             f"{type_name} is loaded but missing from `all`")
+            with self.subTest(activity=activity_id):
+                if filename == "CoreSurfaceSources.qml":
+                    self.assertIn(f"coreSources.states.{activity_id}", wiring)
+                    self.assertRegex(listed, rf"\b{activity_id}\b")
+                    continue
+                type_name = filename[:-4]
+                eager = re.search(rf"readonly property {type_name} (\w+):", wiring)
+                if eager:
+                    name = eager.group(1)
+                else:
+                    loader = re.search(rf'id: (\w+Loader); [^\n]*fileName: "{filename}"', wiring)
+                    self.assertIsNotNone(loader, f"{type_name} is never loaded")
+                    prop = re.search(rf"readonly property var (\w+): {loader.group(1)}\.item", wiring)
+                    self.assertIsNotNone(prop, f"{type_name} has no named property")
+                    name = prop.group(1)
+                self.assertRegex(listed, rf"\b{name}\b",
+                                 f"{type_name} is loaded but missing from `all`")
 
 
 class GatingTest(unittest.TestCase):
