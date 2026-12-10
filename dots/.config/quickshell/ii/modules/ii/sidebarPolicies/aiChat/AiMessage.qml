@@ -213,7 +213,9 @@ Item {
     readonly property bool turnFocused: root.activeFocus || root.highlighted
     readonly property color questionSurface: root.turnFocused ? Appearance.colors.colLayer3Hover : Appearance.colors.colLayer3
     readonly property color questionInk: Appearance.colors.colOnLayer3
-    readonly property color answerSurface: root.turnFocused ? Appearance.colors.colLayer2 : Appearance.m3colors.m3surfaceContainerLowest
+    readonly property color answerSurface: root.turnFocused ? Appearance.colors.colLayer2
+        // the raw palette colour is solid, so it follows the shell's transparency by hand
+        : ColorUtils.solveOverlayColor(Appearance.colors.colLayer1Base, Appearance.m3colors.m3surfaceContainerLowest, 1 - Appearance.contentTransparency)
     readonly property color answerInk: Appearance.colors.colOnLayer1
 
     focus: false

@@ -42,7 +42,8 @@ Rectangle {
         NumberAnimation { duration: 150 }
     }
     color: (root.checked && root.selectable)
-        ? (root.engaged ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainer)
+        ? ColorUtils.transparentize(root.engaged ? Appearance.colors.colPrimaryContainerHover : Appearance.colors.colPrimaryContainer,
+                                    Math.min(0.5, Appearance.contentTransparency))
         : (root.engaged ? Appearance.colors.colLayer1Hover : Appearance.colors.colLayer1)
     Behavior on color {
         animation: Appearance.animation.elementMoveFast.colorAnimation.createObject(this)
