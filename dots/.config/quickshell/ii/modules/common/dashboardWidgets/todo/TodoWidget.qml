@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import QtQuick.Layouts
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.models
@@ -158,7 +159,7 @@ Item {
             if (!event.isAutoRepeat) root.openTaskEditor();
             return true;
         }
-        if (ctrl && event.key === Qt.Key_R && Todo.provider === "ticktick") {
+        if (ctrl && event.key === Qt.Key_R && Todo.remoteEnabled) {
             if (!event.isAutoRepeat && !Todo.syncing) root.syncTasks();
             return true;
         }
@@ -210,7 +211,7 @@ Item {
             }
         }
 
-        // The tab pill and the TickTick sync circle share one centered row, so
+        // The tab pill and the provider sync circle share one centered row, so
         // the circle reads as an attachment of the toolbar instead of a
         // floating control over the list.
         RowLayout {
@@ -261,10 +262,10 @@ Item {
                 }
             }
 
-            // Provider sync / status action — TickTick only
+            // Provider sync / status action, for any online provider
             RippleButton {
                 id: syncButton
-                visible: Todo.provider === "ticktick"
+                visible: Todo.remoteEnabled
                 implicitWidth: root.syncButtonSize
                 implicitHeight: root.syncButtonSize
                 Layout.alignment: Qt.AlignVCenter
@@ -319,6 +320,18 @@ Item {
                 }
                 StyledToolTip { text: Translation.tr("Add task") }
             }
+        }
+
+        // An online provider that is not connected can neither load nor save
+        // tasks; say so instead of showing an empty list that eats new tasks.
+        ProviderNotice {
+            Layout.fillWidth: true
+            Layout.topMargin: root.compact ? 4 : 8
+            visible: Todo.remoteEnabled && !Todo.connected
+            dense: root.dense
+            text: Translation.tr("%1 isn't connected. Tasks can't load or be saved.").arg(Todo.providerName)
+            actionText: Translation.tr("Set up")
+            onActionClicked: GlobalStates.openSettingsPage("tasksAccounts")
         }
 
         SwipeView {
@@ -651,7 +664,7 @@ Item {
                 }
 
                 RippleButton {
-                    visible: Todo.provider === "ticktick"
+                    visible: Todo.remoteEnabled
                     implicitWidth: 26
                     implicitHeight: 26
                     buttonRadius: Appearance.rounding.full

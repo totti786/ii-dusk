@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.common.functions
@@ -142,7 +143,12 @@ Item {
         root.formAlarmTime = (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
     }
 
+    // An online provider that is not connected drops whatever it is given,
+    // so the form refuses to save instead of closing as if it had worked.
+    readonly property bool providerReady: !Todo.remoteEnabled || Todo.connected
+    property string saveError: ""
     readonly property bool canSave: titleInput.text.trim().length > 0
+        && root.providerReady
         && (!root.editing || (root.openedProvider === Todo.provider && Todo.canEditTask(root.editTask)))
     // TickTick's priority scale (0 none / 1 low / 3 medium / 5 high) doubles
     // as the local schema, so the same chips work for both providers.
@@ -157,6 +163,7 @@ Item {
         titleInput.text = "";
         notesArea.text = "";
         tagInput.text = "";
+        root.saveError = "";
         root.formHasDate = false;
         root.formPriority = 0;
         root.formTags = [];
@@ -182,8 +189,10 @@ Item {
         const alarmDay = root.formHasDate ? Qt.formatDate(root.formDate, "yyyy-MM-dd") : "";
         if (root.editing) {
             const hadAlarm = AlarmService.alarmIndexForTask(root.editTask) >= 0;
-            if (!Todo.updateItem(root.editTask, changes))
+            if (!Todo.updateItem(root.editTask, changes)) {
+                root.saveError = Translation.tr("This task could not be saved.");
                 return;
+            }
             const updated = Object.assign({}, root.editTask, changes);
             if (root.formAlarmTime.length > 0)
                 AlarmService.setAlarmForTask(updated, root.formAlarmTime, alarmDay);
@@ -194,7 +203,11 @@ Item {
                 "done": false,
                 "id": "local-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
             }, changes);
-            Todo.addItem(task);
+            // Keep the form (and skip the alarm) when nothing was stored.
+            if (!Todo.addItem(task)) {
+                root.saveError = Translation.tr("%1 did not take the task. Try again in a moment.").arg(Todo.providerName);
+                return;
+            }
             if (root.formAlarmTime.length > 0)
                 AlarmService.setAlarmForTask(task, root.formAlarmTime, alarmDay);
         }
@@ -455,6 +468,19 @@ Item {
                         color: Appearance.colors.colPrimary
                     }
                 }
+            }
+
+            // Why the save button is off, or why the last save failed.
+            ProviderNotice {
+                objectName: "newTaskProviderNotice"
+                Layout.fillWidth: true
+                visible: text.length > 0
+                dense: root.compact
+                text: !root.providerReady
+                    ? Translation.tr("%1 isn't connected, so this task can't be saved.").arg(Todo.providerName)
+                    : root.saveError
+                actionText: !root.providerReady ? Translation.tr("Set up") : ""
+                onActionClicked: GlobalStates.openSettingsPage("tasksAccounts")
             }
 
             // Title — the only required field.

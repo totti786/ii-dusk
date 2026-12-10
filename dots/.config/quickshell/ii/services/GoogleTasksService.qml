@@ -119,9 +119,10 @@ Singleton {
         root._ensureValidToken("fetchTaskLists", null);
     }
 
+    /** False when the task was not queued (not connected, or no title). */
     function createTask(title, dueDate = "", notes = "") {
         if (!root.available || !title || !title.trim())
-            return;
+            return false;
         const body = { "title": title.trim() };
         const due = root._normalizedDueDate(dueDate);
         if (due)
@@ -129,6 +130,7 @@ Singleton {
         if (notes && String(notes).trim().length > 0)
             body.notes = String(notes);
         root._enqueueMutation("create", { "body": body });
+        return true;
     }
 
     function _normalizedDueDate(value) {

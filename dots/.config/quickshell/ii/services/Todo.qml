@@ -319,9 +319,18 @@ Singleton {
         return next;
     }
 
+    /**
+     * True when the task was stored (local) or queued for the provider.
+     * False when a remote provider is not connected: callers must keep the
+     * user's input instead of treating the task as saved.
+     */
     function addItem(item) {
         if (!item)
-            return;
+            return false;
+        if (root.remoteEnabled && !root.connected) {
+            console.warn("[To Do] " + root.providerName + " is not connected; task not saved.");
+            return false;
+        }
         const dueDate = root.serializedDueDate(item);
         switch (root.provider) {
         case "ticktick": {
@@ -332,15 +341,13 @@ Singleton {
                 extra.content = item.notes;
             if (item.priority)
                 extra.priority = item.priority;
-            TickTickService.createTask(item.content, Object.keys(extra).length > 0 ? extra : null);
-            return;
+            return TickTickService.createTask(item.content, Object.keys(extra).length > 0 ? extra : null) === true;
         }
         case "googleTasks":
-            GoogleTasksService.createTask(item.content, dueDate, item.notes ?? "");
-            return;
+            return GoogleTasksService.createTask(item.content, dueDate, item.notes ?? "") === true;
         default:
             root.addLocalItem(item);
-            return;
+            return true;
         }
     }
 
@@ -349,7 +356,7 @@ Singleton {
             "content": desc,
             "done": false,
         };
-        addItem(item);
+        return addItem(item);
     }
 
     function serializedDueDate(item) {
@@ -443,6 +450,10 @@ Singleton {
 
     // Callers can pass an index, a task object, or an id.
     function markDone(taskOrIndex) {
+        // A disconnected remote cannot take the change; recording it in the
+        // done history anyway would show a task as finished that never was.
+        if (root.remoteEnabled && !root.connected)
+            return false;
         let task = (typeof taskOrIndex === "object" && taskOrIndex !== null)
             ? taskOrIndex
             : (typeof taskOrIndex === "number" ? root.list[taskOrIndex] : null);
@@ -467,21 +478,23 @@ Singleton {
         case "ticktick":
             if (task)
                 TickTickService.setTaskDone(task, true);
-            return;
+            return !!task;
         case "googleTasks":
             if (task)
                 GoogleTasksService.setTaskDone(task, true);
-            return;
+            return !!task;
         default: {
             const index = root.resolveLocalTaskIndex(taskOrIndex);
             if (index >= 0)
                 root.setLocalTaskDone(index, true);
-            return;
+            return index >= 0;
         }
         }
     }
 
     function markUnfinished(taskOrIndex) {
+        if (root.remoteEnabled && !root.connected)
+            return false;
         let task = (typeof taskOrIndex === "object" && taskOrIndex !== null)
             ? taskOrIndex
             : (typeof taskOrIndex === "number" ? (root.doneTasks[taskOrIndex] || root.list[taskOrIndex]) : null);
@@ -504,21 +517,23 @@ Singleton {
         case "ticktick":
             if (task)
                 TickTickService.setTaskDone(task, false);
-            return;
+            return !!task;
         case "googleTasks":
             if (task)
                 GoogleTasksService.setTaskDone(task, false);
-            return;
+            return !!task;
         default: {
             const index = root.resolveLocalTaskIndex(taskOrIndex);
             if (index >= 0)
                 root.setLocalTaskDone(index, false);
-            return;
+            return index >= 0;
         }
         }
     }
 
     function deleteItem(taskOrIndex) {
+        if (root.remoteEnabled && !root.connected)
+            return false;
         const task = (typeof taskOrIndex === "object" && taskOrIndex !== null)
             ? taskOrIndex
             : (typeof taskOrIndex === "number" ? root.list[taskOrIndex] : null);
@@ -541,16 +556,16 @@ Singleton {
         case "ticktick":
             if (task)
                 TickTickService.deleteTask(task);
-            return;
+            return !!task;
         case "googleTasks":
             if (task)
                 GoogleTasksService.deleteTask(task);
-            return;
+            return !!task;
         default: {
             const index = root.resolveLocalTaskIndex(taskOrIndex);
             if (index >= 0)
                 root.deleteLocalItem(index);
-            return;
+            return index >= 0;
         }
         }
     }

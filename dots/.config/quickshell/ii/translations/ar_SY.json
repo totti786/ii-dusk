@@ -23367,5 +23367,9 @@
   "Extract %1 selected": "استخراج المحدد (%1)",
   "Extracted %1 items.": "استُخرج %1 من العناصر.",
   "Only the first 20000 items are shown.": "تُعرض أول 20000 عنصر فقط.",
-  "This archive can't be read.": "تعذّرت قراءة هذا الأرشيف."
+  "This archive can't be read.": "تعذّرت قراءة هذا الأرشيف.",
+  "%1 isn't connected. Tasks can't load or be saved.": "%1 غير متصل. لا يمكن تحميل المهام أو حفظها.",
+  "%1 isn't connected, so this task can't be saved.": "%1 غير متصل، لذا لا يمكن حفظ هذه المهمة.",
+  "This task could not be saved.": "تعذّر حفظ هذه المهمة.",
+  "%1 did not take the task. Try again in a moment.": "لم يقبل %1 المهمة. حاول مرة أخرى بعد قليل."
 }

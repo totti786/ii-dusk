@@ -31,6 +31,7 @@ Button {
  property color colBackground: "transparent"
  property color colBackgroundHover: "transparent"
  property color colBackgroundActive: "transparent"
+ property color colRipple: "transparent"
 }
 ''')
 put('qs/modules/common/widgets/FloatingActionButton.qml','''import QtQuick
@@ -70,7 +71,8 @@ put('qs/modules/common/widgets/MaterialShapeWrappedMaterialSymbol.qml','''import
 Item { property string text: ""; property real iconSize: 16; property real padding: 10; property int shape: 0; property color color: "transparent"; property color colSymbol: "white"; implicitWidth: 40; implicitHeight: 40 }
 ''')
 
-alltext=source
+# The notice is a real child of the sheet; its theme names must exist too.
+alltext=source+(root/'modules/common/dashboardWidgets/todo/ProviderNotice.qml').read_text()
 colors=set(re.findall(r'Appearance\.colors\.(\w+)',alltext));m3=set(re.findall(r'Appearance\.m3colors\.(\w+)',alltext));rounding=set(re.findall(r'Appearance\.rounding\.(\w+)',alltext));sizes=set(re.findall(r'Appearance\.font\.pixelSize\.(\w+)',alltext))
 appearance='''pragma Singleton
 import QtQuick
@@ -89,7 +91,7 @@ QtObject {
 put('qs/modules/common/Appearance.qml',appearance)
 put('qs/modules/common/Config.qml','pragma Singleton\nimport QtQuick\nQtObject { property var options: ({todo:{provider:"local"}}) }')
 put('qs/modules/common/functions/ColorUtils.qml','pragma Singleton\nimport QtQuick\nQtObject { function applyAlpha(c,a) { return c; } function mix(a,b,t) { return a; } function transparentize(c,a) { return c; } }')
-put('qs/services/Translation.qml','pragma Singleton\nimport QtQuick\nQtObject { function tr(s) { return s; } }')
+put('qs/services/Translation.qml','pragma Singleton\nimport QtQuick\nQtObject { function tr(s) { return s; } function formatDate(d, f) { return String(d); } }')
 put('qs/services/Todo.qml','''pragma Singleton
 import QtQuick
 QtObject {
@@ -102,11 +104,19 @@ QtObject {
  property var list: []
  property var lastAdded: null
  property int addCount: 0
- function addItem(item) { lastAdded = item; addCount++; }
+ property bool remoteEnabled: false
+ property bool connected: true
+ property bool acceptAdds: true
+ function addItem(item) { lastAdded = item; addCount++; return acceptAdds; }
  function canEditTask(task) { return true; }
 }
 ''')
 
+put('qs/GlobalStates.qml','pragma Singleton\nimport QtQuick\nQtObject { property string lastSettingsPage: ""; function openSettingsPage(id) { lastSettingsPage = id; } }')
+put('qs/modules/common/dashboardWidgets/todo/ProviderNotice.qml',(root/'modules/common/dashboardWidgets/todo/ProviderNotice.qml').read_text())
+put('qs/modules/common/widgets/StyledSpinBox.qml','import QtQuick\nimport QtQuick.Controls\nSpinBox {}')
+put('qs/modules/common/widgets/TaskShortcutContent.qml','import QtQuick\nItem { property string symbol: ""; property string shortcut: ""; property bool showHint: false; property real iconSize: 16; property real fill: 0; property color color: "white"; implicitWidth: iconSize; implicitHeight: iconSize }')
+put('qs/services/AlarmService.qml','pragma Singleton\nimport QtQuick\nQtObject { property var alarms: []; property int setCount: 0; function alarmIndexForTask(t) { return -1; } function setAlarmForTask(t, time, day) { setCount++; } function removeAlarmForTask(t) {} }')
 for folder in out.rglob('*'):
  if not folder.is_dir():continue
  qmls=list(folder.glob('*.qml'))
@@ -115,6 +125,7 @@ for folder in out.rglob('*'):
 
 put('tests/tst_NewTaskSheet.qml','''import QtQuick
 import QtTest
+import qs
 import qs.modules.common.dashboardWidgets.todo
 import qs.services
 
@@ -208,6 +219,48 @@ Item {
    wait(0);
    verify(notes.height > notesFlick.height);
    verify(notesFlick.contentHeight > notesFlick.height);
+  }
+
+  function test_disconnected_provider_blocks_save_and_offers_setup() {
+   Todo.provider = "googleTasks"; Todo.providerName = "Google Tasks";
+   Todo.remoteEnabled = true; Todo.connected = false;
+   Todo.addCount = 0; GlobalStates.lastSettingsPage = "";
+   const sheet = createTemporaryObject(sheetComponent, parent);
+   findInput(sheet, "newTaskTitleInput").text = "Buy milk";
+   // Saving into a provider that drops the task is refused up front.
+   compare(sheet.canSave, false);
+   const notice = findInput(sheet, "newTaskProviderNotice");
+   verify(notice !== null);
+   verify(notice.visible);
+   verify(notice.text.indexOf("Google Tasks") >= 0);
+   notice.actionClicked();
+   compare(GlobalStates.lastSettingsPage, "tasksAccounts");
+   sheet.save();
+   compare(Todo.addCount, 0);
+   Todo.provider = "local"; Todo.providerName = "Local";
+   Todo.remoteEnabled = false; Todo.connected = true;
+  }
+
+  function test_refused_add_keeps_the_form_and_skips_the_alarm() {
+   Todo.addCount = 0; Todo.acceptAdds = false; AlarmService.setCount = 0;
+   const sheet = createTemporaryObject(sheetComponent, parent);
+   const title = findInput(sheet, "newTaskTitleInput");
+   title.text = "Call the bank";
+   sheet.formAlarmTime = "09:00";
+   let closed = false, saved = false;
+   sheet.closeRequested.connect(() => closed = true);
+   sheet.saved.connect(() => saved = true);
+   const notice = findInput(sheet, "newTaskProviderNotice");
+   verify(!notice.visible);
+   sheet.save();
+   compare(Todo.addCount, 1);
+   // Nothing was stored: the input stays, nothing closes, no orphan alarm.
+   compare(title.text, "Call the bank");
+   verify(!saved && !closed);
+   compare(AlarmService.setCount, 0);
+   verify(sheet.saveError.length > 0);
+   verify(notice.visible);
+   Todo.acceptAdds = true;
   }
 
   function test_google_tasks_hides_priority_and_tags() {
