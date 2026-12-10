@@ -47,14 +47,14 @@ Singleton {
     property bool _playWhenReady: false
     readonly property string selectedPath: String(root.selectedEntry?.path ?? "")
     readonly property string selectedName: String(root.selectedEntry?.name ?? "")
-    readonly property real playbackPosition: Math.max(0, Number(playbackPlayer.position || 0) / 1000)
-    readonly property real playbackDuration: Math.max(0, Number(playbackPlayer.duration || 0) / 1000)
-    readonly property bool playing: playbackPlayer.playbackState === MediaPlayer.PlayingState
-    readonly property bool playbackPaused: playbackPlayer.playbackState === MediaPlayer.PausedState
-    readonly property bool loading: playbackPlayer.mediaStatus === MediaPlayer.LoadingMedia
-        || playbackPlayer.mediaStatus === MediaPlayer.BufferingMedia
-        || playbackPlayer.mediaStatus === MediaPlayer.StalledMedia
-    readonly property bool seekable: playbackPlayer.seekable && root.playbackDuration > 0
+    readonly property real playbackPosition: Math.max(0, Number(playbackPlayer?.position || 0) / 1000)
+    readonly property real playbackDuration: Math.max(0, Number(playbackPlayer?.duration || 0) / 1000)
+    readonly property bool playing: playbackPlayer?.playbackState === MediaPlayer.PlayingState
+    readonly property bool playbackPaused: playbackPlayer?.playbackState === MediaPlayer.PausedState
+    readonly property bool loading: playbackPlayer?.mediaStatus === MediaPlayer.LoadingMedia
+        || playbackPlayer?.mediaStatus === MediaPlayer.BufferingMedia
+        || playbackPlayer?.mediaStatus === MediaPlayer.StalledMedia
+    readonly property bool seekable: (playbackPlayer?.seekable ?? false) && root.playbackDuration > 0
         && playbackPlayer.mediaStatus !== MediaPlayer.NoMedia
         && playbackPlayer.mediaStatus !== MediaPlayer.InvalidMedia
     readonly property string playbackError: root._playbackError
@@ -211,7 +211,8 @@ Singleton {
             // Selection is also a transport boundary: never leave take A playing while
             // the page presents take B as the active row.
             root.stopPlayback();
-            playbackPlayer.source = "";
+            if (playbackPlayer)
+                playbackPlayer.source = "";
             root._loadedPath = "";
             root._playWhenReady = false;
             root.playbackEnded = false;
@@ -224,6 +225,7 @@ Singleton {
     function play(entry): void {
         if (!root.selectRecording(entry))
             return;
+        root._ensurePlayback();
         const path = String(entry.path);
         const sameEntry = root.selectedPath === path && root._loadedPath === path;
         const retrying = root._playbackError.length > 0;
@@ -278,7 +280,8 @@ Singleton {
     function stopPlayback(): void {
         root._playWhenReady = false;
         playbackStartTimer.stop();
-        playbackPlayer.stop();
+        if (playbackPlayer)
+            playbackPlayer.stop();
         root.playbackEnded = false;
     }
 
@@ -316,57 +319,75 @@ Singleton {
 
     Component.onCompleted: root.refresh()
 
-    MediaDevices {
-        id: mediaDevices
+    // MediaDevices/MediaPlayer start Qt Multimedia's whole backend (FFmpeg, PipeWire, VA-API)
+    // the moment anything reads them. The island reads this singleton at startup, so the
+    // player is only built when a recording is first played.
+    readonly property MediaPlayer playbackPlayer: playbackLoader.item ? playbackLoader.item.player : null
+    function _ensurePlayback(): void {
+        playbackLoader.active = true;
     }
 
-    AudioOutput {
-        id: playbackOutput
-        device: mediaDevices.defaultAudioOutput
-        volume: Math.max(0, Math.min(1, root.volume))
-    }
+    Loader {
+        id: playbackLoader
+        active: false
+        sourceComponent: Component {
+            Item {
+                property alias player: mp
 
-    MediaPlayer {
-        id: playbackPlayer
-        audioOutput: playbackOutput
-        autoPlay: false
+                MediaDevices {
+                    id: mediaDevices
+                }
 
-        function publishPlaybackError(message): void {
-            root._playWhenReady = false;
-            playbackStartTimer.stop();
-            root.playbackEnded = false;
-            root._playbackError = message || Translation.tr("This recording could not be played.");
-        }
+                AudioOutput {
+                    id: playbackOutput
+                    device: mediaDevices.defaultAudioOutput
+                    volume: Math.max(0, Math.min(1, root.volume))
+                }
 
-        onMediaStatusChanged: {
-            if (playbackPlayer.mediaStatus === MediaPlayer.EndOfMedia) {
-                root.playbackEnded = true;
-                root._playWhenReady = false;
+                MediaPlayer {
+                    id: mp
+                    audioOutput: playbackOutput
+                    autoPlay: false
+
+                    function publishPlaybackError(message): void {
+                        root._playWhenReady = false;
+                        playbackStartTimer.stop();
+                        root.playbackEnded = false;
+                        root._playbackError = message || Translation.tr("This recording could not be played.");
+                    }
+
+                    onMediaStatusChanged: {
+                        if (mp.mediaStatus === MediaPlayer.EndOfMedia) {
+                            root.playbackEnded = true;
+                            root._playWhenReady = false;
+                        }
+                        if ((mp.mediaStatus === MediaPlayer.LoadedMedia
+                                || mp.mediaStatus === MediaPlayer.BufferedMedia)
+                                && root._playWhenReady) {
+                            playbackStartTimer.restart();
+                        }
+                        if (mp.mediaStatus === MediaPlayer.InvalidMedia
+                                && root._playbackError.length === 0) {
+                            mp.publishPlaybackError(mp.errorString);
+                        }
+                    }
+
+                    onErrorChanged: {
+                        if (mp.error !== MediaPlayer.NoError)
+                            mp.publishPlaybackError(mp.errorString);
+                    }
+
+                    onErrorOccurred: (error, errorString) => {
+                        if (error !== MediaPlayer.NoError)
+                            mp.publishPlaybackError(errorString);
+                    }
+
+                    onPlaybackStateChanged: {
+                        if (mp.playbackState === MediaPlayer.PlayingState)
+                            root._playWhenReady = false;
+                    }
+                }
             }
-            if ((playbackPlayer.mediaStatus === MediaPlayer.LoadedMedia
-                    || playbackPlayer.mediaStatus === MediaPlayer.BufferedMedia)
-                    && root._playWhenReady) {
-                playbackStartTimer.restart();
-            }
-            if (playbackPlayer.mediaStatus === MediaPlayer.InvalidMedia
-                    && root._playbackError.length === 0) {
-                playbackPlayer.publishPlaybackError(playbackPlayer.errorString);
-            }
-        }
-
-        onErrorChanged: {
-            if (playbackPlayer.error !== MediaPlayer.NoError)
-                playbackPlayer.publishPlaybackError(playbackPlayer.errorString);
-        }
-
-        onErrorOccurred: (error, errorString) => {
-            if (error !== MediaPlayer.NoError)
-                playbackPlayer.publishPlaybackError(errorString);
-        }
-
-        onPlaybackStateChanged: {
-            if (playbackPlayer.playbackState === MediaPlayer.PlayingState)
-                root._playWhenReady = false;
         }
     }
 
@@ -375,7 +396,7 @@ Singleton {
         interval: 0
         repeat: false
         onTriggered: {
-            if (!root._playWhenReady)
+            if (!root._playWhenReady || !playbackPlayer)
                 return;
             if (playbackPlayer.mediaStatus !== MediaPlayer.LoadedMedia
                     && playbackPlayer.mediaStatus !== MediaPlayer.BufferedMedia)
