@@ -44,12 +44,21 @@ AbstractBackgroundWidget {
         return Text.AlignHCenter;
     }
 
+    // No card here: the scheme's text colours are made for one, so each is kept only when it
+    // is as light or as dark as the wallpaper asks for (light mode's is dark on any wallpaper).
+    function onWallpaper(schemeColor: color, adaptive: color): color {
+        return (schemeColor.hslLightness > 0.5) === root.dominantColorIsDark ? schemeColor : adaptive;
+    }
+
     Column {
         id: contentColumn
         anchors.centerIn: parent
         spacing: 10
 
         DigitalClock {
+            colText: root.onWallpaper(WidgetColorScheme.textColorOnBg, root.colText)
+            colTextSecondary: root.onWallpaper(WidgetColorScheme.subtextColorOnBg, root.colTextSecondary)
+            colTextTertiary: root.onWallpaper(WidgetColorScheme.accentColor, root.colTextTertiary)
             textHorizontalAlignment: root.textHorizontalAlignment
             sizeScale: root.sizeScaleFor
             verticalMode: root.verticalModeFor
