@@ -42,7 +42,7 @@ Singleton {
     // The lightweight effects filter applies itself to the real mic. Picked as a device
     // it would listen to the next source instead, so it is never offered.
     function isEffectsFilterNode(node) {
-        return ["ii_fx_source", "ii_fx_source_in", "ii_fx_sink", "ii_fx_sink_out"].includes(node.name)
+        return ["ii_fx_source", "ii_fx_source_in", "ii_fx_stage", "ii_fx_stage_in", "ii_fx_sink", "ii_fx_sink_out"].includes(node.name)
     }
     function appNodes(isSink) {
         return Pipewire.nodes.values.filter((node) => { // Should be list<PwNode> but it breaks ScriptModel

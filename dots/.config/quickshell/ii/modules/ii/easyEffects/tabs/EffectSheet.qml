@@ -34,7 +34,8 @@ EasyEffectsSheet {
     readonly property bool split: root.block?.["split-channels"] === true
     readonly property int bandCount: root.isEqualizer ? Number(root.block?.["num-bands"] ?? 0) : (root.bands?.count ?? 0)
     readonly property var modeControl: root.isEqualizer ? (root.spec?.controls ?? []).find(control => control.key === "mode" && !control.section) : null
-    readonly property var topControls: (root.spec?.controls ?? []).filter(control => control.key !== "bypass" && control !== root.modeControl)
+    readonly property var topControls: (root.spec?.controls ?? []).filter(control => control.key !== "bypass" && control !== root.modeControl
+        && !(root.plugin === "autotune" && control.key.startsWith("note-")))
     readonly property var gainControl: (root.bands?.controls ?? []).find(control => control.key === "gain")
     readonly property var sections: {
         const order = [];
@@ -174,6 +175,120 @@ EasyEffectsSheet {
             visible: !EasyEffects.light
             label: Translation.tr("Open EasyEffects")
             onClicked: EasyEffects.openNativeWindow()
+        }
+    }
+
+    // ── Autotune: key, scale and how hard it pulls ───────────────────────
+    readonly property var noteKeys: ["c", "c-sharp", "d", "d-sharp", "e", "f", "f-sharp", "g", "g-sharp", "a", "a-sharp", "b"]
+    readonly property var noteNames: ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"]
+    readonly property var scales: [
+        { name: Translation.tr("Major"), steps: [0, 2, 4, 5, 7, 9, 11] },
+        { name: Translation.tr("Minor"), steps: [0, 2, 3, 5, 7, 8, 10] },
+        { name: Translation.tr("Hijaz"), steps: [0, 1, 4, 5, 7, 8, 10] },
+        { name: Translation.tr("Pentatonic"), steps: [0, 2, 4, 7, 9] },
+        { name: Translation.tr("Every note"), steps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] },
+        { name: Translation.tr("One note (robot)"), steps: [0] }
+    ]
+    readonly property var styles: [
+        { name: Translation.tr("Gentle"), values: { correction: 0.6, filter: 0.2, "fast-mode": false } },
+        { name: Translation.tr("Tight"), values: { correction: 0.85, filter: 0.08, "fast-mode": false } },
+        { name: Translation.tr("Hard"), values: { correction: 1, filter: 0.02, "fast-mode": true } }
+    ]
+    /// The key and scale the 12 note switches spell out, or -1 for a hand-picked set.
+    readonly property var tuned: {
+        if (root.plugin !== "autotune")
+            return { key: 0, scale: -1 };
+        const on = root.noteKeys.map(note => root.editor.value(root.instance, "", `note-${note}`) !== false);
+        // Several keys share one set of notes (C major, A minor), so the one picked last wins.
+        const keys = [root.pickedKey, ...Array(12).keys()];
+        const order = [root.pickedScale, ...Array(root.scales.length).keys()];
+        for (const scale of order) {
+            for (const key of keys) {
+                if (scale >= 0 && on.every((enabled, n) => enabled === root.scales[scale].steps.includes((n - key + 12) % 12)))
+                    return { key: key, scale: scale };
+            }
+        }
+        return { key: root.pickedKey, scale: -1 };
+    }
+    property int pickedKey: 0
+    property int pickedScale: -1
+
+    function setNamed(key: string, value: var): void {
+        const control = (root.spec?.controls ?? []).find(entry => entry.key === key);
+        if (control)
+            root.editor.setValue(root.instance, control, value, 0, "");
+    }
+
+    function tune(key: int, scale: int): void {
+        root.pickedKey = key;
+        root.pickedScale = scale;
+        root.noteKeys.forEach((note, n) => root.setNamed(`note-${note}`, root.scales[scale].steps.includes((n - key + 12) % 12)));
+    }
+
+    component PickRow: ColumnLayout {
+        id: pickRow
+        property string heading
+        property var names: []
+        property int current: -1
+        signal picked(int index)
+
+        Layout.fillWidth: true
+        spacing: EasyEffectsStyle.gapSmall
+
+        StyledText {
+            text: pickRow.heading
+            font.pixelSize: EasyEffectsStyle.textCaption
+            font.variableAxes: EasyEffectsStyle.axesCaption
+            font.letterSpacing: EasyEffectsStyle.letterSpacingCaption
+            color: EasyEffectsStyle.colPrimary
+        }
+
+        Flow {
+            Layout.fillWidth: true
+            spacing: EasyEffectsStyle.gapTiny
+
+            Repeater {
+                model: pickRow.names
+
+                ClockChip {
+                    required property string modelData
+                    required property int index
+                    height_: EasyEffectsStyle.pillHeight - EasyEffectsStyle.gapTiny
+                    label: modelData
+                    selected: pickRow.current === index
+                    onClicked: pickRow.picked(index)
+                }
+            }
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: root.plugin === "autotune"
+        spacing: EasyEffectsStyle.gap
+
+        PickRow {
+            heading: Translation.tr("KEY")
+            names: root.noteNames
+            current: root.tuned.key
+            onPicked: index => root.tune(index, root.tuned.scale < 0 ? 0 : root.tuned.scale)
+        }
+
+        PickRow {
+            heading: Translation.tr("SCALE")
+            names: root.scales.map(scale => scale.name)
+            current: root.tuned.scale
+            onPicked: index => root.tune(root.tuned.key, index)
+        }
+
+        PickRow {
+            heading: Translation.tr("STYLE")
+            names: root.styles.map(style => style.name)
+            current: root.plugin !== "autotune" ? -1 : root.styles.findIndex(style => Object.keys(style.values).every(key => {
+                const value = root.editor.value(root.instance, "", key);
+                return typeof style.values[key] === "number" ? Math.abs(Number(value) - style.values[key]) < 0.001 : value === style.values[key];
+            }))
+            onPicked: index => Object.entries(root.styles[index].values).forEach(entry => root.setNamed(entry[0], entry[1]))
         }
     }
 

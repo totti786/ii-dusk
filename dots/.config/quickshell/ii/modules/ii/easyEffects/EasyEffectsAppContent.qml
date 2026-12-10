@@ -49,12 +49,14 @@ FocusScope {
     // ── Tabs ────────────────────────────────────────────────────────────
     readonly property var tabs: [
         { id: "presets", icon: "library_music", label: Translation.tr("Presets") },
+        { id: "equalizer", icon: "equalizer", label: Translation.tr("Equalizer") },
         { id: "effects", icon: "instant_mix", label: Translation.tr("Effects") },
         { id: "devices", icon: "speaker_group", label: Translation.tr("Devices") }
     ]
     readonly property var tabIds: root.tabs.map(tab => tab.id)
     readonly property var tabComponents: ({
         presets: presetsComponent,
+        equalizer: equalizerComponent,
         effects: effectsComponent,
         devices: devicesComponent
     })
@@ -156,7 +158,7 @@ FocusScope {
 
     Keys.onPressed: event => {
         const ctrl = event.modifiers & Qt.ControlModifier;
-        if (ctrl && event.key >= Qt.Key_1 && event.key <= Qt.Key_3) {
+        if (ctrl && event.key >= Qt.Key_1 && event.key <= Qt.Key_4) {
             root.selectTab(root.tabIds[event.key - Qt.Key_1]);
             event.accepted = true;
         } else if (ctrl && (event.key === Qt.Key_W || event.key === Qt.Key_Q)) {
@@ -310,6 +312,7 @@ FocusScope {
                         visible: root.currentTab === "presets" && !root.settingsOpen && EasyEffects.available
                         symbol: "upload_file"
                         label: Translation.tr("Import")
+                        tooltip: Translation.tr("Import a preset or a ParametricEQ.txt file")
                         iconOnly: root.compact || root.tightBar
                         onClicked: pageLoader.item?.importPreset?.()
                     }
@@ -327,6 +330,7 @@ FocusScope {
                         variant: "filled"
                         symbol: "play_arrow"
                         label: EasyEffects.starting ? Translation.tr("Starting…") : Translation.tr("Start")
+                        tooltip: Translation.tr("Turn the effects on")
                         enabled: !EasyEffects.starting
                         onClicked: EasyEffects.start()
                     }
@@ -447,6 +451,15 @@ FocusScope {
             layoutWidth: root.pageLayoutWidth
             heroBeside: root.heroBeside
             onEditRequested: root.selectTab("effects")
+        }
+    }
+
+    Component {
+        id: equalizerComponent
+        EqualizerTab {
+            editor: editor
+            panels: sidePanel
+            compact: root.compact
         }
     }
 

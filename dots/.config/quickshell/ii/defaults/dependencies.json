@@ -355,7 +355,7 @@
             "tier": "optional",
             "label": "Audio effects",
             "description": "Audio presets and the equaliser.",
-            "packages": [{ "name": "noise-suppression-for-voice", "fedora": null }, { "name": "lsp-plugins-lv2" }, { "name": "calf" }]
+            "packages": [{ "name": "noise-suppression-for-voice", "fedora": null }, { "name": "lsp-plugins-lv2" }, { "name": "calf" }, { "name": "x42-plugins-lv2" }]
         },
         {
             "id": "openrgb",

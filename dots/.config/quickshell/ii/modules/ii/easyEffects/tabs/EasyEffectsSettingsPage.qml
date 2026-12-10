@@ -341,6 +341,18 @@ Rectangle {
                     }
 
                     EasyEffectsSettingRow {
+                        visible: EasyEffects.light
+                        symbol: "noise_control_off"
+                        shapeKind: MaterialShape.Shape.Cookie12Sided
+                        title: Translation.tr("Echo cancellation")
+                        description: Translation.tr("Keeps what your speakers play out of the microphone. Headphones don't need it.")
+                        toggle: true
+                        checked: EasyEffects.echoCancel
+                        onToggled: checked => EasyEffects.setEchoCancel(checked)
+                        Component.onCompleted: EasyEffects.refreshEchoCancel()
+                    }
+
+                    EasyEffectsSettingRow {
                         symbol: "hearing"
                         shapeKind: MaterialShape.Shape.Sunny
                         title: Translation.tr("Hear edits at once")
@@ -359,6 +371,7 @@ Rectangle {
                             model: [
                                 { id: "last", label: Translation.tr("Last") },
                                 { id: "presets", label: Translation.tr("Presets") },
+                                { id: "equalizer", label: Translation.tr("Equalizer") },
                                 { id: "effects", label: Translation.tr("Effects") }
                             ]
 

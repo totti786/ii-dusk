@@ -1,0 +1,78 @@
+{
+    "input": {
+        "blocklist": [],
+        "rnnoise#0": {
+            "bypass": false,
+            "input-gain": 0,
+            "output-gain": 0,
+            "enable-vad": false,
+            "vad-thres": 50,
+            "wet": 0,
+            "release": 20,
+            "use-standard-model": true,
+            "model-name": "\"\""
+        },
+        "filter#0": {
+            "bypass": false,
+            "input-gain": 0,
+            "output-gain": 0,
+            "frequency": 4000,
+            "width": 4,
+            "gain": 0,
+            "quality": 0,
+            "balance": 0,
+            "type": "Low-pass",
+            "mode": "RLC (BT)",
+            "decramp": "Off",
+            "equal-mode": "IIR",
+            "slope": "x4"
+        },
+        "crusher#0": {
+            "bit-reduction": 8,
+            "sample-reduction": 5,
+            "morph": 0.45,
+            "bypass": false,
+            "input-gain": 0,
+            "output-gain": 0,
+            "anti-aliasing": 0.5,
+            "lfo-active": false,
+            "lfo-range": 20,
+            "lfo-rate": 0.3,
+            "dc": 0,
+            "mode": "Linear"
+        },
+        "limiter#0": {
+            "bypass": false,
+            "input-gain": 0,
+            "output-gain": 0,
+            "lookahead": 5,
+            "attack": 5,
+            "release": 5,
+            "threshold": -1,
+            "sidechain-preamp": 0,
+            "stereo-link": 100,
+            "alr-attack": 5,
+            "alr-release": 50,
+            "alr-knee": 0,
+            "alr-knee-smooth": -5,
+            "alr": false,
+            "gain-boost": false,
+            "input-to-sidechain": -80.01,
+            "input-to-link": -80.01,
+            "sidechain-to-input": -80.01,
+            "sidechain-to-link": -80.01,
+            "link-to-input": -80.01,
+            "link-to-sidechain": -80.01,
+            "mode": "Herm Thin",
+            "oversampling": "None",
+            "dithering": "None",
+            "sidechain-type": "Internal"
+        },
+        "plugins_order": [
+            "rnnoise#0",
+            "filter#0",
+            "crusher#0",
+            "limiter#0"
+        ]
+    }
+}

@@ -81,6 +81,28 @@ MouseArea {
         indicator.wheelDelta = 0;
     }
 
+    component PresetChip: RippleButton {
+        id: chip
+        required property string modelData
+        readonly property bool selected: chip.modelData === indicator.preset
+
+        implicitHeight: 32
+        implicitWidth: chipText.implicitWidth + 24
+        buttonRadius: chip.selected ? Appearance.rounding.small : Appearance.rounding.full
+        colBackground: chip.selected ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHigh
+        colBackgroundHover: chip.selected ? Appearance.colors.colPrimaryHover : Appearance.colors.colSurfaceContainerHighest
+        onClicked: EasyEffects.loadPreset(chip.modelData, "output", true)
+
+        contentItem: StyledText {
+            id: chipText
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: EasyEffects.shortName(chip.modelData)
+            font.pixelSize: Appearance.font.pixelSize.small
+            color: chip.selected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+        }
+    }
+
     PopupLoader {
         id: popupLoader
         active: BarInteraction.enablePopups && (BarInteraction.clickToShow || indicator.containsMouse || held
@@ -97,8 +119,18 @@ MouseArea {
             Component.onDestruction: EasyEffects.hold("barPopup", false)
 
             contentItem: ColumnLayout {
+                id: card
                 spacing: 12
-                implicitWidth: 300
+
+                // A few presets up front (the one in use always among them), the rest on request.
+                readonly property int fewCount: 4
+                readonly property var fewPresets: {
+                    const all = EasyEffects.devicePresets;
+                    const few = all.slice(0, card.fewCount);
+                    if (all.includes(indicator.preset) && !few.includes(indicator.preset))
+                        few[card.fewCount - 1] = indicator.preset;
+                    return few;
+                }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -137,32 +169,54 @@ MouseArea {
                     }
                 }
 
-                Flow {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 0
 
-                    Repeater {
-                        model: EasyEffects.devicePresets
+                    Flow {
+                        Layout.fillWidth: true
+                        // A Flow asks for one endless row unless it is told how wide to be.
+                        Layout.preferredWidth: 300
+                        spacing: 6
+
+                        Repeater {
+                            model: card.fewPresets
+
+                            PresetChip {}
+                        }
 
                         RippleButton {
-                            id: chip
-                            required property string modelData
-                            readonly property bool selected: chip.modelData === indicator.preset
-
+                            id: moreChip
+                            visible: EasyEffects.devicePresets.length > card.fewCount
+                                && (Config.options.easyEffects?.appEnable ?? true)
                             implicitHeight: 32
-                            implicitWidth: chipText.implicitWidth + 24
-                            buttonRadius: chip.selected ? Appearance.rounding.small : Appearance.rounding.full
-                            colBackground: chip.selected ? Appearance.colors.colPrimary : Appearance.colors.colSurfaceContainerHigh
-                            colBackgroundHover: chip.selected ? Appearance.colors.colPrimaryHover : Appearance.colors.colSurfaceContainerHighest
-                            onClicked: EasyEffects.loadPreset(chip.modelData, "output", true)
+                            implicitWidth: moreRow.implicitWidth + 24
+                            buttonRadius: Appearance.rounding.full
+                            colBackground: Appearance.colors.colSurfaceContainerHigh
+                            colBackgroundHover: Appearance.colors.colSurfaceContainerHighest
+                            onClicked: {
+                                popup.close();
+                                GlobalStates.openEasyEffectsApp("presets");
+                            }
 
-                            contentItem: StyledText {
-                                id: chipText
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: EasyEffects.shortName(chip.modelData)
-                                font.pixelSize: Appearance.font.pixelSize.small
-                                color: chip.selected ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
+                            contentItem: Item {
+                                RowLayout {
+                                    id: moreRow
+                                    anchors.centerIn: parent
+                                    spacing: 4
+
+                                    StyledText {
+                                        text: Translation.tr("%1 more").arg(EasyEffects.devicePresets.length - card.fewCount)
+                                        font.pixelSize: Appearance.font.pixelSize.small
+                                        color: Appearance.colors.colOnSurfaceVariant
+                                    }
+
+                                    MaterialSymbol {
+                                        text: "chevron_right"
+                                        iconSize: 16
+                                        color: Appearance.colors.colOnSurfaceVariant
+                                    }
+                                }
                             }
                         }
                     }

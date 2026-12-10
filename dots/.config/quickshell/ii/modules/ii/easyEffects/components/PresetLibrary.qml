@@ -20,7 +20,7 @@ QtObject {
     readonly property var flat: root.frequencies.map(() => 0)
 
     function infoOf(name: string): var {
-        return root.info[name] ?? { count: 0, plugins: [], curve: root.flat, known: false };
+        return root.info[name] ?? { count: 0, plugins: [], curve: root.flat, hasEqualizer: false, known: false };
     }
 
     function refresh(): void {

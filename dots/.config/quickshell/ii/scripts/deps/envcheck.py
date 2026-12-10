@@ -84,6 +84,7 @@ GROUPS = [
         ("noise-suppression", "pkg", "noise-suppression-for-voice", "noise-suppression-for-voice", False, "Lightweight microphone noise reduction"),
         ("lsp-plugins", "pkg", "lsp-plugins-lv2", "lsp-plugins-lv2", False, "Equaliser and dynamics effects"),
         ("calf", "pkg", "calf", "calf", False, "Bass, reverb and stereo effects"),
+        ("x42-plugins", "pkg", "x42-plugins-lv2", "x42-plugins-lv2", False, "Auto-tune"),
     ]),
     ("media", "Media and files", [
         ("mpv", "cmd", "mpv", "mpv", True, "Playback everywhere"),

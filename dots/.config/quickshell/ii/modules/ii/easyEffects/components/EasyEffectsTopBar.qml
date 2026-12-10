@@ -88,6 +88,13 @@ Item {
             clip: true
         }
 
+        // The title is capped, so without this the spare width spreads between the actions
+        // and strands them mid-bar.
+        Item {
+            Layout.fillWidth: true
+            visible: !root.centerActive
+        }
+
         RowLayout {
             id: actionRow
             spacing: EasyEffectsStyle.gapSmall

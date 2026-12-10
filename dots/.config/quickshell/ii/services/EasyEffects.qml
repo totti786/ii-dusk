@@ -201,6 +201,28 @@ Singleton {
         });
     }
 
+    /// Echo cancellation on the microphone (lightweight engine only).
+    property bool echoCancel: false
+
+    function setEchoCancel(on: bool): void {
+        if (!root.light)
+            return;
+        root.echoCancel = on;
+        root._light(["echo", on ? "on" : "off"], ok => {
+            if (!ok)
+                root.echoCancel = !on;
+        });
+    }
+
+    // The switch has to read right even while the engine is off.
+    function refreshEchoCancel(): void {
+        if (root.light)
+            root._job(["python3", root.lightScript, "status"], (code, text) => {
+                if (code === 0)
+                    root.echoCancel = JSON.parse(text).echoCancel === true;
+            });
+    }
+
     readonly property string lightScript: Quickshell.shellPath("scripts/easyeffects/light_engine.py")
 
     /// Runs the lightweight engine's controller; what it prints on failure is the reason.
@@ -297,6 +319,66 @@ Singleton {
         root._afterCommand();
     }
 
+    /// Lightweight engine: unsaved values into the running filter.
+    property var _livePending: null
+    property string liveError: ""
+    property bool _liveBusy: false
+    function applyLive(pipeline: string, preset: var): void {
+        root._livePending = { pipeline: pipeline, text: JSON.stringify(preset) };
+        root._applyNext();
+    }
+
+    // One at a time, the newest waiting: a drag never queues stale values.
+    function _applyNext(): void {
+        const next = root._livePending;
+        if (root._liveBusy || !next || !root.light || !root.running)
+            return;
+        root._livePending = null;
+        root._liveBusy = true;
+        // not _light: a refusal is shown once in the app, not notified on every step of a drag
+        root._job(["python3", root.lightScript, "apply", next.pipeline, next.text], (code, text) => {
+            root._liveBusy = false;
+            root.liveError = code === 0 ? "" : String(text).trim();
+            root._applyNext();
+        });
+    }
+
+    readonly property string autoEqScript: Quickshell.shellPath("scripts/easyeffects/autoeq.py")
+
+    /// `done(entries, error)`
+    function searchAutoEq(words: string, done: var): void {
+        root._job(["python3", root.autoEqScript, "search", words], (code, text) => {
+            if (code === 0)
+                done(JSON.parse(text), "");
+            else
+                done([], String(text).trim());
+        });
+    }
+
+    /// Saves a headphone's correction as an output preset; `done(ok, name or error)`.
+    function addAutoEq(path: string, name: string, done: var): void {
+        root._job(["python3", root.autoEqScript, "fetch", path, name], (code, text) => {
+            root.refreshPresets();
+            if (code === 0)
+                root.presetFileWritten("output", String(text).trim());
+            done(code === 0, String(text).trim());
+        });
+    }
+
+    /// Leaves a pipeline without a preset. Lightweight engine only: EasyEffects can't unload one.
+    function unloadPreset(pipeline: string): void {
+        if (!root.light || !root.running)
+            return;
+        root._light(["unload", pipeline], ok => {
+            if (!ok)
+                return;
+            if (pipeline === "input")
+                root.inputPreset = "";
+            else
+                root.outputPreset = "";
+        });
+    }
+
     /// The next (or previous) preset for the output device, wrapping around.
     function cyclePreset(step = 1): void {
         const next = Logic.stepPreset(root.devicePresets, root.outputPreset, step);
@@ -348,6 +430,7 @@ Singleton {
                 const state = JSON.parse(text);
                 root.inputPreset = state.inputPreset;
                 root.outputPreset = state.outputPreset;
+                root.echoCancel = state.echoCancel === true;
             });
             return;
         }
@@ -434,6 +517,26 @@ Singleton {
         startTimeout.stop();
         // EasyEffects' own start runs a beat after its sink appears.
         startSettle.restart();
+    }
+
+    // The stable microphone can survive a crashed processing stage. Recover it
+    // separately so a silent endpoint never masks a failed engine indefinitely.
+    Timer {
+        interval: 4000
+        repeat: true
+        running: root.light && Pipewire.nodes.values.some(node => node?.name === "ii_fx_source")
+            && !Pipewire.nodes.values.some(node => node?.name === "ii_fx_stage")
+            && Pipewire.nodes.values.some(node => node?.name === "ii_fx_source_in" && String(node?.properties?.["node.linger"]) === "true")
+        onTriggered: root._light(["resume"])
+    }
+
+    // Recover the endpoint too if its separate loopback process exits.
+    Timer {
+        interval: 4000
+        repeat: true
+        running: root.light && Pipewire.nodes.values.some(node => node?.name === "ii_fx_stage")
+            && !Pipewire.nodes.values.some(node => node?.name === "ii_fx_source")
+        onTriggered: root._light(["resume"])
     }
 
     Timer {
@@ -593,11 +696,15 @@ Singleton {
         }
     }
 
-    /// Copies the shipped presets in, once, never over a file that exists.
+    /// Copies each shipped preset in once (the marker lists them, so a deleted one stays
+    /// deleted), never over a file that exists.
     function seedPresets(): void {
-        root._job(["bash", "-c", "[ -e \"$2/.ii-defaults\" ] && exit 0; for p in input output; do mkdir -p \"$2/$p\"; "
-            + "for f in \"$1/$p\"/*.json; do t=\"$2/$p/${f##*/}\"; [ -e \"$t\" ] || cp \"$f\" \"$t\"; done; done; "
-            + "touch \"$2/.ii-defaults\"", "_", Quickshell.shellPath("defaults/easyeffects"), root.presetsDir], code => {
+        root._job(["bash", "-c", "m=\"$2/.ii-defaults\"; mkdir -p \"$2/input\" \"$2/output\"; "
+            // an empty marker is from when it only said "seeded": these five were
+            + "[ -e \"$m\" ] && [ ! -s \"$m\" ] && printf '%s\\n' 'input/Voice · Clear.json' 'output/Laptop · Bass.json' "
+            + "'output/Laptop · Dialogue.json' 'output/Laptop · Fuller.json' 'output/Laptop · Night.json' > \"$m\"; "
+            + "for p in input output; do for f in \"$1/$p\"/*.json; do k=\"$p/${f##*/}\"; grep -qxF \"$k\" \"$m\" 2>/dev/null && continue; "
+            + "[ -e \"$2/$k\" ] || cp \"$f\" \"$2/$k\"; echo \"$k\" >> \"$m\"; done; done", "_", Quickshell.shellPath("defaults/easyeffects"), root.presetsDir], code => {
             if (code === 0)
                 root.refreshPresets();
         });
@@ -810,6 +917,13 @@ Singleton {
 
     /// Copies a preset file in; its pipeline comes from the file's own top-level key.
     function importPreset(path: string, done: var): void {
+        if (/\.txt$/i.test(path)) {
+            root._job(["python3", root.autoEqScript, "import", path], (code, text) => {
+                if (done)
+                    done(code === 0, String(text).trim());
+            });
+            return;
+        }
         root._job(["cat", path], (code, text) => {
             let preset = null;
             try {
@@ -836,8 +950,8 @@ Singleton {
     /// Asks for a preset file (kdialog or zenity, whichever is installed) and imports it.
     function pickAndImport(done: var): void {
         root._job(["bash", "-c", "if command -v kdialog >/dev/null 2>&1; then "
-            + "kdialog --getopenfilename \"$HOME\" '*.json' 2>/dev/null; elif command -v zenity >/dev/null 2>&1; then "
-            + "zenity --file-selection --file-filter='audio presets | *.json' 2>/dev/null; else exit 3; fi"], (code, text) => {
+            + "kdialog --getopenfilename \"$HOME\" '*.json *.txt' 2>/dev/null; elif command -v zenity >/dev/null 2>&1; then "
+            + "zenity --file-selection --file-filter='audio presets | *.json *.txt' 2>/dev/null; else exit 3; fi"], (code, text) => {
             const path = String(text).trim();
             if (code === 3 || path.length === 0) {
                 if (done)

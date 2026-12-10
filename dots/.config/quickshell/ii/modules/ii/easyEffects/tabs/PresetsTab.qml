@@ -311,6 +311,8 @@ Item {
                                 onChosen: {
                                     if (root.detached)
                                         root.saveFor(card.modelData);
+                                    else if (card.inUse && EasyEffects.light && EasyEffects.running)
+                                        EasyEffects.unloadPreset(root.pipeline);
                                     else
                                         EasyEffects.loadPreset(card.modelData, root.pipeline, false);
                                 }

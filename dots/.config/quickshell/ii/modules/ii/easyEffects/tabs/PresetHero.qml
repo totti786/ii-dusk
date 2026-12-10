@@ -276,6 +276,7 @@ Rectangle {
             buttonHeight: EasyEffectsStyle.heroButtonHeight
             symbol: "tune"
             label: Translation.tr("Edit effects")
+            tooltip: Translation.tr("Change this preset's effects")
             enabled: root.loaded
             onClicked: root.editRequested()
         }
@@ -286,6 +287,7 @@ Rectangle {
             buttonHeight: EasyEffectsStyle.heroButtonHeight
             symbol: EasyEffects.bypassed ? "graphic_eq" : "do_not_disturb_on"
             label: EasyEffects.bypassed ? Translation.tr("Turn on") : Translation.tr("Bypass")
+            tooltip: EasyEffects.bypassed ? Translation.tr("Turn the effects back on") : Translation.tr("Hear the sound without effects")
             iconOnly: root.strip
             onClicked: EasyEffects.toggleBypass()
         }

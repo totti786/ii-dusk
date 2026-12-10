@@ -110,6 +110,10 @@ QtObject {
         root.data = Logic.setValue(root.data, root.pipeline, instance, section, control.key, value);
         if (!root.liveApply)
             return;
+        if (EasyEffects.light) {
+            liveTimer.restart();
+            return;
+        }
         const path = Logic.socketPath(instance, control, band, channel || "");
         const encoded = Logic.encodeValue(control, value);
         if (path.length === 0 || encoded === null)
@@ -120,6 +124,9 @@ QtObject {
 
     function setBypass(instance: string, on: bool): void {
         root.setValue(instance, { key: "bypass", prop: "bypass", type: "bool" }, on, 0, "");
+        // the lightweight engine drops a bypassed effect from its graph: only a reload does that
+        if (EasyEffects.light && root.liveApply)
+            root.save();
     }
 
     function resetEffect(instance: string): void {
@@ -164,7 +171,8 @@ QtObject {
                 return;
             }
             root.savedText = JSON.stringify(snapshot);
-            if (!root.detached)
+            // the lightweight engine already reloads a running preset when its file changes
+            if (!root.detached && !(EasyEffects.light && EasyEffects.running))
                 EasyEffects.loadPreset(name, pipeline, false);
             root.saved();
         });
@@ -179,6 +187,16 @@ QtObject {
         root.reload();
     }
 
+    /// A whole new value for the preset (the equalizer changes many keys at once).
+    function replace(data: var): void {
+        root.data = data;
+        if (!root.liveApply)
+            return;
+        // not restart(): a drag would otherwise stay silent until it stops
+        if (!liveTimer.running)
+            liveTimer.start();
+    }
+
     // ── Live apply ───────────────────────────────────────────────────────
     property var _live: ({})
 
@@ -188,6 +206,8 @@ QtObject {
         liveTimer.stop();
         if (drop)
             return;
+        if (EasyEffects.light && root.data)
+            EasyEffects.applyLive(root.pipeline, root.data);
         Object.keys(pending).forEach(path => EasyEffects.setProperty(root.pipeline, path, pending[path]));
     }
 

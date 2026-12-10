@@ -58,7 +58,13 @@ Rectangle {
     MouseArea {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
+        hoverEnabled: true
         onClicked: root.chosen()
+
+        StyledToolTip {
+            text: Translation.tr("Click again to turn this preset off")
+            extraVisibleCondition: root.inUse && !root.detached && EasyEffects.light && EasyEffects.running
+        }
     }
 
     ColumnLayout {
