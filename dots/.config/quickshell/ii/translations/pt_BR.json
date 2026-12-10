@@ -11055,7 +11055,7 @@
     "Taskbar height": "Altura da barra de tarefas",
     "Tasks": "Tarefas",
     "Tasks & to-dos": "Tarefas e afazeres",
-    "Tasks are stored locally on disk in your profile (~/.config/quickshell/ii/todo.json). No network connection or account is required.": "As tarefas são armazenadas localmente no disco, no seu perfil (~/.config/quickshell/ii/todo.json). Não é necessária conexão de rede nem conta.",
+    "Tasks are stored locally on disk in your profile (~/.local/state/quickshell/user/todo.json). No network connection or account is required.": "As tarefas são armazenadas localmente no disco, no seu perfil (~/.local/state/quickshell/user/todo.json). Não é necessária conexão de rede nem conta.",
     "Teal": "Verde-azulado",
     "Team": "Equipe",
     "Team statistics": "Estatísticas da equipe",

@@ -10759,7 +10759,7 @@
   "Taskbar height": "ارتفاع شريط المهام",
   "Tasks": "المهام",
   "Tasks & to-dos": "المهام وقوائم المهام",
-  "Tasks are stored locally on disk in your profile (~/.config/quickshell/ii/todo.json). No network connection or account is required.": "تُخزَّن المهام محليًا على القرص في ملفك الشخصي (~/.config/quickshell/ii/todo.json). لا حاجة لاتصال شبكة أو حساب.",
+  "Tasks are stored locally on disk in your profile (~/.local/state/quickshell/user/todo.json). No network connection or account is required.": "تُخزَّن المهام محليًا على القرص في ملفك الشخصي (~/.local/state/quickshell/user/todo.json). لا حاجة لاتصال شبكة أو حساب.",
   "Teal": "أزرق مخضر",
   "Team": "الفريق",
   "Team statistics": "إحصاءات الفريق",

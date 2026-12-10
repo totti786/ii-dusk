@@ -770,7 +770,7 @@ Item {
         HelperLinkBox {
             Layout.fillWidth: true
             title: Translation.tr("Offline File Storage")
-            text: Translation.tr("Tasks are stored locally on disk in your profile (~/.config/quickshell/ii/todo.json). No network connection or account is required.")
+            text: Translation.tr("Tasks are stored locally on disk in your profile (~/.local/state/quickshell/user/todo.json). No network connection or account is required.")
             isFirst: true
         }
     }

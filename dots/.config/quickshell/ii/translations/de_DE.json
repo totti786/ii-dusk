@@ -9530,7 +9530,7 @@
     "Taskbar height": "Taskbar height",
     "Tasks": "Tasks",
     "Tasks & to-dos": "Tasks & to-dos",
-    "Tasks are stored locally on disk in your profile (~/.config/quickshell/ii/todo.json). No network connection or account is required.": "Tasks are stored locally on disk in your profile (~/.config/quickshell/ii/todo.json). No network connection or account is required.",
+    "Tasks are stored locally on disk in your profile (~/.local/state/quickshell/user/todo.json). No network connection or account is required.": "Tasks are stored locally on disk in your profile (~/.local/state/quickshell/user/todo.json). No network connection or account is required.",
     "Teal": "Teal",
     "Team": "Team",
     "Team statistics": "Team statistics",
