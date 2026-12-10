@@ -27,10 +27,15 @@ Rectangle {
     signal makeDefault()
 
     /// What the level bar reads: a microphone itself, or what a speaker is playing.
-    readonly property string levelSource: root.device && root.node ? (root.isSink ? root.node.name + ".monitor" : root.node.name) : ""
+    /// Metering records the device, and recording a Bluetooth mic drops the headphones into
+    /// the low-quality headset mode: only the one chosen as default is worth that.
+    readonly property bool leftAlone: !root.isSink && !root.isDefault && (root.node?.name ?? "").startsWith("bluez_")
+    readonly property string levelSource: root.device && root.node && !root.leftAlone ? (root.isSink ? root.node.name + ".monitor" : root.node.name) : ""
     readonly property bool listening: root.device && !root.isSink && MixerTools.monitors[root.node?.name ?? ""] !== undefined
     readonly property var portInfo: root.device ? (MixerTools.ports[root.node?.name ?? ""] ?? null) : null
     readonly property var visiblePorts: (root.portInfo?.ports ?? []).filter(port => port.available || port.name === root.portInfo.active)
+    /// A jack with nothing in it: WirePlumber won't make it the default.
+    readonly property bool unplugged: (root.portInfo?.ports?.length ?? 0) > 0 && root.portInfo.ports.every(port => !port.available)
     property bool routeOpen: false
     readonly property var routeTargets: root.isSink ? Audio.selectableOutputDevices : Audio.inputDevices
     readonly property string currentRoute: root.device ? "" : MixerTools.routeOf(root.node)
@@ -41,6 +46,8 @@ Rectangle {
     readonly property bool isSink: root.node?.isSink ?? true
     readonly property string title: root.device ? Audio.friendlyDeviceName(root.node) : Audio.appNodeDisplayName(root.node)
     readonly property string subtitle: {
+        if (root.unplugged)
+            return Translation.tr("Not plugged in");
         if (root.device)
             return root.node?.description && root.node.description !== root.title ? root.node.description : "";
         return root.node?.properties["media.name"] ?? "";
@@ -75,6 +82,14 @@ Rectangle {
 
     PwObjectTracker {
         objects: [root.node]
+    }
+
+    // Under the row, so the slider and buttons keep their own clicks.
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.device && !root.isDefault && !root.unplugged
+        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: root.makeDefault()
     }
 
     RowLayout {
@@ -231,8 +246,8 @@ Rectangle {
             visible: root.device
             symbol: root.isDefault ? "check_circle" : "radio_button_unchecked"
             filled: root.isDefault
-            tooltip: root.isDefault ? Translation.tr("Default device") : Translation.tr("Make default")
-            enabled: !root.isDefault
+            tooltip: root.isDefault ? Translation.tr("Default device") : root.unplugged ? Translation.tr("Nothing is plugged in") : Translation.tr("Make default")
+            enabled: !root.isDefault && !root.unplugged
             onClicked: root.makeDefault()
         }
     }
