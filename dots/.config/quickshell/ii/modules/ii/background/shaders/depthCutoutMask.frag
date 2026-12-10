@@ -35,6 +35,8 @@ layout(std140, binding = 0) uniform buf {
     // (premultiplied, its alpha the dim's strength).
     float dim;
     vec4 dimColor;
+    // 1 in light mode: the bar band lightens instead of darkening.
+    float barBandLight;
 };
 
 // The cutout (premultiplied) and the widget canvas, both in window space.
@@ -109,8 +111,11 @@ void main() {
     // 0 at the bar's edge of the screen, 1 where the band ends.
     float p = t / max(barBandSize, 0.0001);
     if (barBand > 0.0 && p < 1.0) {
-        // The overlay's black gradient: 0.45 at the edge, 0.15 at 55%, 0 at the end.
-        float dark = p < 0.55 ? mix(0.45, 0.15, p / 0.55) : mix(0.15, 0.0, (p - 0.55) / 0.45);
+        // The overlay's gradient: black 0.45 at the edge, 0.15 at 55%, 0 at the end;
+        // in light mode white 0.75, 0.5, 0.
+        float edge = barBandLight > 0.5 ? 0.75 : 0.45;
+        float mid = barBandLight > 0.5 ? 0.5 : 0.15;
+        float shade = p < 0.55 ? mix(edge, mid, p / 0.55) : mix(mid, 0.0, (p - 0.55) / 0.45);
         // Its blur coverage (barBlur.frag): full under the bar, then fading.
         float solid = clamp(barBandSolid / max(barBandSize, 0.0001), 0.0, 0.999);
         float ramp = clamp((p - solid) / (1.0 - solid), 0.0, 1.0);
@@ -118,7 +123,7 @@ void main() {
         // weak tail of the blur does not reach far below the bar.
         float blurred = 1.0 - smoothstep(0.0, 1.0, ramp);
         blurred *= blurred;
-        color.rgb *= 1.0 - dark * barBand;
+        color.rgb = mix(color.rgb, vec3(barBandLight > 0.5 ? color.a : 0.0), shade * barBand);
         coverage *= 1.0 - blurred * barBand;
     }
     vec4 result = color * coverage;

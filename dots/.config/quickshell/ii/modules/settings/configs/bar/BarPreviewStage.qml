@@ -131,8 +131,8 @@ Item {
             height: root.barHeight + 60
             y: root.atBottom ? band.height - height : 0
             gradient: Gradient {
-                GradientStop { position: root.atBottom ? 1 : 0; color: Qt.rgba(0, 0, 0, 0.32) }
-                GradientStop { position: root.atBottom ? 0 : 1; color: "transparent" }
+                GradientStop { position: root.atBottom ? 1 : 0; color: Appearance.m3colors.darkmode ? Qt.rgba(0, 0, 0, 0.32) : Qt.rgba(1, 1, 1, 0.7) }
+                GradientStop { position: root.atBottom ? 0 : 1; color: Appearance.m3colors.darkmode ? "transparent" : Qt.rgba(1, 1, 1, 0) }
             }
         }
 

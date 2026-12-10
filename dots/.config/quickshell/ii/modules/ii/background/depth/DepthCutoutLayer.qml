@@ -330,6 +330,7 @@ Item {
             NumberAnimation { duration: Appearance.dur(300); easing.type: Easing.OutCubic }
         }
         readonly property real barSpan: (BarPlacement.vertical ? Appearance.sizes.verticalBarWidth : Appearance.sizes.barHeight) + 100
+        property real barBandLight: Appearance.m3colors.darkmode ? 0 : 1
         property real barBandSize: barSpan / Math.max(1, BarPlacement.vertical ? width : height)
         property real barBandSolid: (barSpan - 100) * 0.6 / Math.max(1, BarPlacement.vertical ? width : height)
         property real barBandAlongY: BarPlacement.vertical ? 0 : 1

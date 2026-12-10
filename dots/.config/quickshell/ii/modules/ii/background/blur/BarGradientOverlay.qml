@@ -159,6 +159,13 @@ Item {
         readonly property int overlayW: isVertical ? overlaySpan : parent.width
         readonly property int overlayH: !isVertical ? overlaySpan : parent.height
 
+        // Darkens under light bar text; light mode has dark text, so it lightens there.
+        readonly property bool darkText: !Appearance.m3colors.darkmode
+        readonly property color edgeColor: darkText ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(0, 0, 0, 0.45)
+        readonly property color midColor: darkText ? Qt.rgba(1, 1, 1, 0.5) : Qt.rgba(0, 0, 0, 0.15)
+        // the same colour with no alpha: "transparent" is black and would grey the fade
+        readonly property color endColor: darkText ? Qt.rgba(1, 1, 1, 0) : "transparent"
+
         Rectangle {
             x: barGradientOverlay.overlayX
             y: barGradientOverlay.overlayY
@@ -170,15 +177,15 @@ Item {
 
                 GradientStop {
                     position: 0.0
-                    color: !barGradientOverlay.isBottom ? Qt.rgba(0,0,0,0.45) : "transparent"
+                    color: !barGradientOverlay.isBottom ? barGradientOverlay.edgeColor : barGradientOverlay.endColor
                 }
                 GradientStop {
                     position: !barGradientOverlay.isBottom ? 0.55 : 0.45
-                    color: Qt.rgba(0,0,0,0.15)
+                    color: barGradientOverlay.midColor
                 }
                 GradientStop {
                     position: 1.0
-                    color: !barGradientOverlay.isBottom ? "transparent" : Qt.rgba(0,0,0,0.45)
+                    color: !barGradientOverlay.isBottom ? barGradientOverlay.endColor : barGradientOverlay.edgeColor
                 }
             }
         }
