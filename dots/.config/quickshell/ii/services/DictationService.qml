@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Quickshell.Services.Pipewire
 import qs.modules.common
 import qs.modules.common.functions
 import qs.services
@@ -184,13 +185,43 @@ Singleton {
     signal dictationStarted
     signal dictationFinished
 
+    // Keep the actual node, not the current default: changing input devices mid-turn
+    // must not mute a different microphone at the end.
+    property var temporarilyUnmutedSource: null
+    PwObjectTracker { objects: root.temporarilyUnmutedSource ? [root.temporarilyUnmutedSource] : [] }
+    function unmuteForDictation(): void {
+        if (!(Config.options?.dictation?.unmuteMicWhileDictating ?? false) || root.temporarilyUnmutedSource)
+            return;
+        const source = Audio.source;
+        if (!source || !source.audio || !source.audio.muted)
+            return;
+        root.temporarilyUnmutedSource = source;
+        source.audio.muted = false;
+        micStartTimeout.restart();
+    }
+    function restoreMicrophone(): void {
+        micStartTimeout.stop();
+        const source = root.temporarilyUnmutedSource;
+        root.temporarilyUnmutedSource = null;
+        if (source && source.audio && !source.audio.muted)
+            source.audio.muted = true;
+    }
+    Timer {
+        id: micStartTimeout
+        interval: 8000
+        onTriggered: if (!root.recording) root.restoreMicrophone()
+    }
+    Component.onDestruction: root.restoreMicrophone()
+
     onRecordingChanged: {
         if (root.recording) {
+            micStartTimeout.stop();
             root.recordingStartedAt = Date.now();
             root.elapsedMs = 0;
             root.dictationStarted();
             return;
         }
+        root.restoreMicrophone();
         root.level = 0;
         root.waveform = [];
     }
@@ -211,6 +242,8 @@ Singleton {
 
     // ── Actions ───────────────────────────────────────────────────────────
     function hexCmd(action: string): void {
+        if ((action === "start" || action === "toggle") && !root.busy)
+            root.unmuteForDictation();
         if (hexCommandProc.action.length > 0) {
             hexCommandProc.nextAction = action;
             return;
@@ -234,9 +267,12 @@ Singleton {
             action = queued;
             nextAction = "";
             if (code === 0) root.lastError = "";
-            else root.reportError(completed === "start" || completed === "toggle"
+            else {
+                if (!root.recording) root.restoreMicrophone();
+                root.reportError(completed === "start" || completed === "toggle"
                 ? Translation.tr("Hex couldn’t start dictation. Check the microphone and Hex permissions.")
                 : Translation.tr("Hex couldn’t finish the dictation command."));
+            }
             if (queued.length > 0)
                 Qt.callLater(() => { if (action === queued) running = true; });
         }
@@ -713,6 +749,8 @@ Singleton {
     Process {
         id: recordProc
         function exec(argv) {
+            if ((argv[2] === "start" || argv[2] === "toggle") && !root.busy)
+                root.unmuteForDictation();
             recordProc.running = false;
             recordProc.command = argv;
             recordProc.running = true;

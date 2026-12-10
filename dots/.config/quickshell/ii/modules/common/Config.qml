@@ -7295,6 +7295,8 @@ Singleton {
                 property int hexIdleMinutes: 10
                 // The longest single recording, for both engines.
                 property int maxDurationSecs: 60
+                // Temporarily unmute the default microphone for a dictation.
+                property bool unmuteMicWhileDictating: false
                 // Voxtype loads its model per recording rather than holding it.
                 property bool voxtypeOnDemand: true
                 // Voxtype's own tray icon; the shell already shows dictation.

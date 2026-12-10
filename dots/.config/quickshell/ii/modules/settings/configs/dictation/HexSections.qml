@@ -18,6 +18,11 @@ ColumnLayout {
     readonly property string idleMode: Config.options.dictation.hexIdleMinutes > 0 ? "quit"
         : HexSettings.on("labs.unload_idle") ? "unload" : "keep"
 
+    // Newer Hex releases add settings over time; never offer an unsupported key.
+    function supports(key: string): bool {
+        return HexSettings.catalogue.some(entry => entry.key === key && entry.available !== false && entry.writable !== false);
+    }
+
     function setIdleMode(mode: string): void {
         HexSettings.set("labs.unload_idle", mode === "unload");
         if (mode !== "quit")
@@ -355,6 +360,16 @@ ColumnLayout {
         }
 
         ConfigSwitch {
+            visible: root.supports("labs.airpods_direct_capture")
+            buttonIcon: "headphones"
+            text: Translation.tr("Use AirPods microphone without switching to call audio")
+            description: Translation.tr("Experimental: keep stereo playback while dictating with supported AirPods")
+            enabled: HexSettings.loaded
+            Binding on checked { value: HexSettings.on("labs.airpods_direct_capture") }
+            onCheckedChanged: HexSettings.set("labs.airpods_direct_capture", checked)
+        }
+
+        ConfigSwitch {
             buttonIcon: "bluetooth_disabled"
             text: Translation.tr("Don't record from a Bluetooth headset")
             description: Translation.tr("With the default input, use the built-in or a wired microphone")
@@ -519,6 +534,30 @@ ColumnLayout {
         }
 
         ConfigSwitch {
+            visible: root.supports("labs.signature")
+            buttonIcon: "draw"
+            text: Translation.tr("Add a signature to dictations")
+            description: Translation.tr("Adds the signature on its own line")
+            enabled: HexSettings.loaded
+            Binding on checked { value: HexSettings.on("labs.signature") }
+            onCheckedChanged: HexSettings.set("labs.signature", checked)
+        }
+
+        ConfigTextField {
+            id: signatureText
+            visible: root.supports("labs.signature_text") && HexSettings.on("labs.signature")
+            enabled: HexSettings.loaded
+            icon: "edit"
+            text: Translation.tr("Signature")
+            placeholderText: Translation.tr("Press Enter to save")
+            Binding on inputText { value: String(HexSettings.get("labs.signature_text") ?? "") }
+            Connections {
+                target: signatureText.textField
+                function onAccepted() { HexSettings.set("labs.signature_text", signatureText.inputText); }
+            }
+        }
+
+        ConfigSwitch {
             buttonIcon: "keyboard_return"
             text: Translation.tr("Press Enter after pasting")
             description: Translation.tr("Messages send themselves")
@@ -534,6 +573,40 @@ ColumnLayout {
     ContentSection {
         icon: "auto_fix_high"
         title: Translation.tr("Tidying the text")
+
+        ConfigSwitch {
+            visible: root.supports("clean_up_what_i_say")
+            buttonIcon: "auto_fix_high"
+            text: Translation.tr("Clean up English dictation")
+            description: Translation.tr("Remove repeats and self-corrections, and format numbers and links locally")
+            enabled: HexSettings.loaded
+            Binding on checked { value: HexSettings.on("clean_up_what_i_say") }
+            onCheckedChanged: HexSettings.set("clean_up_what_i_say", checked)
+        }
+
+        ConfigSwitch {
+            visible: root.supports("labs.clipboard_phrase")
+            buttonIcon: "content_paste"
+            text: Translation.tr("Insert clipboard text with a spoken phrase")
+            description: Translation.tr("The clipboard text is inserted in quotation marks")
+            enabled: HexSettings.loaded
+            Binding on checked { value: HexSettings.on("labs.clipboard_phrase") }
+            onCheckedChanged: HexSettings.set("labs.clipboard_phrase", checked)
+        }
+
+        ConfigTextField {
+            id: clipboardPhrase
+            visible: root.supports("labs.clipboard_phrase_text") && HexSettings.on("labs.clipboard_phrase")
+            enabled: HexSettings.loaded
+            icon: "record_voice_over"
+            text: Translation.tr("Clipboard phrase")
+            placeholderText: Translation.tr("At least two words; press Enter to save")
+            Binding on inputText { value: String(HexSettings.get("labs.clipboard_phrase_text") ?? "") }
+            Connections {
+                target: clipboardPhrase.textField
+                function onAccepted() { HexSettings.set("labs.clipboard_phrase_text", clipboardPhrase.inputText.trim()); }
+            }
+        }
 
         ConfigSwitch {
             buttonIcon: "filter_alt"
@@ -778,6 +851,16 @@ ColumnLayout {
                 value: HexSettings.on("labs.live_text")
             }
             onCheckedChanged: HexSettings.set("labs.live_text", checked)
+        }
+
+        ConfigSwitch {
+            visible: root.supports("labs.faster_live_text")
+            buttonIcon: "speed"
+            text: Translation.tr("Show live words sooner")
+            description: Translation.tr("Uses more GPU resources")
+            enabled: HexSettings.loaded && HexSettings.on("labs.live_text") && HexSettings.get("indicator_position") !== "hidden"
+            Binding on checked { value: HexSettings.on("labs.faster_live_text") }
+            onCheckedChanged: HexSettings.set("labs.faster_live_text", checked)
         }
 
         ConfigSwitch {

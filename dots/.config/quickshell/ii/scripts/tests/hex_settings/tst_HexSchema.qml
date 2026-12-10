@@ -20,6 +20,7 @@ TestCase {
     function test_generatedRowsAreLinuxDictationSettings() {
         const kept = HexSchema.extras([
             entry("labs.signature", "Labs: every normal dictation is signed"),
+            entry("labs.voice_prompt", "Labs: rewrite with an instruction"),
             entry("labs.clipboard_phrase", "Labs: spoken in a normal dictation (Windows, Linux)"),
             entry("labs.smart_spacing", "Labs: add a space before a dictation (macOS)"),
             entry("labs.copy_only", "Labs: put it on the clipboard (macOS and Windows)"),
@@ -36,7 +37,7 @@ TestCase {
             entry("labs.drop_transcribe", "Labs: dropped files", { writable: false }),
             entry("labs.api_timestamps", "Labs: times", { available: false })
         ]).map(found => found.key);
-        compare(kept.join(" "), "labs.signature labs.clipboard_phrase");
+        compare(kept.join(" "), "labs.voice_prompt");
     }
 
     function test_groups() {

@@ -281,6 +281,14 @@ ContentPage {
         icon: "settings_voice"
         title: Translation.tr("While dictating")
 
+        ConfigSwitch {
+            buttonIcon: "mic"
+            text: Translation.tr("Temporarily unmute microphone")
+            description: Translation.tr("Unmute the default microphone while dictating, then mute it again.")
+            checked: Config.options.dictation.unmuteMicWhileDictating
+            onCheckedChanged: Config.options.dictation.unmuteMicWhileDictating = checked
+        }
+
         ConfigSpinBox {
             icon: "timer"
             text: Translation.tr("Stop listening after (seconds)")

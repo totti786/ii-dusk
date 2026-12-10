@@ -7,13 +7,14 @@ var handDrawn = [
     "labs.unload_idle", "labs.unload_idle_minutes",
     "transcription_device",
     "release_microphone_while_idle", "labs.keep_microphone_open", "labs.keep_microphone_open_seconds",
-    "avoid_bluetooth_microphone",
+    "avoid_bluetooth_microphone", "labs.airpods_direct_capture",
     "sound_effects", "sound_theme", "sound_effect_volume",
     "recording_audio_behavior", "recording_duck_volume", "labs.speakers_only",
     "labs.live_typing", "paste_with_shift", "labs.keep_on_clipboard", "labs.yolo_mode",
+    "labs.signature", "labs.signature_text", "clean_up_what_i_say", "labs.clipboard_phrase", "labs.clipboard_phrase_text",
     "labs.filler_words", "labs.spoken_formatting", "labs.spoken_symbols", "labs.skip_pauses",
     "labs.dictation_style", "labs.dictation_style_choice", "labs.stop_phrase", "labs.stop_phrase_text",
-    "indicator_position", "labs.live_text", "labs.failure_notices",
+    "indicator_position", "labs.live_text", "labs.faster_live_text", "labs.failure_notices",
     "history_retention", "labs.keep_recordings",
     "vocabulary_boost"
 ];
