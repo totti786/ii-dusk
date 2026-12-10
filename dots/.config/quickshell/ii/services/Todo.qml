@@ -116,9 +116,23 @@ Singleton {
     readonly property string aiProviderId: "local"
     readonly property string aiListId: "local"
 
+    /**
+     * todo.json is shared: the standalone calendar, clock and notes apps
+     * write it too. The file is watched so their changes reach this list
+     * (and are not overwritten by the next save here); the text last read
+     * or written lets the watcher skip the echo of this service's own writes.
+     */
+    property string _localFileText: ""
+    property bool _localFileLoaded: false
+
+    function _writeLocalFile() {
+        root._localFileText = JSON.stringify(root.localList);
+        todoFileView.setText(root._localFileText);
+    }
+
     function persistLocalTasks(next) {
         root.localList = Array.from(next ?? []);
-        todoFileView.setText(JSON.stringify(root.localList));
+        root._writeLocalFile();
     }
 
     function aiListTaskLists() {
@@ -240,7 +254,7 @@ Singleton {
 
     function addLocalItem(item) {
         root.localList = root.localList.concat([root.normalizeTask(item)]);
-        todoFileView.setText(JSON.stringify(root.localList));
+        root._writeLocalFile();
     }
 
     function setLocalTaskDone(index, done) {
@@ -248,7 +262,7 @@ Singleton {
             const next = root.localList.slice(0);
             next[index] = Object.assign({}, next[index], { done: done === true });
             root.localList = next;
-            todoFileView.setText(JSON.stringify(root.localList));
+            root._writeLocalFile();
         }
     }
 
@@ -257,7 +271,7 @@ Singleton {
             const next = root.localList.slice(0);
             next.splice(index, 1);
             root.localList = next;
-            todoFileView.setText(JSON.stringify(root.localList));
+            root._writeLocalFile();
         }
     }
 
@@ -901,19 +915,30 @@ Singleton {
         id: todoFileView
         path: Qt.resolvedUrl(root.filePath)
         atomicWrites: true
+        watchChanges: true
+        onFileChanged: todoFileView.reload()
         onLoaded: {
             const fileContents = todoFileView.text()
+            // Unchanged since the last read or write (usually our own save).
+            if (root._localFileLoaded && fileContents === root._localFileText)
+                return;
+            let parsed = null;
             try {
-                const parsed = JSON.parse(fileContents);
-                if (Array.isArray(parsed)) {
-                    root.localList = parsed.map(item => root.normalizeTask(item));
-                } else {
-                    root.localList = [];
-                }
+                parsed = JSON.parse(fileContents);
             } catch (e) {
                 console.warn("[To Do] Error parsing todo file:", e);
-                root.localList = [];
             }
+            if (Array.isArray(parsed)) {
+                root.localList = parsed.map(item => root.normalizeTask(item));
+                root._localFileText = fileContents;
+            } else if (!root._localFileLoaded) {
+                root.localList = [];
+            } else {
+                // A bad reload keeps the tasks in memory; the next save rewrites the file.
+                console.warn("[To Do] Ignoring unreadable todo file change.");
+                return;
+            }
+            root._localFileLoaded = true;
 
             console.log("[To Do] File loaded, " + root.localList.length + " tasks.")
         }
@@ -922,13 +947,19 @@ Singleton {
                 console.log("[To Do] Error loading file: " + error)
                 return
             }
+            // Gone after it was read once: keep the list in memory rather
+            // than writing an empty file over whatever replaces it.
+            if (root._localFileLoaded) {
+                console.warn("[To Do] Task file disappeared; keeping the list in memory.");
+                return
+            }
             // File might be transiently missing during a shell hot-reload or
             // restart — retrying first avoids wiping the user's todo list with
             // an empty array.
             if (Date.now() - root.initTimestamp > root.missingFileGracePeriod) {
                 console.log("[To Do] File not found after grace, creating new file.")
                 root.localList = []
-                todoFileView.setText(JSON.stringify(root.localList))
+                root._writeLocalFile()
             } else {
                 missingFileRetryTimer.restart()
             }
