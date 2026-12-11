@@ -10,7 +10,8 @@ import qs.modules.common.widgets
  * Material 3 Expressive multi-group stacked context / dropdown menu.
  *
  * Groups stack with a 3px gap; outer group corners use 22px radius and inner
- * joins use 8px radius (matching Expressive File Manager's menu.tsx).
+ * joins use 8px radius (matching Expressive File Manager's menu.tsx). Row
+ * corners that meet a group corner are concentric with it (radius − 6px pad).
  * Lazily mounted via an internal Loader so it keeps 0 scene-graph overhead when closed.
  * A row with `submenu` (groups again) opens a second stack beside it, one level deep.
  * A stack taller than the window scrolls.
@@ -124,6 +125,14 @@ Item {
                     readonly property bool isLast: index === (column.groups.length - 1)
                     readonly property real rOuter: Math.round(22 * Appearance.rounding.scale)
                     readonly property real rInner: Math.round(8 * Appearance.rounding.scale)
+                    // Rows sit `pad` inside the group, so a row corner that meets a group corner
+                    // is concentric with it (group radius − pad); corners between rows have no
+                    // container corner to follow and keep a medium radius.
+                    readonly property real pad: 6
+                    readonly property real rRowMin: Math.round(4 * Appearance.rounding.scale)
+                    readonly property real rRowTop: Math.max(rRowMin, (isFirst ? rOuter : rInner) - pad)
+                    readonly property real rRowBottom: Math.max(rRowMin, (isLast ? rOuter : rInner) - pad)
+                    readonly property real rRowMid: Math.round(12 * Appearance.rounding.scale)
 
                     width: stack.width
                     height: groupCol.implicitHeight + 12
@@ -149,7 +158,7 @@ Item {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.top: parent.top
-                        anchors.margins: 6
+                        anchors.margins: groupBox.pad
                         spacing: 2
 
                         Repeater {
@@ -158,6 +167,9 @@ Item {
                             delegate: RippleButton {
                                 id: rowBtn
                                 required property var modelData
+                                required property int index
+                                readonly property bool firstRow: index === 0
+                                readonly property bool lastRow: index === groupBox.modelData.length - 1
                                 readonly property bool isDanger: !!modelData.danger
                                 readonly property bool isChecked: !!modelData.checked
                                 readonly property bool hasSubmenu: (modelData.submenu?.length ?? 0) > 0
@@ -169,7 +181,11 @@ Item {
                                 padding: 0
                                 enabled: !isDisabled
                                 opacity: isDisabled ? 0.35 : 1.0
-                                buttonRadius: Math.round(14 * Appearance.rounding.scale)
+                                buttonRadius: groupBox.rRowMid
+                                topLeftRadius: firstRow ? groupBox.rRowTop : groupBox.rRowMid
+                                topRightRadius: firstRow ? groupBox.rRowTop : groupBox.rRowMid
+                                bottomLeftRadius: lastRow ? groupBox.rRowBottom : groupBox.rRowMid
+                                bottomRightRadius: lastRow ? groupBox.rRowBottom : groupBox.rRowMid
 
                                 colBackground: isChecked
                                     ? Appearance.colors.colSecondaryContainer

@@ -16831,5 +16831,15 @@
     "Cancel transfer": "Cancelar envio",
     "Lyrics translation": "Tradução das letras",
     "Google Translate receives the lyrics when translation is enabled.": "O Google Tradutor recebe a letra quando a tradução está ativada.",
-    "Translation unavailable. Retry": "Tradução indisponível. Tentar novamente"
+    "Translation unavailable. Retry": "Tradução indisponível. Tentar novamente",
+    "Send to phone": "Enviar para o celular",
+    "No phone available": "Nenhum celular disponível",
+    "Sending %1 files to %2": "Enviando %1 arquivos para %2",
+    "%1 in this folder (at least)": "%1 nesta pasta (no mínimo)",
+    "%1 in this folder": "%1 nesta pasta",
+    "Nothing pending": "Nada pendente",
+    "Nothing to do": "Nada para fazer",
+    "No reminders": "Nenhum lembrete",
+    "note": "nota",
+    "No timer": "Nenhum timer"
 }

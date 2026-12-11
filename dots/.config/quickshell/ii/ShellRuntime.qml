@@ -333,74 +333,9 @@ Scope {
         familyUrl: Qt.resolvedUrl("panelFamilies/LiteFamily.qml")
     }
 
-    // Closing destroys the window and its page tree, at once or after
-    // `appearance.settingsUnloadDelay` seconds, or never when that is negative;
-    // a reopen before then only shows the hidden window again. Screenshot
-    // capture only hides it temporarily; its Process belongs to the current
-    // page and must survive until capture finishes.
-
-    Loader {
-        id: settingsLoader
-        // Seconds; 0 uses a short teardown grace period, a negative value never unloads.
-        readonly property int unloadDelay: Config.options?.appearance?.settingsUnloadDelay ?? 0
-        readonly property int effectiveUnloadMs: unloadDelay > 0 ? unloadDelay * 1000 : 400
-        // Raised when Settings opens, not when it closes: the close would
-        // otherwise race `active` below and tear the window down first.
-        property bool keptAlive: false
-
-        active: GlobalStates.settingsOpen || GlobalStates.settingsSuspendedForScreenshot || keptAlive
-        // Synchronous: the window itself builds in a few tens of ms once
-        // compiled, while an asynchronous build held the
-        // window back for most of a second. Pages still load asynchronously.
-        asynchronous: false
-        source: "SettingsWindow.qml"
-        onActiveChanged: {
-            if (!active && settingsGarbageCollect)
-                settingsGarbageCollect.restart();
-        }
-        onUnloadDelayChanged: {
-            settingsUnloadTimer.stop();
-            if (GlobalStates.settingsOpen) {
-                keptAlive = true;
-            } else if (keptAlive && unloadDelay >= 0) {
-                settingsUnloadTimer.restart();
-            }
-        }
-    }
-
-    Timer {
-        id: settingsUnloadTimer
-        interval: settingsLoader.effectiveUnloadMs
-        onTriggered: {
-            if (!GlobalStates.settingsOpen && !GlobalStates.settingsSuspendedForScreenshot)
-                settingsLoader.keptAlive = false;
-        }
-    }
-
-    Connections {
-        target: GlobalStates
-        function onSettingsOpenChanged() {
-            if (GlobalStates.settingsOpen) {
-                settingsUnloadTimer.stop();
-                settingsLoader.keptAlive = true;
-            } else if (settingsLoader.keptAlive && settingsLoader.unloadDelay >= 0) {
-                settingsUnloadTimer.restart();
-            }
-        }
-    }
-
-    // Settings pages compile on demand; do not retain every page at startup.
-
-    // Loader deletion is deferred. Collect only after its tree and the
-    // window-owned search data have been released, never inside destruction.
-    Timer {
-        id: settingsGarbageCollect
-        interval: 1000
-        onTriggered: {
-            if (!settingsLoader.active)
-                gc();
-        }
-    }
+    // Settings runs as a standalone process (apps/settingsApp/settings.qml)
+    // launched by GlobalStates.openSettings / toggleSettings / openSettingsPage,
+    // so closing it returns all of its RAM to the OS.
 
     // Welcome runs in-process so it shares Config, GlobalStates and the same
     // Quickshell lifecycle as Settings and is also destroyed on close.
