@@ -12,6 +12,7 @@ import qs.modules.common.widgets
 import qs.modules.common.functions
 import qs.modules.common.models
 import qs.services
+import qs.modules.ii.dynamicIsland.core
 import "../../mediaControls"
 
 Item {
@@ -28,6 +29,16 @@ Item {
     readonly property var activeTrackRef: MprisController.activeTrack
 
     property bool isExpanded: false
+    /** The expanded card is the one on screen: in the island, or hosted by a bubble. */
+    readonly property bool cardShown: root.isExpanded || root.inBubbleCard
+    /**
+     * The pointer is on one of the card's own controls (NotchContent reads it as
+     * `faceControlHovered`). Collapsed, the card's layout stays at opacity 0 with its
+     * buttons still under the pointer, so only the shown card counts.
+     */
+    readonly property bool controlHovered: root.cardShown
+        && (roomPill.hovered || audioPill.hovered || prevBtn.hovered || playBtn.hovered
+            || nextBtn.hovered || progressHover.hovered)
     /**
      * The seekbar's position, read only while the expanded layout can be seen.
      *
@@ -1358,6 +1369,10 @@ Item {
                 Layout.preferredHeight: 16
                 Layout.alignment: Qt.AlignVCenter
 
+                HoverHandler {
+                    id: progressHover
+                }
+
                 Loader {
                     id: sliderLoader
                     anchors.fill: parent
@@ -1431,6 +1446,26 @@ Item {
                         }
                     }
             }
+        }
+    }
+
+    // A click on the card, off its controls, brings the player's window forward and
+    // switches to its workspace. Under click-to-expand the island's click belongs to the
+    // surface (it opens and closes the card); a card shown by a bubble still takes it.
+    readonly property bool clickFocusesPlayer: root.cardShown && !!root.player && !root.quranMode
+        && (root.inBubbleCard || !IslandPolicy.clickToExpand)
+
+    HoverHandler {
+        enabled: root.clickFocusesPlayer
+        cursorShape: Qt.PointingHandCursor
+    }
+
+    TapHandler {
+        enabled: root.clickFocusesPlayer
+        acceptedButtons: Qt.LeftButton
+        onTapped: {
+            if (!root.controlHovered)
+                MprisController.focusPlayerWindow(root.player);
         }
     }
 }

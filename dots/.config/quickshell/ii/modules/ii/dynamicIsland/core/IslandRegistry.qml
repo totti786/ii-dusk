@@ -47,6 +47,9 @@ Singleton {
             compact: { width: 280, height: 52 },
             orb: { size: -1 },
             expanded: { width: 420, height: 196 },
+            // A click on the card brings the player's window forward (FloatingNotchMedia),
+            // so it must not also hold the dashboard open.
+            bodyClickOpensDashboard: false,
             content: {}
         },
         {

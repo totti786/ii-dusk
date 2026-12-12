@@ -8,6 +8,7 @@ import QtQml
 import QtQml.Models
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
@@ -847,6 +848,93 @@ Singleton {
 		}
 	}
 
+	/**
+	 * Brings a player's window forward, on whatever workspace it is.
+	 *
+	 * MPRIS names no window, so the window is looked for three ways, in order:
+	 * - by the process that owns the player's bus name, or one of its parents (a
+	 *   browser's media host runs under the browser; mpv in a terminal, under the
+	 *   terminal);
+	 * - by the player's names (desktop entry, identity, bus name) against window
+	 *   classes: a flatpak's bus goes through a proxy that owns no window;
+	 * - by a window title that carries the track title.
+	 * Windows of one process (browser windows) are told apart by the track title in
+	 * the window title, which is the selected tab's, then by the last focused. With no
+	 * window found, a player that can raise itself is asked to.
+	 */
+	function focusPlayerWindow(player: MprisPlayer): void {
+		if (!player || root.isLocalPlayer(player) || busPidProc.running)
+			return;
+		const bus = String(player.dbusName ?? "");
+		if (bus === "") {
+			root._focusFoundWindow(player, []);
+			return;
+		}
+		busPidProc.player = player;
+		busPidProc.busName = bus;
+		busPidProc.running = true;
+	}
+
+	function _focusFoundWindow(player: MprisPlayer, pids: var): void {
+		const win = root.windowForPlayer(player, pids);
+		if (win)
+			Hyprland.dispatch(`hl.dsp.focus({ window = "address:${win.address}" })`);
+		else if (player?.canRaise)
+			player.raise();
+	}
+
+	/** The Hyprland window showing `player`, or null; `pids` is its bus owner, then its parents. */
+	function windowForPlayer(player: MprisPlayer, pids: var): var {
+		const windows = (HyprlandData.windowList ?? []).filter(w => w && String(w.address ?? "") !== "");
+		if (!player || windows.length === 0)
+			return null;
+		const track = root._normTitle(player.trackTitle);
+		const showsTrack = w => track.length >= 3 && String(w.title ?? "").toLowerCase().includes(track);
+		const best = list => list.length === 0 ? null : list.slice().sort((a, b) =>
+			(Number(showsTrack(b)) - Number(showsTrack(a)))
+			|| (Number(a.focusHistoryID ?? 99) - Number(b.focusHistoryID ?? 99)))[0];
+
+		for (const pid of (pids ?? [])) {
+			const hit = best(windows.filter(w => Number(w.pid) === pid));
+			if (hit)
+				return hit;
+		}
+
+		const names = root.playerNames(player).filter(n => n.length >= 3);
+		const classNames = w => [w.class, w.initialClass]
+			.map(c => String(c ?? "").toLowerCase()).filter(c => c !== "")
+			.flatMap(c => [c, c.split(".").pop()]);
+		const byName = best(windows.filter(w => classNames(w).some(c => names.includes(c))));
+		if (byName)
+			return byName;
+
+		// A short title ("Home", "Intro") would name unrelated windows.
+		return track.length >= 6 ? best(windows.filter(showsTrack)) : null;
+	}
+
+	// The owner of a bus name and its parents, nearest first. A few levels: further up
+	// are the session's own processes, which own no player's window.
+	Process {
+		id: busPidProc
+		property MprisPlayer player: null
+		property string busName: ""
+		command: ["bash", "-c",
+			"pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "
+			+ "GetConnectionUnixProcessID s \"$1\" 2>/dev/null | cut -d' ' -f2); n=0; "
+			+ "while [ \"${pid:-0}\" -gt 1 ] 2>/dev/null && [ $n -lt 6 ]; do echo \"$pid\"; n=$((n + 1)); "
+			+ "pid=$(ps -o ppid= -p \"$pid\" 2>/dev/null | tr -d ' '); done",
+			"player-pids", busPidProc.busName]
+		stdout: StdioCollector {
+			onStreamFinished: {
+				const pids = text.split("\n").map(s => parseInt(s, 10)).filter(n => n > 1);
+				const player = busPidProc.player;
+				busPidProc.player = null;
+				if (player)
+					root._focusFoundWindow(player, pids);
+			}
+		}
+	}
+
 	IpcHandler {
 		target: "mpris"
 
@@ -862,6 +950,7 @@ Singleton {
 		function volumeUp(): void { root.stepPlayerVolume(0.05); }
 		function volumeDown(): void { root.stepPlayerVolume(-0.05); }
 		function cyclePlayer(): void { root.cyclePlayer(); }
+		function focusWindow(): void { root.focusPlayerWindow(root.activePlayer); }
 		function status(): string {
 			const player = root.activePlayer;
 			return player ? `${player.isPlaying ? "playing" : "paused"} | ${root.describePlayer(player)}` : "none";
