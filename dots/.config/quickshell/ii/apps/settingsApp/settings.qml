@@ -30,6 +30,9 @@ ShellRoot {
     id: appRoot
 
     property bool _sessionBuilt: false
+    // launch-settings.sh prewarm: load the session's code (which compiles it into the
+    // QML disk cache) and quit, never showing the window.
+    readonly property bool prewarm: Quickshell.env("II_SETTINGS_PREWARM") === "1"
     property bool _windowShown: false
 
     FloatingWindow {
@@ -67,6 +70,7 @@ ShellRoot {
         }
 
         title: "illogical-impulse Settings"
+        visible: !appRoot.prewarm
         // Clamped to the screen: on a 1366x768 laptop the fixed 750 px height (and minimum)
         // ran past the bottom edge.
         readonly property real screenWidth: window.screen?.width ?? 1920
@@ -147,6 +151,10 @@ ShellRoot {
             if (session.status !== Component.Ready) {
                 console.error("[Settings] cannot load", url, session.errorString());
                 Qt.exit(1);
+                return;
+            }
+            if (appRoot.prewarm) {
+                Qt.exit(0);
                 return;
             }
             appRoot._sessionBuilt = true;

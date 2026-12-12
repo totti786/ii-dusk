@@ -64,6 +64,21 @@ Scope {
         }
     }
 
+    // Settings is its own process and compiles its ~430 files on the first open after
+    // they change (~3 s behind an empty window, plus its module cache rebuild). Do both
+    // here instead, well after start-up and at idle priority; nothing runs when
+    // nothing changed.
+    Timer {
+        interval: 90000
+        running: true
+        onTriggered: settingsPrewarm.running = true
+    }
+    Process {
+        id: settingsPrewarm
+        command: ["nice", "-n", "19", "ionice", "-c", "3", "bash",
+            Quickshell.shellPath("scripts/apps/launch-settings.sh"), "prewarm"]
+    }
+
     // MangoHud has to be in Steam's environment before a game starts, so the
     // wiring happens at shell start instead of when the HUD is first opened.
     Process {

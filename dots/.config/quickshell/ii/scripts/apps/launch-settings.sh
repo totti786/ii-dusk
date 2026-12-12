@@ -7,6 +7,7 @@
 #   launch-settings.sh toggle
 #   launch-settings.sh open [page] [subPage] [section]
 #   launch-settings.sh quit
+#   launch-settings.sh prewarm   (the shell, after start: compile changed QML ahead of an open)
 
 set -euo pipefail
 
@@ -49,6 +50,11 @@ if [[ "$ACTION" == "toggle" ]]; then
     fi
 fi
 
+# Never beside a running Settings: a cache rebuild would swap files under it.
+if [[ "$ACTION" == "prewarm" ]] && find_running_entry >/dev/null; then
+    exit 0
+fi
+
 if [[ "$ACTION" == "open" ]]; then
     if RUNNING="$(find_running_entry)"; then
         if qs -p "$RUNNING" ipc call settings openTarget "$PAGE" "$SUBPAGE" "$SECTION" >/dev/null 2>&1; then
@@ -82,6 +88,30 @@ else
     if BUILT="$(python3 "$SCRIPT_DIR/ensure-settings-qml-cache.py" "$SRC_APP_DIR" "$CACHE_DIR" 2>/dev/null)" && [[ -f "$BUILT" ]]; then
         ENTRY="$BUILT"
     fi
+fi
+
+# After a shell update the first open compiled ~430 files (~3 s) behind an empty
+# window. A prewarm loads Settings' code without showing it, once something it
+# loads has changed since the last prewarm.
+if [[ "$ACTION" == "prewarm" ]]; then
+    [[ "$ENTRY" == "$CACHE_ENTRY" ]] || exit 0
+    PREWARM_STAMP="$CACHE_DIR/.prewarmed"
+    if [[ -f "$PREWARM_STAMP" && ! "$CACHE_ENTRY" -nt "$PREWARM_STAMP" ]]; then
+        changed="$(find -L "$CACHE_DIR/qml" \( -path "$CACHE_DIR/qml/qs/scripts" -o -path "$CACHE_DIR/qml/qs/assets" \
+            -o -path "$CACHE_DIR/qml/qs/defaults" -o -path "$CACHE_DIR/qml/qs/translations" \) -prune \
+            -o -name '*.qml' -newer "$PREWARM_STAMP" -print -quit 2>/dev/null)" || true
+        [[ -n "$changed" ]] || exit 0
+    fi
+    # Stamped with the start time, so a file changed during the run counts next time.
+    started="$(mktemp "$CACHE_DIR/.prewarm.XXXXXX")"
+    # On the real display, window hidden: offscreen has no layer-shell, and a service
+    # that declares a PanelWindow then fails to load, taking the whole session with it.
+    if II_SETTINGS_PREWARM=1 timeout 120 qs -p "$ENTRY" >/dev/null 2>&1 </dev/null; then
+        mv -f "$started" "$PREWARM_STAMP"
+    else
+        rm -f "$started"
+    fi
+    exit 0
 fi
 
 II_SETTINGS_INITIAL_PAGE="$PAGE" \
