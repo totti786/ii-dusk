@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import qs
 import qs.modules.common
 import qs.modules.common.widgets
@@ -15,6 +16,13 @@ Item {
     clip: true
 
     signal openAppRequested()
+    /** A click on the card itself, off its controls, before mpv's window is looked for. */
+    signal cardClicked()
+
+    // Whether that click brings mpv's window forward and switches to its workspace; with no
+    // player window it opens Mediator, like the open button. The island turns it off under
+    // click-to-expand, where a click belongs to the island.
+    property bool clickFocusesPlayer: true
 
     // The popup's StyledPopup adds its own outer margin. AuxiliaryBubble hosts
     // this plain item directly, so it opts into the room that host normally gives.
@@ -870,4 +878,50 @@ Item {
     // The full background is the hero shared with the native glance. The ring's
     // poster grows into this item while the card's text and controls stay readable.
     readonly property Item heroItem: heroBackground
+
+    // Singletons only: it also runs after the window lookup, when this card may be gone.
+    readonly property var openMediatorApp: () => MediatorService.localPlaying
+        ? GlobalStates.openMediatorApp("", true, String(MediatorService.localSession.title_id))
+        : GlobalStates.openMediatorApp("stream", true, "", MediatorService.nativeState)
+
+    /**
+     * Whether a point is on one of the card's own controls: a button, the seek bar, the
+     * episode or quality list. There are too many to name one by one, and the tap handler
+     * below sees their clicks too.
+     */
+    function isOnControl(x: real, y: real): bool {
+        let item = root;
+        let point = Qt.point(x, y);
+        while (item) {
+            const child = item.childAt(point.x, point.y);
+            if (!child)
+                return false;
+            if (child instanceof T.Control || child instanceof MouseArea || child instanceof Flickable)
+                return true;
+            point = item.mapToItem(child, point.x, point.y);
+            item = child;
+        }
+        return false;
+    }
+
+    HoverHandler {
+        enabled: root.clickFocusesPlayer
+        cursorShape: Qt.PointingHandCursor
+    }
+
+    TapHandler {
+        enabled: root.clickFocusesPlayer
+        acceptedButtons: Qt.LeftButton
+        onTapped: eventPoint => {
+            if (root.isOnControl(eventPoint.position.x, eventPoint.position.y))
+                return;
+            const player = MediatorService.nativeMprisPlayer;
+            const openApp = root.openMediatorApp;
+            root.cardClicked();
+            if (player)
+                MprisController.focusPlayerWindow(player, openApp);
+            else
+                openApp();
+        }
+    }
 }

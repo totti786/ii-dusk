@@ -25,6 +25,8 @@ StyledPopup {
     }
 
     contentItem: MediatorPlayerCard {
+        // The card brings mpv's window forward (or opens Mediator); the popup steps aside.
+        onCardClicked: root.close()
         onOpenAppRequested: {
             root.close();
             MediatorService.localPlaying ? GlobalStates.openMediatorApp("", true, String(MediatorService.localSession.title_id)) : GlobalStates.openMediatorApp("stream", true, "", MediatorService.nativeState);
