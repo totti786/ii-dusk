@@ -43,7 +43,21 @@ ShellRoot {
         readonly property string colorsDigest: Qt.md5(colorsFile.text())
         readonly property bool deepLinked: ["II_SETTINGS_INITIAL_PAGE", "II_SETTINGS_INITIAL_SUBPAGE", "II_SETTINGS_INITIAL_SECTION"]
             .some(name => String(Quickshell.env(name) ?? "").trim() !== "")
-        readonly property string placeholderStyle: placeholderStyleFile.loaded ? placeholderStyleFile.text() : ""
+        // Read now (blockLoading), not on the load signal: that came after the window's
+        // first frame, which was then empty.
+        readonly property string placeholderStyle: placeholderStyleFile.text()
+        readonly property var themeColors: {
+            try {
+                return JSON.parse(colorsFile.text());
+            } catch (e) {
+                return {};
+            }
+        }
+        // The saved colour, unless the palette changed since it was saved (or it predates
+        // the colors field): then the palette's own background.
+        readonly property color placeholderColor: (window.placeholder.color && window.placeholder.colors === window.colorsDigest)
+            ? window.placeholder.color
+            : (window.themeColors.background ?? window.placeholder.color ?? "transparent")
         readonly property var placeholder: {
             try {
                 return JSON.parse(window.placeholderStyle);
@@ -76,7 +90,7 @@ ShellRoot {
         Rectangle {
             anchors.fill: parent
             visible: !window.contentShown
-            color: window.placeholder.color ?? "transparent"
+            color: window.placeholderColor
             radius: window.placeholder.radius ?? 0
             border.width: window.placeholder.border ? 1 : 0
             border.color: window.placeholder.border ?? "transparent"

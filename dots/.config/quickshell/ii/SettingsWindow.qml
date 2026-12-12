@@ -688,9 +688,37 @@ Item {
         onTriggered: root.revealContent()
     }
 
+    // Not before the palette lands. Shown on Appearance's built-in greys, the page
+    // flashed grey, and that grey was saved as the colour the next window opens with.
+    property bool _themeWaitOver: false
+
+    Timer {
+        id: themeWait
+        interval: 400
+        onTriggered: {
+            root._themeWaitOver = true;
+            root.revealContent();
+        }
+    }
+
+    Connections {
+        target: MaterialThemeLoader
+        function onPaletteAppliedChanged() {
+            if (MaterialThemeLoader.paletteApplied && themeWait.running) {
+                themeWait.stop();
+                root.revealContent();
+            }
+        }
+    }
+
     function revealContent() {
         if (root.contentRevealed)
             return;
+        if (!MaterialThemeLoader.paletteApplied && !root._themeWaitOver) {
+            if (!themeWait.running)
+                themeWait.start();
+            return;
+        }
         root.contentRevealed = true;
         root.hostWindow.contentShown = true;
         root.writeWindowStyle(root.hostWindow.placeholder.snapshot);
@@ -703,6 +731,9 @@ Item {
             color: String(Appearance.colors.colLayer0),
             border: String(Appearance.colors.colLayer0Border),
             radius: Appearance.windowRounding,
+            // The palette these colours came from: settings.qml falls back to the
+            // current one when it differs.
+            colors: root.hostWindow.colorsDigest,
             snapshot: snapshot
         });
         if (style !== root.hostWindow.placeholderStyle)

@@ -96,6 +96,7 @@ Singleton {
             for (const animation of animations) animation.start();
 
             root.updateDarkMode(json)
+            root.paletteApplied = true;
         } catch (e) {
             console.warn("[MaterialThemeLoader] Error parsing colors.json:", e)
         }
@@ -165,6 +166,9 @@ Singleton {
 
     // Bumped when a palette lands during a preset's hold.
     property int paletteSerial: 0
+    // Whether the colour file's palette has landed since start; until then Appearance
+    // shows its built-in greys. Settings waits for it before showing its page.
+    property bool paletteApplied: false
     property bool _paletteWaitsForBar: false
 
     Connections {
