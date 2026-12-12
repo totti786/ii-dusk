@@ -66,6 +66,8 @@ Singleton {
             compact: { width: -1, height: -1 },
             orb: { size: -1 },
             expanded: { width: 340, height: 320 },
+            // A click on the card brings mpv's window forward (MediatorExpanded).
+            bodyClickOpensDashboard: false,
             content: {
                 expanded: "activities/mediator/MediatorExpanded.qml"
             }

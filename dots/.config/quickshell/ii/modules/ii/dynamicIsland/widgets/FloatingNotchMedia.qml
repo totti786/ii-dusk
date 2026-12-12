@@ -1465,7 +1465,7 @@ Item {
         acceptedButtons: Qt.LeftButton
         onTapped: {
             if (!root.controlHovered)
-                MprisController.focusPlayerWindow(root.player);
+                MprisController.focusPlayerWindow(root.player, null);
         }
     }
 }

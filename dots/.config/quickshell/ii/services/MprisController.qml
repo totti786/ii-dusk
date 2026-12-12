@@ -852,38 +852,42 @@ Singleton {
 	 * Brings a player's window forward, on whatever workspace it is.
 	 *
 	 * MPRIS names no window, so the window is looked for three ways, in order:
-	 * - by the process that owns the player's bus name, or one of its parents (a
-	 *   browser's media host runs under the browser; mpv in a terminal, under the
-	 *   terminal);
+	 * - by the process that owns the player's bus name, then its children (Mediator's
+	 *   daemon owns the bus and runs mpv), then its parents (a browser's media host
+	 *   runs under the browser; mpv in a terminal, under the terminal);
 	 * - by the player's names (desktop entry, identity, bus name) against window
 	 *   classes: a flatpak's bus goes through a proxy that owns no window;
 	 * - by a window title that carries the track title.
 	 * Windows of one process (browser windows) are told apart by the track title in
 	 * the window title, which is the selected tab's, then by the last focused. With no
-	 * window found, a player that can raise itself is asked to.
+	 * window found, `onMissing` runs when given; otherwise a player that can raise
+	 * itself is asked to.
 	 */
-	function focusPlayerWindow(player: MprisPlayer): void {
+	function focusPlayerWindow(player: MprisPlayer, onMissing: var): void {
 		if (!player || root.isLocalPlayer(player) || busPidProc.running)
 			return;
 		const bus = String(player.dbusName ?? "");
 		if (bus === "") {
-			root._focusFoundWindow(player, []);
+			root._focusFoundWindow(player, [], onMissing);
 			return;
 		}
 		busPidProc.player = player;
+		busPidProc.onMissing = onMissing ?? null;
 		busPidProc.busName = bus;
 		busPidProc.running = true;
 	}
 
-	function _focusFoundWindow(player: MprisPlayer, pids: var): void {
+	function _focusFoundWindow(player: MprisPlayer, pids: var, onMissing: var): void {
 		const win = root.windowForPlayer(player, pids);
 		if (win)
 			Hyprland.dispatch(`hl.dsp.focus({ window = "address:${win.address}" })`);
+		else if (typeof onMissing === "function")
+			onMissing();
 		else if (player?.canRaise)
 			player.raise();
 	}
 
-	/** The Hyprland window showing `player`, or null; `pids` is its bus owner, then its parents. */
+	/** The Hyprland window showing `player`, or null; `pids` is its bus owner, its children, then its parents. */
 	function windowForPlayer(player: MprisPlayer, pids: var): var {
 		const windows = (HyprlandData.windowList ?? []).filter(w => w && String(w.address ?? "") !== "");
 		if (!player || windows.length === 0)
@@ -912,25 +916,31 @@ Singleton {
 		return track.length >= 6 ? best(windows.filter(showsTrack)) : null;
 	}
 
-	// The owner of a bus name and its parents, nearest first. A few levels: further up
-	// are the session's own processes, which own no player's window.
+	// The owner of a bus name, its children and grandchildren, then its parents. A few
+	// levels up only: further are the session's own processes, which own no player's window.
 	Process {
 		id: busPidProc
 		property MprisPlayer player: null
+		property var onMissing: null
 		property string busName: ""
 		command: ["bash", "-c",
-			"pid=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "
-			+ "GetConnectionUnixProcessID s \"$1\" 2>/dev/null | cut -d' ' -f2); n=0; "
-			+ "while [ \"${pid:-0}\" -gt 1 ] 2>/dev/null && [ $n -lt 6 ]; do echo \"$pid\"; n=$((n + 1)); "
+			"owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "
+			+ "GetConnectionUnixProcessID s \"$1\" 2>/dev/null | cut -d' ' -f2); "
+			+ "[ \"${owner:-0}\" -gt 1 ] 2>/dev/null || exit 0; echo \"$owner\"; "
+			+ "for c in $(pgrep -P \"$owner\"); do echo \"$c\"; pgrep -P \"$c\"; done; "
+			+ "pid=$(ps -o ppid= -p \"$owner\" 2>/dev/null | tr -d ' '); n=0; "
+			+ "while [ \"${pid:-0}\" -gt 1 ] 2>/dev/null && [ $n -lt 5 ]; do echo \"$pid\"; n=$((n + 1)); "
 			+ "pid=$(ps -o ppid= -p \"$pid\" 2>/dev/null | tr -d ' '); done",
 			"player-pids", busPidProc.busName]
 		stdout: StdioCollector {
 			onStreamFinished: {
 				const pids = text.split("\n").map(s => parseInt(s, 10)).filter(n => n > 1);
 				const player = busPidProc.player;
+				const onMissing = busPidProc.onMissing;
 				busPidProc.player = null;
+				busPidProc.onMissing = null;
 				if (player)
-					root._focusFoundWindow(player, pids);
+					root._focusFoundWindow(player, pids, onMissing);
 			}
 		}
 	}
@@ -950,7 +960,7 @@ Singleton {
 		function volumeUp(): void { root.stepPlayerVolume(0.05); }
 		function volumeDown(): void { root.stepPlayerVolume(-0.05); }
 		function cyclePlayer(): void { root.cyclePlayer(); }
-		function focusWindow(): void { root.focusPlayerWindow(root.activePlayer); }
+		function focusWindow(): void { root.focusPlayerWindow(root.activePlayer, null); }
 		function status(): string {
 			const player = root.activePlayer;
 			return player ? `${player.isPlaying ? "playing" : "paused"} | ${root.describePlayer(player)}` : "none";
