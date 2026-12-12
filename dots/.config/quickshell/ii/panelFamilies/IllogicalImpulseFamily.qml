@@ -235,6 +235,10 @@ Scope {
         extraCondition: Config.options.dock.enable
         panelUrl: Qt.resolvedUrl("../modules/ii/dock/Dock.qml")
         priority: 1
+        // ~80 ms to build at once, ~750 ms incubated among the other panels, which
+        // left it the last thing to appear (the desktop icons already load at once
+        // from Background.qml once StartupState.widgetsReady).
+        asyncLoad: false
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/mediaControls/MediaControls.qml")

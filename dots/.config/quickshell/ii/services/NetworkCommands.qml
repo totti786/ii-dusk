@@ -476,7 +476,7 @@ Singleton {
             if (line.length === 0)
                 return;
             const parts = root.splitEscaped(line);
-            if (!parts[1] || parts[1].length === 0)
+            if (!parts[1] || parts[1].length === 0 || parts[0].startsWith(root.hotspotRuntimePrefix))
                 return;
             rows.push({
                 name: parts[0] ?? "",
@@ -589,10 +589,10 @@ Singleton {
      * for the NAT. Neither is a hard dependency of the package, and neither is
      * mentioned until the moment a hotspot comes up and hands out nothing.
      */
-    readonly property string kHotspotDeps: 'for b in dnsmasq iptables nft iw hostapd; do if command -v $b >/dev/null 2>&1 || [ -x /usr/bin/$b ] || [ -x /usr/sbin/$b ]; then echo "$b=yes"; else echo "$b=no"; fi; done; if NetworkManager --print-config 2>/dev/null | grep -q "^wifi.backend=iwd"; then echo "iwd=yes"; else echo "iwd=no"; fi; if [ -x /usr/local/lib/ii-hotspot/ii-hotspot-ap ]; then echo "helper=yes"; else echo "helper=no"; fi'
-    // The radio decides whether an access point may run beside the connection
-    // it is sharing, and how many channels it can hold while doing it.
-    readonly property string kIwCombinations: 'iw list 2>/dev/null | sed -n "/valid interface combinations/,/^[[:space:]]*[A-Z]/p"'
+    readonly property string kHotspotDeps: 'for b in dnsmasq iptables nft iw pkexec hostapd; do if command -v $b >/dev/null 2>&1 || [ -x /usr/bin/$b ] || [ -x /usr/sbin/$b ]; then echo "$b=yes"; else echo "$b=no"; fi; done; if NetworkManager --print-config 2>/dev/null | grep -q "^wifi.backend=iwd"; then echo "iwd=yes"; else echo "iwd=no"; fi'
+    readonly property string hotspotScript: Quickshell.shellPath("scripts/network/hotspot.sh")
+    readonly property string hotspotInterface: "ii-hotspot-ap"
+    readonly property string hotspotRuntimePrefix: "ii-hotspot-runtime-"
 
     function readHotspotDeps(callback): void {
         root.runScript(root.kHotspotDeps, [], "deps", (code, out) => {
@@ -606,36 +606,31 @@ Singleton {
         });
     }
 
-    function readInterfaceCombinations(callback): void {
-        root.runScript(root.kIwCombinations, [], "combinations", (code, out) => {
-            callback(root.parseCombinations(code === 0 ? out : ""));
+    function readHotspotChannels(ifname: string, callback): void {
+        root.run(["bash", root.hotspotScript, "probe", ifname], "combinations", (code, out) => {
+            callback(code === 0 ? Number(out.trim()) || 0 : 0);
         });
     }
 
-    /**
-     * One combination is a bullet that wraps onto a second line, so the block is
-     * split on the bullet and flattened rather than read line by line.
-     */
-    function parseCombinations(text: string): var {
-        const result = {
-            known: false,
-            concurrent: false,
-            channels: 0
-        };
-        text.split("*").forEach(entry => {
-            const flat = entry.replace(/\s+/g, " ");
-            if (flat.indexOf("#{") < 0)
-                return;
-            result.known = true;
-            // AP/VLAN is a different mode that carries no access point of its
-            // own, so the name has to end at the brace or the comma.
-            if (flat.indexOf("managed") < 0 || !/[{,]\s*AP\s*[,}]/.test(flat))
-                return;
-            result.concurrent = true;
-            const match = flat.match(/#channels <= (\d+)/);
-            result.channels = Math.max(result.channels, match ? parseInt(match[1]) : 0);
+    // Not queued: a start can sit on the administrator prompt for a while, and
+    // every other network command would wait behind it.
+    function runHotspot(action: string, uuid: string, ifname: string, callback): void {
+        const proc = hotspotRunner.createObject(root, {
+            command: ["bash", root.hotspotScript, action, uuid, ifname],
+            callback: callback
         });
-        return result;
+        proc.running = true;
+    }
+
+    // "<ifname> <band>" while the concurrent access point runs, empty otherwise.
+    function readHotspotStatus(callback): void {
+        root.run(["bash", root.hotspotScript, "status"], "hotspotstatus", (code, out) => {
+            const parts = code === 0 ? out.trim().split(/\s+/) : [];
+            callback(parts.length === 2 ? {
+                interfaceName: parts[0],
+                band: parts[1]
+            } : null);
+        });
     }
 
     function readWifiCapabilities(ifname: string, callback): void {
@@ -684,7 +679,7 @@ Singleton {
             }
             const fields = ["connection.uuid", "connection.id", "connection.autoconnect",
                 "802-11-wireless.mode", "802-11-wireless.ssid", "802-11-wireless.band",
-                "802-11-wireless.hidden", "802-11-wireless-security.key-mgmt"];
+                "802-11-wireless.hidden", "802-11-wireless-security.key-mgmt", "GENERAL.DEVICES", "GENERAL.STATE"];
             const argv = ["nmcli", "-t", "-f", fields.join(","), "connection", "show"];
             uuids.forEach(uuid => argv.push("uuid", uuid));
             root.run(argv, "apshow", (showCode, showOut) => {
@@ -704,6 +699,7 @@ Singleton {
                 name: entry["connection.id"] ?? "",
                 ssid: entry["802-11-wireless.ssid"] ?? "",
                 band: entry["802-11-wireless.band"] ?? "",
+                activeInterface: entry["GENERAL.STATE"] === "activated" ? (entry["GENERAL.DEVICES"] ?? "") : "",
                 hidden: (entry["802-11-wireless.hidden"] ?? "") === "yes",
                 keyMgmt: entry["802-11-wireless-security.key-mgmt"] ?? "",
                 autoconnect: (entry["connection.autoconnect"] ?? "") === "yes"
@@ -774,48 +770,6 @@ Singleton {
         // Prints nmcli's success line, which is where the caller reads the uuid.
         root.runScript(root.kAddWithSecret, ["802-11-wireless-security.psk", "type", "wifi", "con-name", name,
             ...device, "ssid", ssid, ...pairs], "add", callback, root.secretEnv(secret));
-    }
-
-    // ---- Hotspot helper (concurrent access point) --------------------------
-    readonly property string kHelperConfig: '$HOME/.config/ii-hotspot/ap.conf'
-
-    // key=value lines the root helper reads as plain text: ssid, psk, hidden.
-    function readHelperProfile(callback): void {
-        root.runScript('cat "' + root.kHelperConfig + '" 2>/dev/null', [], "helperconf", (code, out) => {
-            const entry = { ssid: "", hasSecret: false, hidden: false };
-            out.split("\n").forEach(line => {
-                const at = line.indexOf("=");
-                if (at < 0)
-                    return;
-                const key = line.slice(0, at);
-                const value = line.slice(at + 1);
-                if (key === "ssid")
-                    entry.ssid = value;
-                else if (key === "psk")
-                    entry.hasSecret = value.length > 0;
-                else if (key === "hidden")
-                    entry.hidden = value === "1";
-            });
-            callback(code === 0 && entry.ssid.length > 0 ? entry : null);
-        });
-    }
-
-    // An empty secret keeps the password already stored.
-    function writeHelperProfile(ssid: string, secret: string, hidden: bool, callback): void {
-        root.runScript('umask 077; d="$HOME/.config/ii-hotspot"; f="$d/ap.conf"; mkdir -p "$d"; old=$(sed -n "s/^psk=//p" "$f" 2>/dev/null | head -1); iface=$(sed -n "s/^iface=//p" "$f" 2>/dev/null | head -1); { printf "ssid=%s\\npsk=%s\\nhidden=%s\\n" "$II_HS_SSID" "${II_HS_PSK:-$old}" "$II_HS_HIDDEN"; [ -n "$iface" ] && printf "iface=%s\\n" "$iface"; } > "$f"',
-            [], "helpersave", callback, { II_HS_SSID: ssid, II_HS_PSK: secret, II_HS_HIDDEN: hidden ? "1" : "0" });
-    }
-
-    function helperService(action: string, callback): void {
-        root.run(["systemctl", action, "ii-hotspot.service"], "helper" + action, callback);
-    }
-
-    function helperActive(callback): void {
-        root.run(["systemctl", "is-active", "--quiet", "ii-hotspot.service"], "helperactive", (code) => callback(code === 0));
-    }
-
-    function removeHelperProfile(callback): void {
-        root.runScript('rm -f "' + root.kHelperConfig + '"', [], "helperforget", callback);
     }
 
     // ---- Wired ------------------------------------------------------------
@@ -906,6 +860,30 @@ Singleton {
         }
         root.runScript(root.kAddWithSecret, [secretKey, "type", "ethernet", "con-name", name, ...device, ...pairs], "add",
             callback, root.secretEnv(secret));
+    }
+
+    Component {
+        id: hotspotRunner
+
+        Process {
+            id: hotspotProc
+            property var callback: null
+            environment: ({
+                    LANG: "C",
+                    LC_ALL: "C"
+                })
+            stdout: StdioCollector {
+                id: hotspotOut
+            }
+            stderr: StdioCollector {
+                id: hotspotErr
+            }
+            onExited: exitCode => {
+                if (hotspotProc.callback)
+                    hotspotProc.callback(exitCode, hotspotOut.text ?? "", hotspotErr.text ?? "");
+                hotspotProc.destroy();
+            }
+        }
     }
 
     Process {

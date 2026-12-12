@@ -3259,6 +3259,11 @@ Singleton {
                 property JsonObject tailscale: JsonObject {
                     property bool enable: false
                 }
+                // The link over a USB cable, with no network: `adb reverse` of the link's
+                // port when the phone is plugged in with USB debugging allowed.
+                property JsonObject usb: JsonObject {
+                    property bool enable: true
+                }
                 // Other PCs linked to this one, straight from helper to helper (paired once
                 // through the phone): the copied text and images go to them.
                 property JsonObject pcLink: JsonObject {
@@ -7921,7 +7926,7 @@ Singleton {
                 property bool antiBurnIn: true // periodically shift widgets to prevent OLED burn-in
                 property int cursorHideDelay: 5 // seconds of no mouse movement before the cursor hides again
                 property int lockTimeout: 10 // minutes without input on the lock screen before it turns into the Always On Display; 0 = never
-                property string clockStyle: "dial" // "widgets" (the lock's widgets in grey) | "flip" | "dial" | "expressive" | "dots" | "analog" | "info" (AodClockFace)
+                property string clockStyle: "dial" // "widgets" (the lock's widgets in grey) | "flip" | "dial" | "expressive" | "dots" | "analog" | "info" | "almanac" | "petal" (AodClockFace)
             }
 
             property JsonObject osd: JsonObject {
@@ -8174,14 +8179,14 @@ Singleton {
             }
 
             /**
-             * Live draw on the desktop (Super+Alt+D). Only whether it exists and what the
-             * mouse does live out here; the pen's own preferences (pressure, smoothing,
-             * width, palette, workspace slide) are shared with the tablet family under
+             * Live draw preferences (Super+Alt+D on the desktop). Pen preferences
+             * (pressure, smoothing, width, palette, workspace slide) are shared under
              * `tablet.liveDraw`, and every one of them is edited from the drawing toolbar's
              * settings popup.
              */
             property JsonObject liveDraw: JsonObject {
                 property bool enable: true
+                property bool hideInkOnClose: false
                 /// How hard a mouse or a finger stroke is steadied, 0–100. The brush trails
                 /// the pointer on a short string, so the tremble of a hand on a mouse never
                 /// reaches the ink. A pen is never steadied this way: it is precise already.
