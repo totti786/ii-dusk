@@ -852,8 +852,9 @@ Singleton {
 	 * Brings a player's window forward, on whatever workspace it is.
 	 *
 	 * MPRIS names no window, so the window is looked for three ways, in order:
-	 * - by the process that owns the player's bus name, then its children (Mediator's
-	 *   daemon owns the bus and runs mpv), then its parents (a browser's media host
+	 * - by the process that owns the player's bus name, then its grandchildren and
+	 *   children (Mediator's daemon owns the bus and runs mpv, or syncplay, whose own
+	 *   window comes after the mpv it runs), then its parents (a browser's media host
 	 *   runs under the browser; mpv in a terminal, under the terminal);
 	 * - by the player's names (desktop entry, identity, bus name) against window
 	 *   classes: a flatpak's bus goes through a proxy that owns no window;
@@ -887,7 +888,7 @@ Singleton {
 			player.raise();
 	}
 
-	/** The Hyprland window showing `player`, or null; `pids` is its bus owner, its children, then its parents. */
+	/** The Hyprland window showing `player`, or null; `pids` is its bus owner, its descendants, then its parents. */
 	function windowForPlayer(player: MprisPlayer, pids: var): var {
 		const windows = (HyprlandData.windowList ?? []).filter(w => w && String(w.address ?? "") !== "");
 		if (!player || windows.length === 0)
@@ -916,8 +917,9 @@ Singleton {
 		return track.length >= 6 ? best(windows.filter(showsTrack)) : null;
 	}
 
-	// The owner of a bus name, its children and grandchildren, then its parents. A few
-	// levels up only: further are the session's own processes, which own no player's window.
+	// The owner of a bus name, then each child's children before the child (syncplay runs
+	// mpv: the video's window comes first), then its parents. A few levels up only: further
+	// are the session's own processes, which own no player's window.
 	Process {
 		id: busPidProc
 		property MprisPlayer player: null
@@ -927,7 +929,7 @@ Singleton {
 			"owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus "
 			+ "GetConnectionUnixProcessID s \"$1\" 2>/dev/null | cut -d' ' -f2); "
 			+ "[ \"${owner:-0}\" -gt 1 ] 2>/dev/null || exit 0; echo \"$owner\"; "
-			+ "for c in $(pgrep -P \"$owner\"); do echo \"$c\"; pgrep -P \"$c\"; done; "
+			+ "for c in $(pgrep -P \"$owner\"); do pgrep -P \"$c\"; echo \"$c\"; done; "
 			+ "pid=$(ps -o ppid= -p \"$owner\" 2>/dev/null | tr -d ' '); n=0; "
 			+ "while [ \"${pid:-0}\" -gt 1 ] 2>/dev/null && [ $n -lt 5 ]; do echo \"$pid\"; n=$((n + 1)); "
 			+ "pid=$(ps -o ppid= -p \"$pid\" 2>/dev/null | tr -d ' '); done",
