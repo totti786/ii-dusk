@@ -177,6 +177,8 @@ Scope {
         return true;
         case 2:
         StaleFocusRelease.active; // Drops the keyboard from a window silently sent off screen
+        if (Config.options?.lock?.sddmSync ?? true)
+            SddmSync.enabled; // Keeps the optional SDDM theme in step with the lock; idle unless installed
         ClosedWindows.count; // Registers the reopen bind and keeps the closed-window stack; idle while disabled
         TouchpadGestures.enabled; // Keeps the compositor's touchpad gesture snapshot in step with the config
         // The Lite family leaves the optional services below unloaded: each is a singleton with
