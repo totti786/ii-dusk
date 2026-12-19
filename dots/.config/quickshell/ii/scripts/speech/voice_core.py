@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Warm local Kokoro speech worker on a private Unix socket; no network listener."""
+"""Shared worker for the shell's local voices (Kokoro for English, Phonon for Arabic).
+
+One engine object per daemon (see `Backend` below), one private Unix socket each, no network listener.
+The worker owns everything that is the same for every voice: splitting a reply into pieces, trimming
+each engine's padding and putting the pause back on purpose, one player for a whole streamed reply with
+the next piece synthesised while the current one plays, level events for whatever shows a meter, and
+cancelling on disconnect."""
 import argparse
 import json
 import os
@@ -12,12 +18,13 @@ import subprocess
 import threading
 import time
 import sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules, also when loaded by path
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "ai"))  # aec: shared audio plumbing
 import aec  # noqa: E402
 
 
-ROOT = Path.home() / ".local/share/quickshell-ii/kokoro"
-SOCKET = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ii-companion-voice.sock"
+def runtime_dir():
+    return Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
 
 
 def segments(text, limit=150, head=70):
@@ -67,43 +74,62 @@ def gap_for(text, gap_ms):
     return gap_ms // 4
 
 
+class Backend:
+    """What differs between voices: the model, the voices it has, how a piece of text becomes samples.
+
+    `synth` returns (float32 samples, sample rate). `check` raises ValueError for a request this model
+    cannot honour, before anything is locked or played. `trim` says whether the model pads each piece
+    with silence that should be cut and replaced by the chosen pause."""
+    name = "voice"
+    label = "Local voice"
+    default_voice = ""
+    trim = True
+    speed_range = (.5, 2.)
+
+    def voices(self):
+        return []
+
+    def check(self, voice, speed):
+        if voice not in self.voices():
+            raise ValueError(f"{self.label}: voice \u201c{voice}\u201d is not available.")
+        low, high = self.speed_range
+        if not low <= speed <= high:
+            raise ValueError(f"Speech speed must be between {low:g} and {high:g}.")
+
+    def synth(self, text, voice, speed):
+        raise NotImplementedError
+
+
 class Engine:
-    def __init__(self):
-        import numpy as np
-        import onnxruntime as ort
-        from kokoro_onnx import Kokoro
+    def __init__(self, backend, np):
+        self.backend = backend
         self.np = np
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 6
-        options.inter_op_num_threads = 1
-        options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-        session = ort.InferenceSession(str(ROOT / "kokoro-v1.0.onnx"), sess_options=options,
-                                       providers=["CPUExecutionProvider"])
-        self.model = Kokoro.from_session(session, str(ROOT / "voices-v1.0.bin"))
         self.lock = threading.Lock()
-        self.model.create("Ready.", voice="af_heart", speed=1.05, lang="en-us")
 
     def speak(self, request, send, cancelled, feed=None):
         """Speak `request["text"]`, or with `feed` (a queue of sentences ending in None) a whole reply
         as it is written: one player for all of it, the next sentence synthesised while the current
         one plays, so there is no gap but the one chosen on purpose."""
+        backend = self.backend
         text = request.get("text", "")
-        voice = request.get("voice", "af_heart")
-        speed = float(request.get("speed", 1.05))
+        voice = request.get("voice") or backend.default_voice
+        try:
+            speed = float(request.get("speed", 1.0))
+        except (TypeError, ValueError):
+            speed = 1.0
         try:
             gap_ms = max(0, min(600, int(request.get("gapMs", DEFAULT_GAP_MS))))
         except (TypeError, ValueError):
             gap_ms = DEFAULT_GAP_MS
         if feed is None and (not isinstance(text, str) or not text.strip() or len(text) > 4000):
-            raise ValueError("Provide 1–4000 characters.")
-        if not isinstance(voice, str) or voice not in self.model.get_voices() or not voice.startswith(("af_", "am_", "bf_", "bm_")):
-            raise ValueError("Choose an installed English Kokoro voice.")
-        if not .5 <= speed <= 2:
-            raise ValueError("Speech speed must be between 0.5 and 2.")
+            raise ValueError("Provide 1\u20134000 characters.")
+        if not isinstance(voice, str):
+            raise ValueError("Choose an installed voice.")
+        backend.check(voice, speed)
         # The previous sentence's `done` goes out just before its lock is released, so a
         # sentence queued behind it can arrive first: wait a moment rather than refuse.
         if not self.lock.acquire(timeout=2.0):
-            raise RuntimeError("Local voice is still stopping its previous utterance. Try again.")
+            raise RuntimeError("The voice is still stopping its previous utterance. Try again.")
         started = time.monotonic()
         player = None
         chunks = queue.Queue(maxsize=3)
@@ -129,9 +155,9 @@ class Engine:
                     for part in pieces():
                         if cancelled.is_set(): break
                         t0 = time.monotonic()
-                        samples, rate = self.model.create(part, voice=voice, speed=speed, lang="en-gb" if voice.startswith("b") else "en-us")
+                        samples, rate = backend.synth(part, voice, speed)
                         took = time.monotonic() - t0
-                        samples = trim_edges(self.np, samples, rate)
+                        if backend.trim: samples = trim_edges(self.np, samples, rate)
                         if len(samples): slow["rtf"] = max(took / (len(samples) / rate), slow["rtf"] * .5)
                         pause = int(rate * gap_for(part, gap_ms) / 1000)
                         if pause: samples = self.np.concatenate([samples, self.np.zeros(pause, dtype=samples.dtype)])
@@ -169,12 +195,10 @@ class Engine:
                     while chunks.qsize() < 1 and producer.is_alive() and not cancelled.is_set() and time.monotonic() < deadline:
                         time.sleep(.03)
                 if first:
-                    if request.get("dryRun"):
-                        send({"event": "phase", "phase": "speaking", "firstAudioMs": round((time.monotonic()-started)*1000), "backend": "kokoro"})
-                    else:
+                    if not request.get("dryRun"):
                         player = subprocess.Popen(["pw-play", *aec.sink_args(), "--raw", "--format", "f32", "--rate", str(rate), "--channels", "1", "--latency", "40ms", "-"],
                                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, bufsize=0)
-                        send({"event": "phase", "phase": "speaking", "firstAudioMs": round((time.monotonic()-started)*1000), "backend": "kokoro"})
+                    send({"event": "phase", "phase": "speaking", "firstAudioMs": round((time.monotonic()-started)*1000), "backend": backend.name})
                     first = False
                 frame_size = rate // 10
                 for offset in range(0, len(samples), frame_size):
@@ -188,7 +212,7 @@ class Engine:
                 player.stdin.close()
                 player.wait(timeout=10)
                 if player.returncode and not cancelled.is_set(): raise RuntimeError("Local audio playback failed.")
-            if not cancelled.is_set(): send({"event": "done", "isError": False, "text": "Finished speaking with local Kokoro."})
+            if not cancelled.is_set(): send({"event": "done", "isError": False, "text": f"Finished speaking with {backend.label}."})
         finally:
             cancelled.set()
             if player is not None and player.poll() is None:
@@ -205,6 +229,7 @@ class Handler(socketserver.BaseRequestHandler):
         def send(event):
             try: self.request.sendall(json.dumps(event).encode() + b"\n")
             except OSError: cancelled.set()
+        self.server.touch()
         try:
             self.request.settimeout(10)
             body = bytearray()
@@ -216,7 +241,8 @@ class Handler(socketserver.BaseRequestHandler):
             request = json.loads(body)
             self.request.settimeout(None)
             if request.get("action") == "status":
-                send({"backend": "kokoro", "ready": True, "voices": [v for v in self.server.engine.model.get_voices() if v.startswith(("af_", "am_", "bf_", "bm_"))]})
+                backend = self.server.engine.backend
+                send({"backend": backend.name, "ready": True, "voices": backend.voices()})
                 return
             feed = None
             if request.get("stream"):
@@ -251,20 +277,46 @@ class Handler(socketserver.BaseRequestHandler):
             send({"event": "error", "isError": True, "text": str(error)})
         finally:
             cancelled.set()
+            self.server.touch()
 
 
 class Server(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
-    def __init__(self, engine):
+    def __init__(self, engine, path):
         self.engine = engine
-        SOCKET.unlink(missing_ok=True)
-        super().__init__(str(SOCKET), Handler)
-        os.chmod(SOCKET, 0o600)
+        self.path = Path(path)
+        self.active = 0
+        self.last = time.monotonic()
+        self._guard = threading.Lock()
+        self.path.unlink(missing_ok=True)
+        super().__init__(str(self.path), Handler)
+        os.chmod(self.path, 0o600)
+
+    def touch(self):
+        self.last = time.monotonic()
+
+    def serve_until_idle(self, idle_secs):
+        """Serve until nothing has asked for speech for `idle_secs` (0 = forever): a model that is
+        only needed now and then is not held in memory the rest of the day."""
+        if idle_secs <= 0:
+            self.serve_forever()
+            return
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+        while True:
+            time.sleep(2)
+            speaking = self.engine.lock.locked()
+            if speaking: self.touch()
+            elif time.monotonic() - self.last > idle_secs: break
+        self.shutdown()
 
 
-if __name__ == "__main__":
+def run(backend, np, socket_name, idle_secs=0):
     aec.ensure()
-    engine = Engine()
-    print("Kokoro ready", flush=True)
-    with Server(engine) as server:
-        server.serve_forever()
+    engine = Engine(backend, np)
+    path = runtime_dir() / socket_name
+    with Server(engine, path) as server:
+        print(f"{backend.label} ready", flush=True)
+        try:
+            server.serve_until_idle(idle_secs)
+        finally:
+            path.unlink(missing_ok=True)

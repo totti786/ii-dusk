@@ -67,20 +67,6 @@ class Companion(unittest.TestCase):
                     c.desktop_input(args)
             run.assert_not_called()
 
-    def test_speech_passes_literal_text_on_stdin_and_cleans_audio(self):
-        with patch.object(c, "run", return_value=b"") as run:
-            c.speak_edge({"text": "$(touch /tmp/no) `bad`"})
-        self.assertEqual(run.call_args_list[0].kwargs["data"], b"$(touch /tmp/no) `bad`")
-        self.assertTrue(run.call_args_list[0].args[0][0].endswith("edge-tts"))
-        self.assertFalse(Path(run.call_args_list[1].args[0][-1]).exists())
-
-    def test_invalid_speech_never_starts_processes(self):
-        with patch.object(c, "run") as run:
-            for args in ({"text": ""}, {"text": "a" * 4001}, {"text": "hi", "voice": "../../x"}, {"text": "hi", "rate": 999}):
-                with self.assertRaises(ValueError):
-                    c.speak(args)
-            run.assert_not_called()
-
     def test_browser_mcp_errors_and_images_are_preserved(self):
         content = [{"type": "image", "mimeType": "image/png", "data": "abc"}]
         with patch.object(c.BROWSER, "start"), patch.object(c.BROWSER, "request", return_value={"content": content, "isError": True}) as request:

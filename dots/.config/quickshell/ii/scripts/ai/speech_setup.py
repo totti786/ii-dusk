@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""What the voice orb needs to listen and speak, and the one-step ways to get what is missing.
+"""What the voice orb needs to listen, and the one-step ways to get what is missing. (What the shell needs
+to speak is scripts/speech/tts_setup.py.)
 
   speech_setup.py status          JSON: engines found, models present, downloads in progress
   speech_setup.py get whisper     download ggml-base.en.bin into Voxtype's model folder
-  speech_setup.py get kokoro      download the Kokoro voice model and voices, then start the voice daemon
   speech_setup.py hex-on          switch on Hex's "Transcribe files" lab, which the orb needs to use Hex
 
 Downloads go to `<name>.part` and are renamed when complete, so a cut-off one is never mistaken for a
@@ -19,12 +19,9 @@ from pathlib import Path
 
 HOME = Path.home()
 WHISPER_DIR = HOME / ".local/share/voxtype/models"
-KOKORO_DIR = HOME / ".local/share/quickshell-ii/kokoro"
 HERE = Path(__file__).resolve().parent
 FILES = {
     "whisper": [(WHISPER_DIR / "ggml-base.en.bin", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin", 147_964_211)],
-    "kokoro": [(KOKORO_DIR / "kokoro-v1.0.onnx", "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx", 325_532_387),
-               (KOKORO_DIR / "voices-v1.0.bin", "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin", 28_214_398)],
 }
 
 
@@ -60,9 +57,6 @@ def status():
         "voxtype": bool(shutil.which("voxtype")),
         "whisperModels": sorted(whisper),
         "whisperEnglish": any(n in whisper for n in ("ggml-base.en.bin", "ggml-small.en.bin")),
-        "kokoro": all(p.is_file() for p, _, _ in FILES["kokoro"]),
-        "edgeTts": venv_bin("edge-tts"),
-        "espeak": bool(shutil.which("espeak-ng")),
         "downloading": {kind: {"bytes": partial(kind), "total": sum(t for _, _, t in FILES[kind])}
                         for kind in FILES if partial(kind) > 0 and (HOME / ".local/state/quickshell/user/ai/speech-setup" / f"{kind}.lock").exists()},
     }
@@ -89,9 +83,6 @@ def get(kind):
             with urllib.request.urlopen(request, timeout=30) as reply, open(part, "wb") as out:
                 shutil.copyfileobj(reply, out, 1 << 20)
             os.replace(part, path)
-        if kind == "kokoro":
-            subprocess.Popen(["bash", str(HERE / "ensure_daemons.sh")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True)
         (state / f"{kind}.failed").unlink(missing_ok=True)
         return 0
     except Exception as error:

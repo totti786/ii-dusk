@@ -203,16 +203,16 @@ Rectangle {
         }
 
         ActionButton {
-            readonly property bool readingThis: Ai.speechService.speaking && Ai.speechService.messageId === root.messageId
+            readonly property bool readingThis: TextToSpeech.speaking && TextToSpeech.messageId === root.messageId
             symbol: readingThis ? "stop_circle" : "volume_up"
             tooltipText: readingThis ? Translation.tr("Stop reading aloud")
-                : Ai.speechService.errorText.length > 0 ? Ai.speechService.errorText : Translation.tr("Read aloud")
-            enabled: !Ai.speechService.speaking || readingThis
+                : TextToSpeech.errorText.length > 0 ? TextToSpeech.errorText : Translation.tr("Read aloud")
+            enabled: !TextToSpeech.speaking || readingThis
             onTriggered: {
                 if (readingThis)
-                    Ai.speechService.stop();
+                    TextToSpeech.stop();
                 else
-                    Ai.speechService.speak(String(root.messageData?.content ?? ""), root.messageId);
+                    TextToSpeech.speak(String(root.messageData?.content ?? ""), root.messageId);
             }
         }
 

@@ -23,6 +23,8 @@ import threading
 import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # sibling modules, also when loaded by path
 import aec  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "speech"))
+import speak as speech  # noqa: E402  (the shell-wide speech router; `speak_text` is a thin tool over it)
 
 
 def schema(properties=None, required=None):
@@ -38,7 +40,7 @@ TOOLS = [
     {"name": "display_info", "description": "Read the monitors (resolution, scale, refresh rate, position, available modes, visible workspace) and the workspaces. Nothing is changed.", "inputSchema": schema()},
     {"name": "window_control", "description": "Toggle floating, pinned, fullscreen or maximized for one window, or move it to a workspace, by its exact address from windows_list. Toggling focuses the window first.", "inputSchema": schema({"window": {"type": "string", "description": "Exact window address from windows_list"}, "action": {"type": "string", "enum": ["float", "pin", "fullscreen", "maximize", "move"]}, "workspace": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Destination, for move"}}, ["window", "action"])},
     {"name": "window_close", "description": "Ask one window to close, by its exact address from windows_list. Unsaved work in it can be lost.", "inputSchema": schema({"window": {"type": "string", "description": "Exact window address from windows_list"}}, ["window"])},
-    {"name": "speak_text", "description": "Speak up to 4000 characters through the configured voice backend: local Kokoro for English, with Edge TTS for unsupported scripts. Edge sends text to Microsoft. Use when the user asks for speech.", "inputSchema": schema({"text": {"type": "string"}, "voice": {"type": "string", "description": "Voice name; local default af_heart, or an explicit Edge Neural voice"}, "rate": {"type": "integer", "minimum": 80, "maximum": 350, "description": "Approximate words per minute, default 175"}, "backend": {"type": "string", "enum": ["kokoro", "edge"]}}, ["text"])},
+    {"name": "speak_text", "description": "Speak up to 4000 characters through the shell's speech service: local Kokoro for English, local Phonon for Arabic, and Edge TTS only for other scripts when the cloud voice is allowed (it sends text to Microsoft). Use when the user asks for speech.", "inputSchema": schema({"text": {"type": "string"}, "voice": {"type": "string", "description": "Optional voice name; by default the voices chosen in Settings > Speech, or an explicit Edge Neural voice"}, "rate": {"type": "integer", "minimum": 80, "maximum": 350, "description": "Approximate words per minute, default 175"}, "backend": {"type": "string", "enum": ["kokoro", "phonon", "edge"]}}, ["text"])},
 ]
 
 
@@ -359,252 +361,6 @@ def desktop_input(arguments):
     return {"text": f"Desktop {action} completed. Verify the screen before the next action.", "isError": False}
 
 
-def edge_usable():
-    """Whether the cloud voice may stand in for a missing local one: remote AI allowed and edge-tts present."""
-    if os.environ.get("II_LOCAL_ONLY") == "1":
-        return False
-    return (Path(os.environ.get("ILLOGICAL_IMPULSE_VIRTUAL_ENV") or Path.home() / ".local/state/quickshell/.venv") / "bin/edge-tts").is_file() \
-        or bool(shutil.which("edge-tts"))
-
-
-LOCAL_VOICE_MISSING = ("Local voice is unavailable (the Kokoro model may not be installed). Download it in Settings > AI > "
-                       "Voice orb > Speech engines; the shell restarts the voice within a minute once it is there.")
-
-HERE = Path(__file__).resolve().parent
-
-
-def connect_voice(sock_path, wait=15.0):
-    """Connect to the warm local voice. The shell keeps it stopped while the orb is hidden to save the
-    model's ~440 MiB, so an explicit speech request (read aloud, the settings test, IPC) starts it
-    through the daemon script and waits while the model loads. Raises OSError when it stays away."""
-    deadline = time.monotonic() + wait
-    started = False
-    while True:
-        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.settimeout(30)
-        try:
-            client.connect(sock_path)
-            return client
-        except OSError:
-            client.close()
-            if not started:
-                subprocess.Popen(["bash", str(HERE / "ensure_daemons.sh")], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, start_new_session=True)
-                started = True
-            elif time.monotonic() >= deadline:
-                raise
-            time.sleep(.25)
-
-
-def speak_edge(arguments, progress=None):
-    if os.environ.get("II_LOCAL_ONLY") == "1":
-        raise RuntimeError("Remote AI is off, so text is not sent to Edge TTS. This script can't be spoken locally.")
-    text = arguments.get("text", "")
-    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
-        raise ValueError("Speech requires 1–4000 characters.")
-    voice = arguments.get("voice", "en-US-EmmaMultilingualNeural")
-    if not isinstance(voice, str) or not re.fullmatch(r"[A-Za-z0-9_+\-]{1,40}", voice):
-        raise ValueError("Invalid Edge TTS voice.")
-    rate = int(arguments.get("rate", 175))
-    if not 80 <= rate <= 350:
-        raise ValueError("Speech rate must be between 80 and 350.")
-    edge = str(Path(os.environ.get("ILLOGICAL_IMPULSE_VIRTUAL_ENV") or Path.home() / ".local/state/quickshell/.venv") / "bin/edge-tts")
-    if not Path(edge).is_file():
-        edge = shutil.which("edge-tts")
-    if not edge:
-        raise RuntimeError("Edge TTS is not installed.")
-    # Send text over stdin, never a shell command; private temporary audio is removed.
-    with tempfile.TemporaryDirectory(prefix="ii-speech-") as directory:
-        path = str(Path(directory) / "speech.mp3")
-        percent = round((rate / 175 - 1) * 100)
-        run([edge, "--file", "-", "--voice", voice, f"--rate={percent:+d}%", "--write-media", path], data=text.encode(), timeout=60)
-        if progress is None:
-            run(["mpv", "--no-config", "--no-video", "--really-quiet", *aec.mpv_args(), path], timeout=360)
-        else:
-            pcm = run(["ffmpeg", "-v", "error", "-i", path, "-f", "s16le", "-ac", "1", "-ar", "16000", "-"], timeout=15)
-            levels = []
-            for offset in range(0, len(pcm) - 1, 3200):
-                samples = array.array("h", pcm[offset:offset + 3200])
-                if sys.byteorder != "little": samples.byteswap()
-                rms = math.sqrt(sum(v*v for v in samples) / max(1, len(samples))) / 32768
-                levels.append(min(1, rms * 7))
-            player = subprocess.Popen(["mpv", "--no-config", "--no-video", "--really-quiet", *aec.mpv_args(), path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            progress({"event": "phase", "phase": "speaking"})
-            started = time.monotonic()
-            try:
-                while player.poll() is None:
-                    elapsed = time.monotonic() - started
-                    if elapsed > 360: raise RuntimeError("Speech playback timed out.")
-                    index = int(max(0, elapsed - .15) * 10)
-                    progress({"event": "level", "level": levels[index] if index < len(levels) else 0})
-                    time.sleep(.1)
-                if player.returncode: raise RuntimeError("Speech playback failed.")
-            finally:
-                if player.poll() is None:
-                    player.terminate()
-                    player.wait(timeout=3)
-    return {"text": "Finished speaking with Edge TTS.", "isError": False}
-
-
-VOICE_CONFIG = Path.home() / ".config/illogical-impulse/companion-voice.json"
-
-
-def speech_settings():
-    try:
-        value = json.loads(VOICE_CONFIG.read_text())
-        return value if isinstance(value, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def speech_speed(arguments, settings, rate=175):
-    """The Kokoro speed: the shell's setting (`speed` in the request, the Voice orb page's slider)
-    wins over the old companion-voice.json value, and the tool's words-per-minute scales either."""
-    base = arguments.get("speed")
-    if base is None:
-        base = settings.get("speed", 1.05)
-    try:
-        base = float(base)
-    except (TypeError, ValueError):
-        base = 1.05
-    return min(2, max(.5, rate / 175 * base))
-
-
-def speak_stream(emit):
-    """A whole spoken reply on one local voice connection. stdin: a first line of options
-    ({"speed", "gapMs", "voice"}), then {"text": ...} lines as the answer is written, then
-    {"end": true}. One player and one connection for the reply, so sentences run together without
-    the process start-up and stream restart each one used to cost. Text the local voice cannot say
-    (Arabic, CJK, Cyrillic) or an Edge backend is collected and spoken once at the end."""
-    options = json.loads(sys.stdin.readline() or "{}")
-    settings = speech_settings()
-    backend = options.get("backend", settings.get("backend", "edge"))
-    voice = options.get("voice") or settings.get("voice", "af_heart")
-    request = {"stream": True, "voice": voice, "speed": speech_speed(options, settings)}   # English-only skips the cloud voice
-    if options.get("gapMs") is not None:
-        request["gapMs"] = options["gapMs"]
-    lines = []
-    client = None
-    reader = None
-    failure = []
-    done = threading.Event()
-
-    def listen(stream):
-        try:
-            for line in stream:
-                event = json.loads(line)
-                if event.get("isError"):
-                    failure.append(event.get("text", "Local speech failed."))
-                    break
-                emit(event)
-                if event.get("event") == "done":
-                    break
-        except (OSError, ValueError) as error:
-            failure.append(str(error))
-        finally:
-            done.set()
-
-    pattern = r"[\u0400-\u052f\u0590-\u08ff\u0900-\u0dff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
-    while True:
-        line = sys.stdin.readline()
-        if not line:
-            break
-        message = json.loads(line)
-        if message.get("end"):
-            break
-        text = message.get("text")
-        if not isinstance(text, str) or not text.strip():
-            continue
-        if client is None and not lines:
-            if backend == "edge" or (options.get("language") != "en" and re.search(pattern, text)):
-                lines.append(text)          # collected: the cloud voice wants the whole reply
-                continue
-            sock_path = str(Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ii-companion-voice.sock")
-            try:
-                client = connect_voice(sock_path)
-            except OSError as error:
-                if edge_usable():
-                    client = None
-                    lines.append(text)      # no local voice: the cloud voice reads the reply instead
-                    continue
-                raise RuntimeError(LOCAL_VOICE_MISSING) from error
-            client.settimeout(None)
-            client.sendall(json.dumps(request).encode() + b"\n")
-            reader = threading.Thread(target=listen, args=(client.makefile("r"),), daemon=True)
-            reader.start()
-        if client is not None:
-            client.sendall(json.dumps({"text": text}).encode() + b"\n")
-        else:
-            lines.append(text)
-    if client is not None:
-        try:
-            client.sendall(b'{"end": true}\n')
-        except OSError:
-            pass
-        done.wait(120)
-        client.close()
-        if failure:
-            raise RuntimeError(failure[0])
-        return {"text": "Finished speaking with local Kokoro.", "isError": False}
-    if lines:
-        edge_args = {"text": " ".join(lines)[:4000]}
-        edge_args["voice"] = settings.get("edgeVoice", "en-US-EmmaMultilingualNeural")
-        return speak_edge(edge_args, emit)
-    return {"text": "Nothing to speak.", "isError": False}
-
-
-def speak(arguments, progress=None):
-    text = arguments.get("text", "")
-    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
-        raise ValueError("Speech requires 1–4000 characters.")
-    voice = arguments.get("voice")
-    if voice is not None and (not isinstance(voice, str) or not re.fullmatch(r"[A-Za-z0-9_+\-]{1,40}", voice)):
-        raise ValueError("Invalid speech voice.")
-    rate = int(arguments.get("rate", 175))
-    if not 80 <= rate <= 350:
-        raise ValueError("Speech rate must be between 80 and 350.")
-    settings = speech_settings()
-    backend = arguments.get("backend", settings.get("backend", "edge"))
-    if backend not in ("kokoro", "edge"):
-        raise ValueError("Unknown speech backend.")
-    # The selected English local voice does not support Arabic/CJK/Cyrillic.
-    # Retain the already configured multilingual Edge path for those scripts.
-    multilingual = bool(re.search(r"[\u0400-\u052f\u0590-\u08ff\u0900-\u0dff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", text))
-    if backend == "edge" or (voice and voice.endswith("Neural")) or multilingual:
-        edge_args = dict(arguments)
-        if not voice or not voice.endswith("Neural"):
-            edge_args["voice"] = settings.get("edgeVoice", "en-US-EmmaMultilingualNeural")
-        return speak_edge(edge_args, progress)
-    sock_path = str(Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ii-companion-voice.sock")
-    request = {"text": text, "voice": voice or settings.get("voice", "af_heart"),
-               "speed": speech_speed(arguments, settings, rate)}
-    if arguments.get("gapMs") is not None:
-        request["gapMs"] = arguments["gapMs"]
-    done = None
-    try:
-        client = connect_voice(sock_path)
-    except OSError as error:
-        if edge_usable():
-            edge_args = dict(arguments)
-            edge_args["voice"] = settings.get("edgeVoice", "en-US-EmmaMultilingualNeural")
-            return speak_edge(edge_args, progress)
-        raise RuntimeError(LOCAL_VOICE_MISSING) from error
-    with client:
-        client.sendall(json.dumps(request).encode() + b"\n")
-        with client.makefile("r") as stream:
-            for line in stream:
-                event = json.loads(line)
-                if event.get("isError"):
-                    raise RuntimeError(event.get("text", "Local speech failed."))
-                if progress: progress(event)
-                if event.get("event") == "done":
-                    done = event
-                    break
-    if done is None:
-        raise RuntimeError("Local voice disconnected before playback completed.")
-    return {"text": "Finished speaking with local Kokoro.", "isError": False}
-
-
 def call_tool(name, arguments):
     if name == "display_info":
         return display_info(arguments)
@@ -614,13 +370,7 @@ def call_tool(name, arguments):
         return window_close(arguments)
     if name == "companion_status":
         status = {"binaries": {name: bool(shutil.which(name)) for name in ("grim", "hyprctl", "ydotool", "wtype", "mpv", "browse")}}
-        settings = speech_settings()
-        backend = settings.get("backend", "edge")
-        local_socket = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "ii-companion-voice.sock"
-        edge_available = Path(os.environ.get("ILLOGICAL_IMPULSE_VIRTUAL_ENV") or Path.home() / ".local/state/quickshell/.venv").joinpath("bin/edge-tts").is_file() or bool(shutil.which("edge-tts"))
-        status["speech"] = {"backend": backend, "voice": settings.get("voice", "af_heart"),
-                            "available": local_socket.exists() if backend == "kokoro" else edge_available,
-                            "online": backend == "edge", "multilingualFallback": "edge"}
+        status["speech"] = speech.status()
         status["inputSocket"] = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "ii-companion-input.sock").exists()
         try:
             env = desktop_env()
@@ -655,19 +405,5 @@ def call_tool(name, arguments):
     if name == "desktop_input":
         return desktop_input(arguments)
     if name == "speak_text":
-        return speak(arguments)
+        return speech.speak(arguments)
     raise ValueError(f"Unknown companion tool: {name}")
-
-
-if __name__ == "__main__":
-    # Read-aloud UI uses a process group so Stop also terminates mpv and edge-tts.
-    os.setpgrp()
-    signal.signal(signal.SIGTERM, lambda *_: (signal.signal(signal.SIGTERM, signal.SIG_IGN), os.killpg(os.getpgrp(), signal.SIGTERM), sys.exit(0)))
-    try:
-        if len(sys.argv) > 1 and sys.argv[1] == "--stream":
-            print(json.dumps(speak_stream(lambda event: print(json.dumps(event), flush=True))), flush=True)
-        else:
-            print(json.dumps(speak(json.loads(sys.stdin.readline()), lambda event: print(json.dumps(event), flush=True))), flush=True)
-    except Exception as error:
-        print(json.dumps({"isError": True, "text": str(error)}))
-        sys.exit(1)

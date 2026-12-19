@@ -100,6 +100,7 @@ Scope {
         WorkspaceHomes.count; // Keeps Hyprland's copy of the home workspaces in step with config and Modes
         // IconThemes is loaded by the settings page when its data is actually needed.
         IiIconPack.busy; // Touch singleton: registers the iconPack IPC; idle until Settings or IPC asks for something
+        TextToSpeech.enabled; // Touch singleton: registers the speech IPC and the voice lifecycle; nothing loads until something speaks
         if (Config.options?.dictation?.enabled)
             DictationService.installed; // Touch singleton: registers the dictation keybind, whose surfaces are all optional
         if (Config.options?.budsLink?.enabled)

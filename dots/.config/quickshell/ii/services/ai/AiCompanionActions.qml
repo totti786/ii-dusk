@@ -133,7 +133,7 @@ QtObject {
         const task = String(voice.escalationModel ?? "").length > 0 ? String(voice.escalationModel) : "the sidebar chat model";
         return "your pipeline: ears = " + ears + ", then whisper.cpp (" + (stt === "auto" ? "best installed model" : stt + " model")
             + ") transcribes it on this computer; you = Claude " + String(voice.fastModel ?? "haiku") + " for quick answers and instant commands, "
-            + task + " for desktop tasks; voice = local Kokoro at " + Number(voice.speechSpeed ?? 1.25).toFixed(2) + "x speed (a cloud voice for non-Latin scripts)";
+            + task + " for desktop tasks; voice = the shell speech service (local Kokoro at " + Number(TextToSpeech.options.speed ?? 1.25).toFixed(2) + "x for English, local Phonon for Arabic, a cloud voice only for other scripts and only if allowed)";
     }
 
     // ── Helpers that answer after the turn has ───────────────────────────────────

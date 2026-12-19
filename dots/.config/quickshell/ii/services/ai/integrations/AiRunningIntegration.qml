@@ -78,7 +78,7 @@ QtObject {
         return {
             phase: String(ui?.phase ?? ""),
             active: ui?.active === true,
-            speaking: Ai.speechService.speaking === true,
+            speaking: TextToSpeech.speaking === true,
             triggerWordOn: voice.wakeWord === true,
             triggerWord: String(voice.wakeWordModel ?? ""),
             triggerThreshold: Number(voice.wakeWordThreshold ?? 0),

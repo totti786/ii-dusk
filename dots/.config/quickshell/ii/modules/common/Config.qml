@@ -3714,8 +3714,8 @@ Singleton {
                     // May the orb capture the focused monitor itself when asked about the screen.
                     // The image goes to Claude unseen, so it stays off until the user switches it on.
                     property bool autoScreen: false
-                    // Local voice (Kokoro) speed, 1 = normal, and the pause between sentences in ms.
-                    // The helper trims Kokoro's own sentence padding, so this pause is the whole gap.
+                    // Legacy: speed and sentence pause moved to `speech` (Settings > Text to Speech);
+                    // the text-to-speech service carries these over once, then ignores them.
                     property real speechSpeed: 1.25
                     property int speechGapMs: 50
                     // Pause the music while you talk to the orb, and resume it afterwards (as dictation does).
@@ -7331,6 +7331,37 @@ Singleton {
                 property string code: "0;P;c;1;o;1;d;1;m;1;0l;4;0o;0;1b;0"
                 // Pin it over the game while one is running
                 property bool autoPin: false
+            }
+
+            // Text to speech, for the whole shell: read-aloud in the AI chat, the voice orb, session
+            // alerts, IPC (`qs -c ii ipc call speech say "..."`) and anything else that talks. The
+            // engine follows the script of the text: Kokoro (local) for English, Phonon (local) for
+            // Arabic, and Edge (cloud) only for what neither can say and only when `cloud` allows it.
+            // Dictation is the other direction (speech to text) and has its own page.
+            property JsonObject speech: JsonObject {
+                // Turns speaking off everywhere; nothing is loaded or played.
+                property bool enabled: true
+                // Kokoro: 1 = its natural pace. Phonon has no speed control.
+                property real speed: 1.25
+                // The pause after a sentence in ms, once each engine's own padding is trimmed.
+                property int gapMs: 50
+                // A Kokoro voice id (af_heart, bm_george, ...).
+                property string englishVoice: "af_heart"
+                // "phonon" (local), "edge" (cloud) or "off".
+                property string arabicEngine: "phonon"
+                // "default" or the name of a Phonon catalog voice (Tala, Asma, Zainab, Ammar, Bilal, Suhaib).
+                property string arabicVoice: "default"
+                // Edge TTS may speak text neither local voice can (and stand in for a missing one). It
+                // sends the text to Microsoft, and the AI policy (Settings > AI) can still switch it off.
+                property bool cloud: true
+                property string edgeVoice: "en-US-EmmaMultilingualNeural"
+                // Keep the English voice loaded (about 440 MiB) instead of only while something can
+                // need it: the voice orb showing, or a reply being read.
+                property bool keepEnglishLoaded: false
+                // Seconds after the last Arabic request before its model (about 300 MiB) is let go.
+                property int phononIdleSecs: 120
+                // Set once ai.voice.speechSpeed / speechGapMs have been carried over.
+                property bool migrated: false
             }
 
             // Speech typed into the focused window, through voxtype. Off by

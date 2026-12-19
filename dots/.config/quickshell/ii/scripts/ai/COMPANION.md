@@ -121,24 +121,18 @@ English now uses **Kokoro Heart (`af_heart`)** through ONNX Runtime on CPU.
 The full precision 326 MB model and 28 MB voice bundle are checked against the
 upstream release SHA-256 digests. No Torch or GPU service is required.
 
-The warm voice daemon (`local_voice.py`, started by the shell via `scripts/ai/ensure_daemons.sh`, no systemd unit) keeps the model warm behind a private 0600 Unix
-socket. Text is split into short sentences/clauses, with a bounded synthesis
-queue. Playback starts with the first chunk, and subsequent synthesis overlaps
-playback. Disconnecting the client stops audio immediately and cancels remaining
-chunks. It costs roughly 440 MiB of resident and swapped memory, so the daemon
-only lives while it can be heard: the shell starts it as soon as the orb is
-visible and runs `ensure_daemons.sh stop-voice` 90 s after it is hidden (never
-mid-sentence). An explicit speech request while it is stopped — sidebar
-"Read aloud", the settings test, IPC — starts it on demand and waits ~2.5 s for
-the model, so a hidden orb does not pay for it all day.
+**Speaking is no longer the orb's.** Every voice belongs to the shell's text-to-speech service
+(`services/TextToSpeech.qml`, `scripts/speech/`, Settings > Text to Speech, `qs -c ii ipc call speech say|sayStream|stop|status`),
+which the orb, chat read-aloud, session alerts and IPC share. `scripts/speech/speak.py` picks the engine by the script of the
+text: Kokoro (local, English), Phonon (local, Arabic) and Edge (cloud) only for what neither can say and only when
+`speech.cloud` and the AI policy allow it. Options live in `Config.options.speech`; the orb only asks the service to keep the
+English voice warm while it is on screen (`TextToSpeech.hold`) and, in English-only mode, to keep the cloud off.
 
-Configuration: `~/.config/illogical-impulse/companion-voice.json`:
-
-    {"backend":"kokoro","voice":"af_heart","speed":1.05,"edgeVoice":"en-US-EmmaMultilingualNeural"}
-
-Choose `backend: "edge"` to restore the previous voice. Arabic, CJK, Cyrillic and
-other scripts unsupported by this English voice use Edge automatically. Local
-worker failures do not silently send English text to a network service.
+The warm Kokoro daemon (`scripts/speech/local_voice.py`, started by `scripts/speech/daemons.sh`, no systemd unit) keeps the model
+warm behind a private 0600 Unix socket; the Arabic Phonon daemon (`phonon_voice.py`) loads on the first Arabic request and exits
+after `speech.phononIdleSecs` idle. Both share `voice_core.py`: text is split into short sentences/clauses with a bounded
+synthesis queue, playback starts with the first chunk and later synthesis overlaps playback, and disconnecting the client stops
+audio at once. Kokoro costs roughly 440 MiB, Phonon about 300 MiB, so they only live while they can be heard.
 
 Installed runtime: `~/.local/share/quickshell-ii/voice-venv/` (Python 3.12),
 with dependencies recorded in `scripts/ai/local-voice-requirements.txt`.

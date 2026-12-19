@@ -296,9 +296,9 @@ QtObject {
         if (chosen === "hex") return hexOk ? "hex" : "whisper";
         return DictationService.activeEngine === "hex" && hexOk ? "hex" : "whisper";
     }
-    // What is installed (scripts/ai/speech_setup.py status), and the downloads in progress.
+    // What is installed (scripts/ai/speech_setup.py status: what listening needs), and the downloads in progress.
     property var setup: ({})
-    readonly property bool setupKnown: root.setup.hasOwnProperty("kokoro")
+    readonly property bool setupKnown: root.setup.hasOwnProperty("whisperModels")
     function recheckSetup() { if (!setupProc.running) setupProc.running = true; }
     function downloadSpeech(kind: string) {
         Quickshell.execDetached(["python3", Directories.scriptPath + "/ai/speech_setup.py", "get", kind]);

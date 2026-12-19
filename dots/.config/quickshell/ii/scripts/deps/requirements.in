@@ -24,6 +24,7 @@ click
 cryptography
 tqdm
 kokoro-onnx==0.6.1
+ptts==0.10.0
 onnxruntime
 pywhispercpp==1.5.1
 scipy

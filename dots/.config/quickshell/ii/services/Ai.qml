@@ -1789,7 +1789,6 @@ Singleton {
     readonly property AiMediaIntegration mediaIntegration: AiMediaIntegration {}
     /** Local speech-to-text: recording, detection and the review draft. */
     readonly property AiVoiceService voiceService: AiVoiceService {}
-    readonly property AiSpeechService speechService: AiSpeechService {}
     readonly property AiCompanionVoiceService companionVoice: AiCompanionVoiceService {}
     /** Preview id → immutable proposed changes until the user decides. */
     property var settingsPreviews: ({})
@@ -3268,27 +3267,6 @@ Singleton {
                 configured: String(Config.options.background.wallpaperPath) === ref,
                 renderer: "QuickShell native wallpaper pipeline", renderingVerified: false,
                 note: "The native renderer and theme extraction were requested. Configuration is checked; visible rendering is asynchronous. Use desktop_capture if visual verification is needed." });
-        }
-
-        function speechStatus(): string {
-            return JSON.stringify({ speaking: root.speechService.speaking, error: root.speechService.errorText });
-        }
-
-        function speak(text: string): void {
-            root.speechService.speak(text, "ipc");
-        }
-
-        function stopSpeech(): void {
-            root.speechService.stop();
-        }
-
-        // Speaks sentences the way the orb does while a reply is written: one helper, one connection.
-        function speakStream(text: string): void {
-            if (!root.speechService.beginStream("ipc-stream"))
-                return;
-            for (const sentence of String(text).split(/(?<=[.!?])\s+/))
-                root.speechService.pushText(sentence);
-            root.speechService.endStream();
         }
 
         function status(): string {

@@ -1,26 +1,29 @@
-"""Streaming IPC, cancellation, backend selection and short first chunks."""
+"""The speech router and the shared voice worker: engine choice by script, streaming IPC, cancellation, short first chunks."""
 import importlib.util
 import json
 import os
 from pathlib import Path
 import socket
+import sys
 import tempfile
 import threading
 import unittest
 from unittest import mock
 
-AI = Path(__file__).resolve().parents[1]
+SPEECH = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SPEECH))
+sys.path.insert(0, str(SPEECH.parent / "ai"))
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(name, AI / (name + ".py"))
+    spec = importlib.util.spec_from_file_location(name, SPEECH / (name + ".py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
 worker = load("local_voice")
-client = load("companion_tools")
+client = load("speak")
 
 
 class Segments(unittest.TestCase):
@@ -64,13 +67,54 @@ class Pauses(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
-    def test_arabic_uses_the_multilingual_fallback(self):
-        with mock.patch.object(client, "speech_settings", return_value={"backend": "kokoro"}), mock.patch.object(client, "speak_edge", return_value={"isError": False}) as edge:
+    def settings(self, **over):
+        return mock.patch.object(client, "speech_settings", return_value={**client.DEFAULTS, **over})
+
+    def test_text_is_routed_by_its_script(self):
+        self.assertEqual(client.script_of("Hello there"), "latin")
+        self.assertEqual(client.script_of("مرحبا بك في الصدفة"), "ar")
+        self.assertEqual(client.script_of("你好，世界"), "other")
+        self.assertEqual(client.script_of("Please open مرحبا"), "latin")      # the larger script wins
+        self.assertEqual(client.script_of("مرحبا بك في Chrome"), "ar")
+        self.assertEqual(client.script_of("123"), "latin")
+
+    def test_arabic_goes_to_phonon_by_default_and_english_to_kokoro(self):
+        settings = client.merged({})
+        self.assertEqual(client.choose("مرحبا بك", settings), "phonon")
+        self.assertEqual(client.choose("Hello", settings), "kokoro")
+        self.assertEqual(client.choose("你好", settings), "edge")
+
+    def test_arabic_can_be_sent_to_edge_or_switched_off(self):
+        with self.settings(arabicEngine="edge"):
+            self.assertEqual(client.choose("مرحبا", client.merged({})), "edge")
+        with self.settings(arabicEngine="off"), self.assertRaises(RuntimeError):
+            client.choose("مرحبا", client.merged({}))
+
+    def test_a_missing_phonon_falls_back_to_edge_only_when_the_cloud_is_allowed(self):
+        with self.settings(cloud=True), mock.patch.object(client, "edge_binary", return_value="/bin/edge-tts"), \
+                mock.patch.object(client, "connect_voice", side_effect=OSError), mock.patch.object(client, "speak_edge", return_value={"isError": False}) as edge:
             client.speak({"text": "مرحبا"})
             self.assertEqual(edge.call_args.args[0]["voice"], "en-US-EmmaMultilingualNeural")
+        with self.settings(cloud=False), mock.patch.object(client, "connect_voice", side_effect=OSError), \
+                mock.patch.object(client, "speak_edge") as edge:
+            with self.assertRaisesRegex(RuntimeError, "Arabic voice"): client.speak({"text": "مرحبا"})
+            edge.assert_not_called()
+
+    def test_with_the_cloud_off_text_no_local_voice_can_say_is_never_sent_anywhere(self):
+        with self.settings(cloud=False), mock.patch.object(client, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "Remote speech is off"): client.speak({"text": "你好，世界"})
+            run.assert_not_called()
+
+    def test_local_only_environment_forces_the_cloud_off(self):
+        with self.settings(cloud=True), mock.patch.dict(os.environ, {"II_LOCAL_ONLY": "1"}):
+            self.assertFalse(client.merged({})["cloud"])
+
+    def test_a_caller_cannot_widen_the_cloud_beyond_the_setting_by_omission(self):
+        with self.settings(cloud=False):
+            self.assertFalse(client.merged({"cloud": None})["cloud"])
 
     def test_an_explicit_edge_voice_still_works(self):
-        with mock.patch.object(client, "speech_settings", return_value={"backend": "kokoro"}), mock.patch.object(client, "speak_edge", return_value={}) as edge:
+        with self.settings(), mock.patch.object(client, "speak_edge", return_value={}) as edge:
             client.speak({"text": "Hello", "voice": "en-US-AriaNeural"})
             edge.assert_called_once()
 
@@ -80,16 +124,31 @@ class Selection(unittest.TestCase):
             connect.assert_not_called()
 
 
+class Validation(unittest.TestCase):
+    def test_speech_passes_literal_text_on_stdin_and_cleans_audio(self):
+        with mock.patch.object(client, "run", return_value=b"") as run, mock.patch.object(client, "edge_binary", return_value="/x/edge-tts"):
+            client.speak_edge({"text": "$(touch /tmp/no) `bad`"}, {**client.DEFAULTS, "cloud": True})
+        self.assertEqual(run.call_args_list[0].kwargs["data"], b"$(touch /tmp/no) `bad`")
+        self.assertTrue(run.call_args_list[0].args[0][0].endswith("edge-tts"))
+        self.assertFalse(Path(run.call_args_list[1].args[0][-1]).exists())
+
+    def test_invalid_speech_never_starts_processes(self):
+        with mock.patch.object(client, "run") as run, mock.patch.object(client, "connect_voice") as connect:
+            for args in ({"text": ""}, {"text": "a" * 4001}, {"text": "hi", "voice": "../../x"}, {"text": "hi", "rate": 999}):
+                with self.assertRaises(ValueError):
+                    client.speak(args)
+            run.assert_not_called()
+            connect.assert_not_called()
+
+
 class Transport(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "ii-companion-voice.sock"
-        patch = mock.patch.object(worker, "SOCKET", self.path)
-        patch.start(); self.addCleanup(patch.stop)
 
     def serve(self, engine):
-        server = worker.Server(engine)
+        server = worker.Server(engine, self.path)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -105,7 +164,7 @@ class Transport(unittest.TestCase):
                 send({"event": "done", "isError": False})
         self.serve(Engine())
         events = []
-        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.tmp.name}), mock.patch.object(client, "speech_settings", return_value={"backend": "kokoro", "voice": "af_heart", "speed": 1.05}):
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.tmp.name}), mock.patch.object(client, "speech_settings", return_value={**client.DEFAULTS}):
             result = client.speak({"text": "Hello."}, events.append)
         self.assertFalse(result["isError"])
         self.assertEqual([e["event"] for e in events], ["phase", "level", "done"])
@@ -129,7 +188,7 @@ class Transport(unittest.TestCase):
         class Engine:
             def speak(self, request, send, cancelled): raise ValueError("Unknown voice")
         self.serve(Engine())
-        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.tmp.name}), mock.patch.object(client, "speech_settings", return_value={"backend": "kokoro"}), mock.patch.object(client, "speak_edge") as edge:
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": self.tmp.name}), mock.patch.object(client, "speech_settings", return_value={**client.DEFAULTS}), mock.patch.object(client, "speak_edge") as edge:
             with self.assertRaisesRegex(RuntimeError, "Unknown voice"): client.speak({"text": "Hi"})
             edge.assert_not_called()
 

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Io
 import qs.modules.common
 import qs.modules.common.widgets
@@ -704,41 +705,22 @@ Item {
             icon: "record_voice_over"
             title: Translation.tr("Voice")
 
-            ConfigSlider {
-                buttonIcon: "speed"
-                text: Translation.tr("Speaking speed")
-                from: 0.6
-                to: 2.0
-                stepSize: 0.05
-                usePercentTooltip: false
-                tooltipContent: Number(value).toFixed(2) + "\u00d7"
-                value: Config.options.ai.voice.speechSpeed
-                onValueChanged: Config.options.ai.voice.speechSpeed = Math.round(value * 100) / 100
-            }
-            ConfigSlider {
-                buttonIcon: "more_horiz"
-                text: Translation.tr("Pause between sentences (ms)")
-                from: 0
-                to: 400
-                stepSize: 10
-                usePercentTooltip: false
-                value: Config.options.ai.voice.speechGapMs
-                onValueChanged: Config.options.ai.voice.speechGapMs = Math.round(value)
-            }
-            RippleButton {
-                Layout.alignment: Qt.AlignRight
-                buttonText: Ai.speechService.speaking ? Translation.tr("Stop") : Translation.tr("Hear it")
-                onClicked: {
-                    if (Ai.speechService.speaking) Ai.speechService.stop();
-                    else Ai.speechService.speak(Translation.tr("This is how fast I talk. Sentences run together, with a short pause between them."), "settings-test");
-                }
-            }
             StyledText {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: Appearance.colors.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                text: Translation.tr("Applies to the local voice (Kokoro), for the orb and for read-aloud. 1.0 is its natural pace; the default is 1.25. The pause is what is left after the voice's own padding is trimmed, so lowering it makes a reply flow, raising it makes it more deliberate. The voice and the cloud fallback for other scripts are unchanged.")
+                text: Translation.tr("The orb speaks through the shell's text-to-speech, the same voices that read chat replies aloud and say alerts: English locally, Arabic locally with Phonon. Voices, speed, pauses and the cloud fallback are set there.")
+            }
+            RippleButton {
+                Layout.alignment: Qt.AlignRight
+                buttonText: Translation.tr("Open Text to Speech")
+                onClicked: {
+                    const window = root.QsWindow.window?.settingsController;
+                    if (!window || window.pageIndexById === undefined) return;
+                    const index = window.pageIndexById("speech");
+                    if (index >= 0) window.openDestination(index, "", "");
+                }
             }
         }
 
@@ -831,7 +813,7 @@ Item {
         ContentSection {
             id: engines
             icon: "settings_voice"
-            title: Translation.tr("Speech engines")
+            title: Translation.tr("Listening engines")
             Component.onCompleted: Ai.voiceService.recheckSetup()
 
             readonly property var setup: Ai.voiceService.setup
@@ -846,7 +828,7 @@ Item {
                 wrapMode: Text.WordWrap
                 color: Appearance.colors.colSubtext
                 font.pixelSize: Appearance.font.pixelSize.smaller
-                text: Translation.tr("What the orb needs to hear you and answer aloud. It is using %1 to listen. Anything missing can be fetched here.")
+                text: Translation.tr("What the orb needs to hear you. It is using %1 to listen. Anything missing can be fetched here.")
                     .arg(Ai.voiceService.sttEngine === "hex" ? Translation.tr("Hex (the dictation engine)") : Translation.tr("Whisper"))
             }
             StyledComboBox {
@@ -906,30 +888,6 @@ Item {
                     visible: engines.setup.whisperEnglish !== true && parent.pct < 0
                     buttonText: Translation.tr("Download (148 MB)")
                     onClicked: Ai.voiceService.downloadSpeech("whisper")
-                }
-            }
-            // Kokoro
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 10
-                readonly property int pct: engines.percent("kokoro")
-                MaterialSymbol {
-                    text: engines.setup.kokoro ? "check_circle" : "warning"
-                    iconSize: 20
-                    color: engines.setup.kokoro ? Appearance.colors.colPrimary : Appearance.colors.colError
-                }
-                StyledText {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WordWrap
-                    text: parent.pct >= 0 ? Translation.tr("Downloading the Kokoro voice\u2026 %1%").arg(parent.pct)
-                        : engines.setup.kokoro ? Translation.tr("The Kokoro voice is installed: replies are spoken on this machine.")
-                        : engines.setup.edgeTts && Ai.onlineAllowed ? Translation.tr("The Kokoro voice is not installed. Replies use the Edge cloud voice meanwhile, which sends the reply text to Microsoft.")
-                        : Translation.tr("The Kokoro voice is not installed, so replies are not spoken.")
-                }
-                RippleButton {
-                    visible: engines.setup.kokoro !== true && parent.pct < 0
-                    buttonText: Translation.tr("Download (354 MB)")
-                    onClicked: Ai.voiceService.downloadSpeech("kokoro")
                 }
             }
             RippleButton {

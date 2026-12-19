@@ -27,8 +27,8 @@ Singleton {
         root.fileHover = false;
     }
     readonly property bool reducedMotion: Appearance.reducedMotion || Config.options.sidebar.ai.reducedMotion
-    readonly property string phase: voice.shortcutListening ? "listening" : voice.state === "idle" && Ai.speechService.speaking ? Ai.speechService.phase : voice.state
-    readonly property real level: Ai.speechService.speaking ? Ai.speechService.level : voice.level
+    readonly property string phase: voice.shortcutListening ? "listening" : voice.state === "idle" && TextToSpeech.speaking ? TextToSpeech.phase : voice.state
+    readonly property real level: TextToSpeech.speaking ? TextToSpeech.level : voice.level
     readonly property bool canDock: IslandPolicy.enabled && IslandPolicy.auxiliaryBubble && IslandPolicy.widgetEnabled("companion")
     readonly property bool docked: root.saved.docked && root.canDock
     readonly property string label: {

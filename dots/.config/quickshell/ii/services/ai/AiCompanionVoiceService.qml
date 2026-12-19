@@ -182,7 +182,7 @@ Scope {
 
     function listenForShortcut(hold: bool): void {
         if (!root.localRulesEnabled || Config.options.ai.voice.actions === false || GlobalStates.screenLocked
-                || AiCompanionUi.approval !== null || !Ai.voiceService.available || Ai.speechService.speaking
+                || AiCompanionUi.approval !== null || !Ai.voiceService.available || TextToSpeech.speaking
                 || capture.running || shortcutCapture.running || DictationService.recording || Ai.voiceService.state !== "idle")
             return;
         root.shortcutHeld = hold;
@@ -229,7 +229,7 @@ Scope {
         root.resetTimings();
         root.transcriptionStarted = 0;
         if (root.quickReady) root.sendAgent({op: "warm", session: Ai.sessions.currentId});
-        if (Ai.speechService.speaking) Ai.speechService.stop();
+        if (TextToSpeech.speaking) TextToSpeech.stop();
         root.pauseMediaForTurn();
         root.errorText = "";
         root.detectionAttempts = 0;
@@ -264,7 +264,7 @@ Scope {
         interval: 600; repeat: true
         onTriggered: {
             if (!root.mediaPausedByOrb) { mediaResume.stop(); return; }
-            if (root.active || Ai.speechService.speaking || capture.running) return;
+            if (root.active || TextToSpeech.speaking || capture.running) return;
             root.mediaPausedByOrb = false;
             mediaResume.stop();
             if (MprisController.activePlayer && !MprisController.isPlaying) MprisController.togglePlaying();
@@ -274,11 +274,11 @@ Scope {
     function holdStart() {
         if (!root.orbEnabled || root.holdHeld || GlobalStates.screenLocked) return;
         // Push to talk interrupts: whatever the orb is saying or working on stops, and it listens.
-        if (root.longerTaskActive && !Ai.speechService.speaking) {
+        if (root.longerTaskActive && !TextToSpeech.speaking) {
             root.listenForShortcut(true);
             return;
         }
-        if (root.active || capture.running || Ai.speechService.speaking) root.stop();
+        if (root.active || capture.running || TextToSpeech.speaking) root.stop();
         root.holdHeld = true;
         root.start(true);
     }
@@ -329,14 +329,14 @@ Scope {
         const about = AiCompanionUi.describe(pending);
         const how = about.strict ? Translation.tr("Tap Allow on the card to confirm.") : Translation.tr("Tap Allow or Deny, or tap me and answer.");
         // A short sentence: the card has the detail, and reading a command aloud is no use.
-        Ai.speechService.speak(Translation.tr("I need your approval to %1. %2").arg(about.spoken).arg(how), "orb:approval-" + pending.callId);
+        TextToSpeech.speak(Translation.tr("I need your approval to %1. %2").arg(about.spoken).arg(how), "orb:approval-" + pending.callId);
         root.phase = "preparing";
     }
     function approvalAnswered(allow) {
         // The run carries on by itself: wait for it, then the answer is spoken as usual.
         root.phase = "thinking";
         if (capture.running) capture.signal(15);
-        if (Ai.speechService.speaking) Ai.speechService.stop();
+        if (TextToSpeech.speaking) TextToSpeech.stop();
     }
     /** 1 yes, -1 no, 0 neither. A "no" wins when both are heard. */
     function approvalVerdict(text) {
@@ -530,7 +530,12 @@ Scope {
         }
     }
     property var agentQueue: []
-    readonly property var nonLatin: /[\u0400-\u052f\u0590-\u08ff\u0900-\u0dff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/
+    // Scripts no local voice can say go to the cloud voice, which wants the whole reply. Arabic is
+    // spoken locally (and streamed) while the Phonon voice is installed and chosen.
+    readonly property bool arabicLocal: TextToSpeech.arabicReady && TextToSpeech.options.arabicEngine === "phonon"
+    readonly property var nonLatin: root.arabicLocal
+        ? /[\u0400-\u052f\u0590-\u05ff\u0900-\u0dff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/
+        : /[\u0400-\u052f\u0590-\u08ff\u0900-\u0dff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/
 
     // The instant-command settings, sent when the agent starts and whenever they change.
     readonly property string agentModel: root.quickIsClaude ? root.quickValue.replace(/^claude:/, "") : "haiku"
@@ -751,9 +756,9 @@ Scope {
         if (text.length === 0) return;
         if (text.length < root.fastSent) root.fastSent = 0;
         root.fastBuffer = text;
-        const before = Ai.speechService.streamOpen;
+        const before = TextToSpeech.streamOpen;
         root.drainSpeech(false);
-        if (Ai.speechService.streamOpen && !before) root.agentStreaming = true;
+        if (TextToSpeech.streamOpen && !before) root.agentStreaming = true;
     }
     Timer {
         interval: 250
@@ -761,13 +766,15 @@ Scope {
         running: root.active && root.route === "agent" && root.runId.length > 0 && root.toolRun.length === 0 && !root.typed
         onTriggered: root.agentStreamTick()
     }
+    // English-only mode never sends speech to the cloud voice.
+    readonly property var speechOptions: root.agentLanguage === "en" ? ({cloud: false}) : ({})
     function speakChunk(chunk) {
-        if (!Ai.speechService.streamOpen) {
-            if (!Ai.speechService.beginStream("orb:" + root.fastId)) return;
+        if (!TextToSpeech.streamOpen) {
+            if (!TextToSpeech.beginStream("orb:" + root.fastId, root.speechOptions)) return;
             root.phase = "preparing";
             root.speechRequested = Date.now();
         }
-        Ai.speechService.pushText(chunk);
+        TextToSpeech.pushText(chunk);
     }
     // A pattern-matched command that ran: the screen already shows the result (OSD, timer, app), so a
     // short chime says "done" in 0.14 s where a sentence takes 0.7 s to even start. Not when the
@@ -824,7 +831,7 @@ Scope {
             root.finishSpokenTurn(true);
             return;
         }
-        if (Ai.speechService.streamOpen) Ai.speechService.endStream();
+        if (TextToSpeech.streamOpen) TextToSpeech.endStream();
         else if (answer.length === 0) root.stop();
         else if (root.oneShot) {
             root.logTurn();
@@ -931,8 +938,8 @@ Scope {
                 report.posted = true;
             }
             if (!report.typed) {
-                if (root.active || Ai.speechService.speaking) return;
-                Ai.speechService.speak(report.note, "mediator-report");
+                if (root.active || TextToSpeech.speaking) return;
+                TextToSpeech.speak(report.note, "mediator-report");
             }
             root.mediatorReports = root.mediatorReports.slice(1);
         }
@@ -975,7 +982,7 @@ Scope {
             if (!result.accepted) root.fail(Translation.tr("The assistant could not continue this turn."));
             return;
         }
-        if (Ai.speechService.streamOpen) Ai.speechService.stop();
+        if (TextToSpeech.streamOpen) TextToSpeech.stop();
         root.askFull(text, !needsTools, needsTools);
     }
     Process {
@@ -1113,14 +1120,14 @@ Scope {
         interval: 1500; repeat: true
         onTriggered: {
             if (root.sessionAlertQueue.length === 0) { running = false; return; }
-            if (root.active || Ai.speechService.speaking) return;
+            if (root.active || TextToSpeech.speaking) return;
             const lines = root.sessionAlertQueue;
             root.sessionAlertQueue = [];
             running = false;
             // Never talk over music or a video.
             const mediaPlaying = MprisController.players.some(player => player.isPlaying);
             if (Config.options.ai.voice.sessionAlertsSpeak !== false && !mediaPlaying)
-                Ai.speechService.speak(lines.join(" "), "session-alert");
+                TextToSpeech.speak(lines.join(" "), "session-alert");
             else if (Config.options.ai.voice.sessionAlertsChime !== false)
                 Quickshell.execDetached(["pw-play", "--volume", "0.35", root.chimeFile]);
         }
@@ -1148,7 +1155,7 @@ Scope {
         root.runId = "";
         root.toolRun = "";
         if (stopFullRun) Ai.stopGeneration();
-        if (Ai.speechService.messageId.indexOf("orb:") === 0) Ai.speechService.stop();
+        if (TextToSpeech.messageId.indexOf("orb:") === 0) TextToSpeech.stop();
         root.phase = "idle";
         root.level = 0;
     }
@@ -1164,7 +1171,7 @@ Scope {
         if (AiCompanionUi.approval !== null && root.phase !== "listening") {
             // Answer the approval by voice: tap, then say yes or no. The conversation is one
             // chat orbit button away.
-            if (Ai.speechService.speaking) Ai.speechService.stop();
+            if (TextToSpeech.speaking) TextToSpeech.stop();
             root.phase = "starting";
             listenTimer.restart();
         } else if (root.state === "attention") {
@@ -1200,7 +1207,7 @@ Scope {
             root.fail(Ai.voiceService.unavailableReason());
             return;
         }
-        if (Ai.speechService.speaking || (root.oneShot && wake.running)) { listenTimer.restart(); return; }
+        if (TextToSpeech.speaking || (root.oneShot && wake.running)) { listenTimer.restart(); return; }
         if (capture.running || DictationService.recording || Ai.voiceService.state !== "idle") {
             root.fail("Another dictation is active. Finish it before speaking to the orb.");
             return;
@@ -1349,7 +1356,7 @@ Scope {
                 if (root.agentStreaming) {
                     root.drainSpeech(true);
                     root.agentStreaming = false;
-                    if (Ai.speechService.streamOpen) Ai.speechService.endStream();
+                    if (TextToSpeech.streamOpen) TextToSpeech.endStream();
                 }
                 root.fastBuffer = "";
                 root.fastSent = 0;
@@ -1359,25 +1366,25 @@ Scope {
             }
             root.runId = "";
             if (result.state !== "completed" || !message?.content) {
-                if (root.agentStreaming) { root.agentStreaming = false; Ai.speechService.stop(); }
+                if (root.agentStreaming) { root.agentStreaming = false; TextToSpeech.stop(); }
                 root.fail(message?.errorText ?? "The assistant could not answer. Open the sidebar for details.");
                 return;
             }
             root.timings = Object.assign({}, root.timings, {generationMs: Date.now()-root.generationStarted});
-            if (root.agentStreaming && Ai.speechService.streamOpen) {
+            if (root.agentStreaming && TextToSpeech.streamOpen) {
                 // Already speaking: say the rest of the reply and close the stream.
                 if (String(message.content).length < root.fastSent) root.fastSent = 0;
                 root.fastBuffer = String(message.content);
                 root.drainSpeech(true);
                 root.agentStreaming = false;
-                if (Ai.speechService.streamOpen) Ai.speechService.endStream();
+                if (TextToSpeech.streamOpen) TextToSpeech.endStream();
                 if (root.firstAudioAt > 0) root.logTurn();
                 return;
             }
             root.agentStreaming = false;
             root.phase = "preparing";
             root.speechRequested = Date.now();
-            Ai.speechService.speak(String(message.content), "orb:" + result.responseMessageId);
+            TextToSpeech.speak(String(message.content), "orb:" + result.responseMessageId);
         }
     }
     Connections {
@@ -1391,25 +1398,25 @@ Scope {
         }
     }
     Connections {
-        target: Ai.speechService
+        target: TextToSpeech
         function onPhaseChanged() {
-            if (root.active && Ai.speechService.messageId.startsWith("orb:")
-                    && Ai.speechService.phase === "speaking" && root.speechRequested > 0) {
+            if (root.active && TextToSpeech.messageId.startsWith("orb:")
+                    && TextToSpeech.phase === "speaking" && root.speechRequested > 0) {
                 root.firstAudioAt = Date.now();
                 root.timings = Object.assign({}, root.timings, {speechStartMs: root.firstAudioAt - root.speechRequested});
                 root.speechRequested = 0;
                 if (root.fastId.length === 0 && root.runId.length === 0)
                     root.logTurn();
             }
-            if (root.active && Ai.speechService.messageId.indexOf("orb:") === 0)
-                root.phase = Ai.speechService.phase || root.phase;
+            if (root.active && TextToSpeech.messageId.indexOf("orb:") === 0)
+                root.phase = TextToSpeech.phase || root.phase;
         }
         function onLevelChanged() {
-            if (Ai.speechService.messageId.indexOf("orb:") === 0) root.level = Ai.speechService.level;
+            if (TextToSpeech.messageId.indexOf("orb:") === 0) root.level = TextToSpeech.level;
         }
         function onFinished(ok) {
             if (!root.active || (root.phase !== "speaking" && root.phase !== "preparing")) return;
-            if (!ok) { root.logTurn("speech-error"); root.fail(Ai.speechService.errorText); }
+            if (!ok) { root.logTurn("speech-error"); root.fail(TextToSpeech.errorText); }
             else root.finishSpokenTurn();
         }
     }
@@ -1428,22 +1435,16 @@ Scope {
             if (Ai.voiceService.activeSurface === "orb-shortcut") Ai.voiceService.cancel();
         }
     }
-    // The orb's helper daemons (warm Kokoro voice, private ydotoold) are started by the shell, not by
-    // systemd. The script only starts what is not running, so this also revives a crashed one.
-    // The Kokoro model is ~440 MiB of resident and swapped memory, so it is held only while the orb
-    // can be heard: a hidden orb stops it after a grace period instead of paying for it all day.
-    readonly property bool voiceWanted: (root.orbEnabled && AiCompanionUi.saved.visible) || root.active || Ai.speechService.speaking
+    // The orb's private input helper (ydotoold) is started by the shell, not by systemd; the script
+    // only starts what is not running, so this also revives a crashed one. The voices are not the
+    // orb's: they belong to TextToSpeech, which the orb asks to keep the English one warm while the orb
+    // can be heard (it is ~440 MiB, so a hidden orb lets it go after a grace period).
+    readonly property bool voiceWanted: (root.orbEnabled && AiCompanionUi.saved.visible) || root.active
+    onVoiceWantedChanged: TextToSpeech.hold("orb", root.voiceWanted)
     Timer {
         interval: 60000; repeat: true; triggeredOnStart: true
-        running: root.voiceWanted
+        running: root.voiceWanted || TextToSpeech.speaking
         onTriggered: Quickshell.execDetached([Directories.scriptPath + "/ai/ensure_daemons.sh"])
-    }
-    // Hiding the orb does not throw the model away at once: a short grace period covers a quick
-    // hide-and-show, and speech in progress keeps voiceWanted true so nothing is cut off.
-    Timer {
-        interval: 90000
-        running: !root.voiceWanted
-        onTriggered: Quickshell.execDetached([Directories.scriptPath + "/ai/ensure_daemons.sh", "stop-voice"])
     }
     // ── Wake word ────────────────────────────────────────────────────────────────
     // The detector owns the microphone only while the orb is idle; a session, the lock screen,
@@ -1451,7 +1452,7 @@ Scope {
     // stops it too: closed means the microphone is off, not silently listening.
     readonly property bool wakeWanted: root.orbEnabled && (Config.options.ai.voice.wakeWord ?? false)
         && !root.shortcutListening && !root.active && root.phase === "idle" && !GlobalStates.screenLocked
-        && !Ai.speechService.speaking && Ai.voiceService.state === "idle"
+        && !TextToSpeech.speaking && Ai.voiceService.state === "idle"
         && !DictationService.recording
         && AiCompanionUi.saved.visible
     property string wakeError: ""
@@ -1460,6 +1461,7 @@ Scope {
         else { wakeRestart.stop(); wakeRetry.stop(); if (wake.running) wake.signal(15); }
     }
     Component.onCompleted: {
+        TextToSpeech.hold("orb", root.voiceWanted);
         root.metricsCommand("scrub");
         if (root.wakeWanted) wakeRestart.restart();
     }
@@ -1519,6 +1521,6 @@ Scope {
         if (wake.running) wake.signal(15);
         if (capture.running) capture.signal(15);
         if (Ai.voiceService.activeSurface === "orb") Ai.voiceService.cancel();
-        if (Ai.speechService.messageId.indexOf("orb:") === 0) Ai.speechService.stop();
+        if (TextToSpeech.messageId.indexOf("orb:") === 0) TextToSpeech.stop();
     }
 }

@@ -267,6 +267,14 @@ Singleton {
             "aliases": ["Speech to text", "Voice typing", "Voxtype", "Whisper", "Transcription", "Dictate", "Hex", "Parakeet", "Vocabulary", "Microphone"]
         },
         {
+            "id": "speech",
+            "name": "Text to Speech",
+            "icon": "record_voice_over",
+            "component": "modules/settings/configs/SpeechConfig.qml",
+            "subPages": [],
+            "aliases": ["TTS", "Read aloud", "Voice", "Speak", "Kokoro", "Phonon", "Arabic voice", "Edge TTS", "Speech output", "Narration"]
+        },
+        {
             "id": "cheatSheet",
             // A keyboard-shortcut reference, on a device with no keyboard.
             "families": ["ii"],
@@ -547,7 +555,7 @@ Singleton {
         {
             "id": "tools",
             "name": "Tools",
-            "pageIds": ["launcher", "dictation", "screenCapture", "notifications", "overlays", "cheatSheet"]
+            "pageIds": ["launcher", "dictation", "speech", "screenCapture", "notifications", "overlays", "cheatSheet"]
         },
         {
             "id": "servicesIntegrations",
