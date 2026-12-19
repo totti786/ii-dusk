@@ -9,8 +9,10 @@
         dictionary, synonyms, definitions, examples). Other engines only fill
         `translation`.
     translator.py speak LANGUAGE_CODE TEXT
-        Downloads Google's text-to-speech for TEXT and replaces itself with an
-        audio player, so killing this process stops the audio.
+        English and Arabic use the shell's local voices (scripts/speech) when they are
+        installed; anything else, or a local failure, downloads Google's text-to-speech
+        and replaces itself with an audio player. Either way, killing this process
+        stops the audio.
 
 Every failure is reported as {"ok": false, "error": "…"} on stdout with a non-zero
 exit, so the shell can show it instead of guessing.
@@ -262,7 +264,29 @@ def tts_chunks(text, limit=190):
     return chunks
 
 
+def speak_locally(language, text):
+    """True when the shell's own voice spoke it. Only English (Kokoro) and Arabic (Phonon) have local
+    voices; the text is never sent anywhere. False means: nothing local fits, use Google."""
+    base = language.replace("_", "-").split("-")[0].lower()
+    if base not in ("en", "ar") or len(text) > 4000:
+        return False
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "speech"))
+        import speak as local
+        engine = "kokoro" if base == "en" else "phonon"
+        if base == "ar" and local.speech_settings().get("arabicEngine") != "phonon":
+            return False
+        if not local.installed(engine):
+            return False
+        local.speak({"text": text, "backend": engine})
+        return True
+    except Exception:  # daemon missing, model failed to load…
+        return False
+
+
 def speak(language, text):
+    if speak_locally(language, text):
+        sys.exit(0)
     chunks = tts_chunks(text)
     if not chunks:
         fail("empty")
