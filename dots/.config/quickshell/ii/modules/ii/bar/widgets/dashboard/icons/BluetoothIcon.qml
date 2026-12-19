@@ -14,6 +14,10 @@ import qs.modules.common
 AnimatedIcon {
     id: root
 
+    // Measured from a render (stroke included).
+    inkLeft: root.connected ? 1.55 : 5.45
+    inkRight: root.connected ? 22.9 : 18.55
+
     cueChannel: "bluetooth"
 
     /** A device is connected: the two indicator dots stay parked on the sides,

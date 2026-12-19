@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Layouts
 import Quickshell
 import qs
 import qs.services
@@ -75,7 +76,7 @@ ExpressiveCardWidget {
         }
     }
 
-    // ── Header: glyph, name, count, clear ──
+    // ── Header: glyph, name, count, phone toggle, clear ──
     Item {
         id: header
         x: root.sideBySide ? deckBlock.x + deckBlock.width + 12 : root.padding
@@ -87,69 +88,107 @@ ExpressiveCardWidget {
             animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
         }
 
-        MaterialShape {
-            id: glyphShape
-            anchors.verticalCenter: parent.verticalCenter
-            width: 36
-            height: 36
-            shape: MaterialShape.Shape.Cookie7Sided
-            color: root.cardScheme.pillFillColor
-        }
-        MaterialSymbol {
-            anchors.centerIn: glyphShape
-            text: "shelves"
-            iconSize: 20
-            fill: 1
-            color: root.cardScheme.textColorOnPillFill
-        }
+        RowLayout {
+            anchors.fill: parent
+            spacing: 6
 
-        StyledText {
-            id: titleText
-            anchors.left: glyphShape.right
-            anchors.leftMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            text: Translation.tr("Shelf")
-            color: root.cardScheme.textColorOnBg
-            font.family: Appearance.font.family.main
-            font.pixelSize: Appearance.font.pixelSize.larger
-            font.variableAxes: ({ "wght": 700, "wdth": 100, "ROND": 100 })
-        }
+            Item {
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignVCenter
 
-        Rectangle {
-            visible: root.count > 0
-            anchors.left: titleText.right
-            anchors.leftMargin: 6
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(height, countText.implicitWidth + 14)
-            height: 22
-            radius: root.pill(height)
-            color: root.cardScheme.accentColor
+                MaterialShape {
+                    id: glyphShape
+                    anchors.fill: parent
+                    shape: MaterialShape.Shape.Cookie7Sided
+                    color: root.cardScheme.pillFillColor
+                }
+                MaterialSymbol {
+                    anchors.centerIn: glyphShape
+                    text: "shelves"
+                    iconSize: 20
+                    fill: 1
+                    color: root.cardScheme.textColorOnPillFill
+                }
+            }
 
             StyledText {
-                id: countText
-                anchors.centerIn: parent
-                text: String(root.count)
-                color: root.cardScheme.onAccentColor
+                id: titleText
+                Layout.leftMargin: 2
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+                Layout.alignment: Qt.AlignVCenter
+                elide: Text.ElideRight
+                text: Translation.tr("Shelf")
+                color: root.cardScheme.textColorOnBg
                 font.family: Appearance.font.family.main
-                font.pixelSize: Appearance.font.pixelSize.smaller
-                font.variableAxes: ({ "wght": 750, "wdth": 100, "ROND": 100 })
+                font.pixelSize: Appearance.font.pixelSize.larger
+                font.variableAxes: ({ "wght": 700, "wdth": 100, "ROND": 100 })
             }
-        }
 
-        WidgetButton {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: root.count > 0
-            width: 36
-            height: 36
-            symbol: "clear_all"
-            symbolSize: 20
-            colFill: root.cardScheme.pillBgColor
-            colContent: root.cardScheme.textColorOnBg
-            onClicked: if (root.actionsEnabled) FileShelf.clear()
+            Rectangle {
+                id: countBadge
+                visible: root.count > 0
+                Layout.preferredWidth: Math.max(height, countText.implicitWidth + 14)
+                Layout.preferredHeight: 22
+                Layout.alignment: Qt.AlignVCenter
+                radius: root.pill(height)
+                color: root.cardScheme.accentColor
 
-            StyledToolTip {
-                text: Translation.tr("Clear shelf")
+                StyledText {
+                    id: countText
+                    anchors.centerIn: parent
+                    text: String(root.count)
+                    color: root.cardScheme.onAccentColor
+                    font.family: Appearance.font.family.main
+                    font.pixelSize: Appearance.font.pixelSize.smaller
+                    font.variableAxes: ({ "wght": 750, "wdth": 100, "ROND": 100 })
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+            }
+
+            WidgetButton {
+                id: phoneToggleBtn
+                visible: FileShelf.phoneAvailable
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignVCenter
+                symbol: FileShelf.phoneEnabled ? "smartphone" : "mobile_off"
+                symbolFilled: FileShelf.phoneEnabled
+                symbolSize: 18
+                restRadius: FileShelf.phoneEnabled ? Appearance.rounding.small : width / 2
+                colFill: FileShelf.phoneEnabled ? root.cardScheme.accentColor : root.cardScheme.pillBgColor
+                colContent: FileShelf.phoneEnabled ? root.cardScheme.onAccentColor : root.cardScheme.subtextColorOnBg
+                onClicked: if (root.actionsEnabled) FileShelf.togglePhoneEnabled()
+
+                Behavior on restRadius {
+                    animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
+                }
+
+                StyledToolTip {
+                    text: FileShelf.phoneEnabled
+                        ? Translation.tr("Phone media: on (click to hide)")
+                        : Translation.tr("Phone media: off (click to show)")
+                }
+            }
+
+            WidgetButton {
+                visible: root.count > 0
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                Layout.alignment: Qt.AlignVCenter
+                symbol: "clear_all"
+                symbolSize: 20
+                colFill: root.cardScheme.pillBgColor
+                colContent: root.cardScheme.textColorOnBg
+                onClicked: if (root.actionsEnabled) FileShelf.clear()
+
+                StyledToolTip {
+                    text: Translation.tr("Clear shelf")
+                }
             }
         }
     }

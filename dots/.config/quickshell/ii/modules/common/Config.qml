@@ -3277,7 +3277,7 @@ Singleton {
                 // Do Not Disturb both ways: the shell's own (and chosen modes) silence the
                 // phone; the phone's turns on the shell's, or a mode.
                 property JsonObject dnd: JsonObject {
-                    property bool enable: true
+                    property bool enable: false
                     property bool phoneFollowsShell: true
                     // Modes that also silence the phone while active.
                     property list<string> modes: []
@@ -6762,6 +6762,10 @@ Singleton {
                 }
 
                 property int barGroupStyle: 2 // 0: Pills | 1: Island | 2: Transparent (or maybe line-separated in the future)
+                // The gap between bar widgets, px. Every widget keeps the same small
+                // inset on its sides (BarWidgetRegistry.widgetInset), so this is the
+                // one number that sets the rhythm.
+                property int widgetSpacing: 8
                 property string topLeftIcon: "google-gemini" // Options: "distro" or any icon name in ~/.config/quickshell/ii/assets/icons
                 property bool useMaterialSymbolForTopLeftIcon: false
                 property int barBackgroundStyle: 0 // 0: Transparent | 1: Visible | 2: Adaptive
@@ -7028,6 +7032,12 @@ Singleton {
                         property string currentGap: "onswitch" // Gap on the current workspace: "onswitch" | "immediate" | "never"
                         property int delay: 600 // ms of quiet before an automatic close fires
                     }
+
+                    // Home workspaces (services/WorkspaceHomes.qml): every window of a home's apps opens on
+                    // its workspace. Each item: { apps: [{ name, icon, windowClass }], slot: 1, screen: "",
+                    // modes: [modeId], enabled: true }. `slot` counts from the screen's first workspace
+                    // when the workspace map is on; empty `modes` means always.
+                    property list<var> homes: []
                 }
                 property JsonObject weather: JsonObject {
                     property bool enable: false
@@ -7059,6 +7069,9 @@ Singleton {
                     // bar showing through it.
                     property string orbVariant: "filled" // filled | outline
                     property string sculptVariant: "tile" // Sculpt style: tile | chip | cluster
+                    // Default style: the gap between indicators, in px, measured
+                    // between what each glyph draws rather than between its boxes.
+                    property int iconSpacing: 8
                     property bool showCaffeine: true
                     property bool showVolume: false
                     property bool showMic: true
@@ -7140,6 +7153,7 @@ Singleton {
                     property string colorMode: "primary"
                     property string sculptVariant: "ring" // Sculpt style: card | ring | badge
                     property bool sculptShowName: true // Sculpt card/badge: the device's name
+                    property bool showName: false // Default style: the device's name in place of the percentage
                 }
                 property JsonObject power: JsonObject {
                     property string colorMode: "primary"
@@ -8109,6 +8123,16 @@ Singleton {
             property JsonObject galleryApp: JsonObject {
                 property bool enable: true
                 // Default: open as a centered floating window (1240x780).
+                property bool openFloating: true
+            }
+
+            /**
+             * Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
+             * QtMultimedia's FFmpeg backend and capture buffers never cost memory in the shell.
+             * Preferences live in `${Directories.appsState}/camera.json`.
+             */
+            property JsonObject cameraApp: JsonObject {
+                property bool enable: true
                 property bool openFloating: true
             }
 

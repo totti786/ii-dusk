@@ -252,6 +252,12 @@ MODES_PATHS = (
     "modes",
 )
 
+# Home workspaces move the importer's windows onto workspaces picked for the
+# author's apps, and name Modes that only exist on the author's machine.
+WORKSPACE_HOMES_PATHS = (
+    "bar.workspaces.homes",
+)
+
 # The Clock app and its shared time/alarm/timer/pomodoro/world-clock settings.
 # Bedtime (including intrusive mode's forced shutdown), alarms, reminders,
 # timers, world clocks and clock format belong to the user, not a theme.
@@ -263,7 +269,7 @@ CLOCK_PATHS = (
 # Everything merge() hands back to the importer.
 LOCAL_ONLY_PATHS = (
     MONITOR_BINDING_PATHS + PERSONAL_PATHS + LOCAL_FOLDER_PATHS + LOCAL_PREFERENCE_PATHS
-    + SCREEN_TIME_PATHS + MODES_PATHS + CLOCK_PATHS
+    + SCREEN_TIME_PATHS + MODES_PATHS + WORKSPACE_HOMES_PATHS + CLOCK_PATHS
 )
 # The shell keeps a durable mirror of every path here (plus the dock/search
 # keys above and the blacklisted root sections) in
@@ -1381,6 +1387,7 @@ def sanitize_data(data, home_dir, snapshot=False):
     # dropped rather than blanked so that applying the preset falls through to
     # whatever the importer already had.
     strip_paths(data, PERSONAL_PATHS)
+    strip_paths(data, WORKSPACE_HOMES_PATHS)
 
     if 'appearance' in data and isinstance(data['appearance'], dict):
         icons = data['appearance'].get('icons')

@@ -14,6 +14,10 @@ import qs.modules.common
 AnimatedIcon {
     id: root
 
+    // Measured from a render (stroke included).
+    inkLeft: 2
+    inkRight: 22
+
     cueChannel: "vpn"
     stroke: 2.1
 

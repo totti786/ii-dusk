@@ -733,13 +733,24 @@ Item {
                 .replace(/:22$/, scheme === "sftp" ? "" : ":22");
             return `${scheme}://${strippedPort}`;
         };
+        // A saved server the user named keeps that name once it is mounted too.
+        const savedByKey = {};
+        const savedList = root.store?.savedServers ?? [];
+        for (let k = 0; k < savedList.length; k++) {
+            const srv = savedList[k];
+            if (srv && srv.uri)
+                savedByKey[serverKey(srv.uri)] = srv;
+        }
         for (let i = 0; i < list.length; i++) {
             const r = list[i];
             if (r.type !== "network" && r.type !== "cloud")
                 continue;
             if (root._isIiPhone(r))
                 continue;
-            const lbl = String(r.label ?? r.mount);
+            const savedMatch = r.uri ? savedByKey[serverKey(r.uri)] : null;
+            const lbl = (savedMatch && savedMatch.renamed && savedMatch.label)
+                ? String(savedMatch.label) : String(r.label ?? r.mount);
+            seenMounts[String(r.mount)] = true;
             if (r.uri)
                 seenUris[serverKey(r.uri)] = true;
             out.push({
@@ -751,7 +762,8 @@ Item {
                 trailingClickable: true,
                 trailingTooltip: Translation.tr("Unmount"),
                 ejectMount: String(r.mount),
-                rcloneUnmount: (FileManagerService.rcloneRemotes ?? []).some(c => c.mounted && c.mount === r.mount) ? String(r.mount) : ""
+                rcloneUnmount: (FileManagerService.rcloneRemotes ?? []).some(c => c.mounted && c.mount === r.mount) ? String(r.mount) : "",
+                serverUri: (r.type === "network" && r.uri) ? String(savedMatch ? savedMatch.uri : r.uri) : ""
             });
         }
         // Pinned saved network servers (SMB / SFTP / FTP / FTPS)
@@ -1150,6 +1162,17 @@ Item {
         } else if (group?.id) {
             items.push({ icon: "visibility_off", text: Translation.tr("Hide from sidebar"),
                 run: () => root.store.toggleSideRow(String(group.id), String(row.key ?? "")) });
+        }
+        const serverUri = String(row.savedServer?.uri ?? row.serverUri ?? "");
+        if (serverUri.length > 0) {
+            items.push({ icon: "edit", text: Translation.tr("Rename server…"),
+                run: () => {
+                    const known = (root.store.savedServers ?? []).some(srv => srv && srv.uri === serverUri);
+                    if (!known)
+                        root.store.renameSavedServer(serverUri, "");
+                    root.store.renamingServerUri = serverUri;
+                    root.store.connectServerOpen = true;
+                } });
         }
         items.push({ icon: "tune", text: Translation.tr("Customize sidebar…"),
             run: () => root.store.setSideEdit(true) });

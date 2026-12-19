@@ -229,7 +229,7 @@ ContentPage {
             badgeText: notesBindRow ? activeKeyLabel : ""
             textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
             textOff: Translation.tr("Not bound. Enable to bind Super + Alt + N to open the standalone Notes app.")
-            checked: notesBindRow !== null
+            switchOn: notesBindRow !== null
             onRequested: wanted => {
                 if (wanted) {
                     HyprlandBinds.saveBind(
@@ -259,11 +259,13 @@ ContentPage {
                 return mods.concat([String(calculatorBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
             }
 
-            icon: "calculate"
-            title: Translation.tr("Calculator app shortcut")
+            buttonIcon: "calculate"
+            text: Translation.tr("Calculator app shortcut")
+            alwaysExplain: true
+            badgeText: calculatorBindRow ? activeKeyLabel : ""
             textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
             textOff: Translation.tr("Not bound. Enable to bind Super + Alt + K to toggle the standalone Calculator app.")
-            checked: calculatorBindRow !== null
+            switchOn: calculatorBindRow !== null
             onRequested: wanted => {
                 if (wanted) {
                     HyprlandBinds.saveBind(
@@ -293,11 +295,13 @@ ContentPage {
                 return mods.concat([String(weatherBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
             }
 
-            icon: "partly_cloudy_day"
-            title: Translation.tr("Weather app shortcut")
+            buttonIcon: "partly_cloudy_day"
+            text: Translation.tr("Weather app shortcut")
+            alwaysExplain: true
+            badgeText: weatherBindRow ? activeKeyLabel : ""
             textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
             textOff: Translation.tr("Not bound. Enable to bind Super + Alt + W to toggle the standalone Weather app.")
-            checked: weatherBindRow !== null
+            switchOn: weatherBindRow !== null
             onRequested: wanted => {
                 if (wanted) {
                     HyprlandBinds.saveBind(
@@ -464,6 +468,46 @@ ContentPage {
                     );
                 } else {
                     const existing = galleryBindRow;
+                    if (!existing)
+                        return;
+                    const id = existing.id || HyprlandBinds.bindId(existing.mods ?? [], existing.key ?? "");
+                    if (HyprlandBinds.managedBind(id)) {
+                        HyprlandBinds.removeBind(id);
+                    } else {
+                        HyprlandBinds.releaseOnly(id, HyprlandBinds.comboSource(existing.mods ?? [], existing.key ?? ""));
+                    }
+                }
+            }
+        }
+
+        HyprToggle {
+            readonly property string cameraBindId: HyprlandBinds.bindId(["SUPER", "ALT"], "V")
+            readonly property var cameraBindRow: HyprlandBinds.effective.find(row => row.kind === "bind"
+                && String(row.action ?? "").includes("quickshell:cameraOpen")) ?? null
+            readonly property string activeKeyLabel: {
+                if (!cameraBindRow)
+                    return "Super + Alt + V";
+                const mods = Array.from(cameraBindRow.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                return mods.concat([String(cameraBindRow.key ?? "").toUpperCase()]).filter(Boolean).join(" + ");
+            }
+
+            buttonIcon: "photo_camera"
+            text: Translation.tr("Open Camera shortcut")
+            alwaysExplain: true
+            badgeText: cameraBindRow ? activeKeyLabel : ""
+            textOn: Translation.tr("Bound to %1 in custom/keybinds.lua. Click Apply in the corner to save.").arg(activeKeyLabel)
+            textOff: Translation.tr("One-click bind for Super + Alt + V to open the standalone Camera app.")
+            switchOn: cameraBindRow !== null
+            onRequested: wanted => {
+                if (wanted) {
+                    HyprlandBinds.saveBind(
+                        cameraBindId,
+                        "SUPER + ALT + V",
+                        HyprlandBinds.buildAction("global", "quickshell:cameraOpen"),
+                        { description: "Shell: Open Camera" }
+                    );
+                } else {
+                    const existing = cameraBindRow;
                     if (!existing)
                         return;
                     const id = existing.id || HyprlandBinds.bindId(existing.mods ?? [], existing.key ?? "");

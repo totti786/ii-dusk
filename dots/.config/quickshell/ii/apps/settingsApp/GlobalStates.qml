@@ -234,6 +234,10 @@ Singleton {
         root._shellIpc(["texteditor", "open", target]);
     }
 
+    function openCameraApp(): void {
+        root._shellIpc(["camera", "open"]);
+    }
+
     function openCalculatorApp(page = ""): void {
         const p = String(page ?? "");
         root._shellIpc(p ? ["calculatorApp", "openPage", p] : ["calculatorApp", "open"]);

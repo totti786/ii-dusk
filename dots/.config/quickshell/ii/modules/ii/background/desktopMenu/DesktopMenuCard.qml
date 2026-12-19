@@ -242,7 +242,7 @@ Item {
             "id": "icons",
             "shown": root.hasIcons,
             "symbol": DesktopShortcuts.hidden ? "visibility_off" : "grid_view",
-            "title": Translation.tr("Desktop icons"),
+            "title": Translation.tr("Icons & widgets"),
             "submenu": true
         },
         {
