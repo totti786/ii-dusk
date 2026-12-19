@@ -44,7 +44,8 @@ Singleton {
             const cached = root._getCachedNotifications(root.activeDeviceId)
             if (cached.length > 0) root.notifications = cached
         }
-    root._probeAdbDeviceName()
+        // The adb serial follows the active device; the name probe runs after it.
+        root._checkWirelessAdbLink()
         root._pickMdnsHost()
     }
 
@@ -63,6 +64,13 @@ Singleton {
 
     function _isIi(devId) {
         return String(devId ?? "").startsWith("iitools:")
+    }
+    /** The active ii tools phone's model as adb writes it, letters and digits only. */
+    readonly property string _activeAdbModel: {
+        if (!root._isIi(root.activeDeviceId)) return ""
+        const id = root.activeDeviceId.substring("iitools:".length)
+        const peer = IiLinkService.peers.find(p => p.id === id)
+        return String(peer?.model ?? "").replace(/[^A-Za-z0-9]/g, "").toLowerCase()
     }
     readonly property var activeDevice: root._findDevice(root.activeDeviceId)
 
@@ -133,6 +141,9 @@ Singleton {
     /** What the UI should call the active device: its own name when ADB
      *  could supply one, the KDE Connect model string otherwise. */
     readonly property string activeDeviceDisplayName: {
+        // ii tools already reports the name the user gave the phone.
+        if (root._isIi(root.activeDeviceId) && root.activeDevice)
+            return root.activeDevice.name
         if (root.activeDeviceId !== "" && root._adbDeviceNameFor === root.activeDeviceId
             && root.adbDeviceName !== "")
             return root.adbDeviceName
@@ -1687,6 +1698,7 @@ Singleton {
                     + "if [ -n \"$IP\" ]; then echo \"MDNS:$IP\"; else IP=" + fb + "; fi; "
                 : "IP=''; "
             return ["bash", "-c",
+                "echo \"GEN:" + root._adbProbeGen + "\"; " +
                 "if ! command -v adb >/dev/null 2>&1; then exit 1; fi; " +
                 // With ADB_TCP_KEEPALIVE_INTERVAL=60 (hypr env.lua) the kernel
                 // needs ~10 min to give up on a phone that dropped off Wi-Fi,
@@ -1721,7 +1733,9 @@ Singleton {
                 // An external keeper may hold the pinned port too: it still
                 // outranks a TLS port that dies with the next adbd restart.
                 (keep ? "" : "PINOK=$(adb devices | awk '$2==\"device\" && $1 ~ /:5555$/ {print $1}' | head -n1); ") +
-                "SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | grep -v ':' | head -n1); " +
+                // With several phones attached, the active one is found by its model, USB first.
+                "SERIAL=$(adb devices -l | awk -v w=" + root._shellQuote(root._activeAdbModel) + " 'w != \"\" && $2==\"device\" { m = \"\"; u = 0; for (i = 3; i <= NF; i++) { if ($i ~ /^model:/) { m = tolower(substr($i, 7)); gsub(/[^a-z0-9]/, \"\", m) } if ($i ~ /^usb:/) u = 1 } if (m != w) next; if (u) { usb = $1; exit } if (net == \"\") net = $1 } END { print (usb != \"\" ? usb : net) }'); " +
+                "if [ -z \"$SERIAL\" ]; then SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | grep -v ':' | head -n1); fi; " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=\"$PINOK\"; fi; " +
                 "if [ -z \"$SERIAL\" ]; then SERIAL=$(adb devices | awk '$2==\"device\" {print $1}' | head -n1); fi; " +
                 "echo \"COUNT:$(adb devices | awk '$2==\"device\"' | wc -l)\"; " +
@@ -1730,8 +1744,9 @@ Singleton {
         }
         stdout: StdioCollector {
             onStreamFinished: {
-                if (root._adbProbeRestarting) return
                 const lines = this.text.split("\n")
+                // A superseded run still finishes later, with the previous phone's state.
+                if (lines[0].trim() !== "GEN:" + root._adbProbeGen) return
                 let serial = ""
                 let mdns = ""
                 let pinned = ""
@@ -1751,29 +1766,25 @@ Singleton {
                 // freshly discovered mDNS host.
                 root.resolvedAdbSerial = serial
                 if (mdns.indexOf(":") > 0) root.mdnsWirelessHost = mdns
+                // The probe exits 0 exactly when it prints a serial.
+                const now = serial !== ""
+                if (now !== root.adbReachable) {
+                    root.adbReachable = now
+                    if (root.stateChanged) root.stateChanged()
+                }
+                if (now && root._adbDeviceNameFor !== root.activeDeviceId) root._probeAdbDeviceName()
+                root._flushAdbTargetCallbacks()
             }
-        }
-        onExited: (code, status) => {
-            if (root._adbProbeRestarting) return
-            const now = (code === 0)
-            if (now !== root.adbReachable) {
-                root.adbReachable = now
-                if (root.stateChanged) root.stateChanged()
-            }
-            root._flushAdbTargetCallbacks()
         }
     }
 
-    /** True while _probeAdb() is tearing the previous run down. Toggling
-     *  `running` off on a live Process emits exited/streamFinished right
-     *  there, and acting on that would flush pending withAdbTarget callbacks
-     *  with the state we are about to refresh. */
-    property bool _adbProbeRestarting: false
+    /** Bumped by every _probeAdb(); the probe echoes it so the output of a
+     *  killed run is told apart from the current one. */
+    property int _adbProbeGen: 0
 
     function _probeAdb() {
-        root._adbProbeRestarting = true
+        root._adbProbeGen++
         adbProbeProc.running = false
-        root._adbProbeRestarting = false
         adbProbeProc.running = true
     }
 
@@ -1793,6 +1804,23 @@ Singleton {
         root._probeAdb()
     }
 
+    function _sanitizeAdbDeviceName(raw) {
+        const text = String(raw ?? "").trim()
+        // Devices that never had the setting written answer "null".
+        if (text === "" || text === "null" || text === "undefined")
+            return ""
+        // Real device names are a single short line; stack traces (e.g.
+        // "Error while accessing settings provider\njava.lang.NullPointerException...")
+        // and shell diagnostics are multi-line or carry error markers.
+        if (/[\r\n]/.test(text) || text.length > 64)
+            return ""
+        if (/^(error|failure|exception|java\.|cmd:|sh:|\/system\/bin\/|adb:)/i.test(text))
+            return ""
+        if (/\b(error while accessing settings provider|exception|nullpointerexception|securityexception|permission denied|can't find service|not found)\b/i.test(text))
+            return ""
+        return text
+    }
+
     // KDE Connect only ever hands out the marketing model, so the phone's
     // real name has to come from Android itself.
     Process {
@@ -1800,19 +1828,19 @@ Singleton {
         running: false
         command: ["adb"].concat(root.adbTargetArgs())
             .concat(["shell", "settings", "get", "global", "device_name"])
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const name = this.text.trim()
-                // Devices that never had the setting written answer "null".
-                if (name === "" || name === "null") return
-                root.adbDeviceName = name
-                root._adbDeviceNameFor = root._adbDeviceNameTarget
-            }
+        stdout: StdioCollector { id: adbDeviceNameOut }
+        onExited: (code, status) => {
+            if (code !== 0) return
+            const name = root._sanitizeAdbDeviceName(adbDeviceNameOut.text)
+            if (name === "") return
+            root.adbDeviceName = name
+            root._adbDeviceNameFor = root._adbDeviceNameTarget
         }
     }
 
     function _probeAdbDeviceName() {
-        if (!root.adbReachable || root.activeDeviceId === "") return
+        // ii tools names the phone itself.
+        if (!root.adbReachable || root.activeDeviceId === "" || root._isIi(root.activeDeviceId)) return
         root._adbDeviceNameTarget = root.activeDeviceId
         adbDeviceNameProc.running = false
         adbDeviceNameProc.running = true

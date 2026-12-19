@@ -1,5 +1,6 @@
 import qs.modules.common
 import qs.modules.common.functions
+import qs.services
 import Qt5Compat.GraphicalEffects
 import QtQuick
 import Quickshell
@@ -31,6 +32,22 @@ MaterialShape { // App icon
     // Glyph names are short lowercase identifiers; paths, URLs and dotted names never are.
     readonly property bool imageIsGlyph: themedImageName !== "" && themedImageName.length <= 40
         && /^[a-z0-9_]+$/.test(themedImageName) && Quickshell.iconPath(themedImageName, true) === ""
+    // A phone app's icon file lands after its first notification; image://icon would cache
+    // image-missing for that path for the shell's life, a file:// URL reloads by revision.
+    readonly property bool appIconFromPhone: appIcon.startsWith(`${IiLinkService.iconDir}/`)
+    property int appIconRevision: 0
+    readonly property string appIconSource: appIconFromPhone
+        ? `file://${appIcon}?v=${appIconRevision}`
+        : Quickshell.iconPath(appIcon, "image-missing")
+
+    Connections {
+        target: IiLinkService
+        enabled: root.appIconFromPhone
+        function onAppIconReady(pkg, path) {
+            if (path === root.appIcon)
+                root.appIconRevision++;
+        }
+    }
 
     implicitSize: 38 * scale
     property list<var> urgentShapes: [MaterialShape.Shape.VerySunny, MaterialShape.Shape.SoftBurst,]
@@ -64,7 +81,7 @@ MaterialShape { // App icon
             id: appIconImage
             implicitSize: root.appIconSize
             asynchronous: false
-            source: Quickshell.iconPath(root.appIcon, "image-missing")
+            source: root.appIconSource
         }
     }
     Loader {
@@ -106,7 +123,7 @@ MaterialShape { // App icon
                 sourceComponent: IconImage {
                     implicitSize: root.smallAppIconSize
                     asynchronous: false
-                    source: Quickshell.iconPath(root.appIcon, "image-missing")
+                    source: root.appIconSource
                 }
             }
         }
