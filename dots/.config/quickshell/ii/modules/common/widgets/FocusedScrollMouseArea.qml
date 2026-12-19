@@ -25,11 +25,27 @@ MouseArea { // Right side | scroll to change volume
         root.trackingScroll = false;
     }
 
+    // Touchpads send many small deltas; mouse wheels send 120 per notch.
+    // Fire one step per 120 accumulated units so both feel the same.
+    property real wheelAccum: 0
+    readonly property real wheelStep: 120
+
     onWheel: event => {
-        if (event.angleDelta.y < 0)
-            root.scrollDown(event.angleDelta.y);
-        else if (event.angleDelta.y > 0)
-            root.scrollUp(event.angleDelta.y);
+        const dy = event.angleDelta.y;
+        if (dy !== 0) {
+            // Direction change resets the accumulator
+            if (root.wheelAccum * dy < 0)
+                root.wheelAccum = 0;
+            root.wheelAccum += dy;
+            while (root.wheelAccum <= -root.wheelStep) {
+                root.wheelAccum += root.wheelStep;
+                root.scrollDown(-root.wheelStep);
+            }
+            while (root.wheelAccum >= root.wheelStep) {
+                root.wheelAccum -= root.wheelStep;
+                root.scrollUp(root.wheelStep);
+            }
+        }
         // Store the mouse position and start tracking
         root.lastScrollX = event.x;
         root.lastScrollY = event.y;
