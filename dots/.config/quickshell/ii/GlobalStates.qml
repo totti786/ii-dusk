@@ -464,11 +464,12 @@ Singleton {
         root.fileManagerOpen = true;
     }
 
-    /// The Camera app window.
+    /// The in-shell Camera window (modules/ii/camera), no longer opened by default.
     property bool cameraOpen: false
 
+    /// Opens the standalone Camera app (upstream's), which every entry point now uses.
     function openCameraApp(): void {
-        root.cameraOpen = true;
+        root.openStandaloneCameraApp();
     }
 
     /// The Wikipedia app window.

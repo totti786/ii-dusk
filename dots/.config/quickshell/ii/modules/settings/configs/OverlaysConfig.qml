@@ -701,7 +701,7 @@ Item {
                 customLogoSource: `file://${overlaysConfigRoot.cameraGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
                 customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-camera.svg")}`
                 shape: MaterialShape.Shape.Cookie4Sided
-                title: Translation.tr("Camera (standalone)")
+                title: Translation.tr("Camera")
                 summary: Translation.tr("V4L2 camera with live preview, photos and video with audio. Runs in its own process and frees all RAM on close.")
                 keys: {
                     const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
@@ -716,7 +716,7 @@ Item {
                     if (Config.ready && Config.options.cameraApp)
                         Config.options.cameraApp.enable = value;
                 }
-                onOpenRequested: GlobalStates.openStandaloneCameraApp()
+                onOpenRequested: GlobalStates.openCameraApp()
 
                 ColorsChip {
                     readonly property bool isFloating: Config.options.cameraApp?.openFloating ?? true
