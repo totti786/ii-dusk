@@ -5,6 +5,8 @@ import QtQuick.Layouts
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.common.functions
+import qs.services.ai
 
 /** One picker for every model: signed-in agents and API providers, grouped by provider. */
 Item {

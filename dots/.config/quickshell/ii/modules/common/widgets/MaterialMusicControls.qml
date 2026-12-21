@@ -1,6 +1,7 @@
 import QtQuick
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.services
 
 ButtonGroup {
     // Media controls and the seek bar read left to right in every language.
