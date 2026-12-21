@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import qs.services
+import qs.services.ai
 import qs.modules.common
 import qs.modules.common.functions
 import qs.modules.common.widgets

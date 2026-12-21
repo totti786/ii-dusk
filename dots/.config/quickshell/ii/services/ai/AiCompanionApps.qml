@@ -7,6 +7,7 @@ import Quickshell.Io
 import qs
 import qs.services
 import qs.modules.common
+import qs.modules.common.functions
 
 /**
  * The shell's own apps, reachable from the voice orb and from the assistant.
