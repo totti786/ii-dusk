@@ -5,8 +5,11 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import unittest
 from unittest.mock import patch
+
+from PIL import Image
 
 AI = Path(__file__).resolve().parents[1]
 
@@ -23,6 +26,13 @@ mcp = load("shell_tools_mcp")
 
 
 class Companion(unittest.TestCase):
+    def setUp(self):
+        # What was seen is checked in screen_marks; SeenBeforeActing covers it.
+        for name, value in (("monitor_record", "cafe0001"), ("recall", {}), ("check_point", None), ("check_focus", None)):
+            patcher = patch.object(c.screen_marks, name, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_shortcut_releases_modifiers_in_reverse_order(self):
         self.assertEqual(c.shortcut_codes("CTRL SHIFT, C"), ["29:1", "42:1", "46:1", "46:0", "42:0", "29:0"])
         with self.assertRaises(ValueError):
@@ -139,6 +149,87 @@ class Companion(unittest.TestCase):
         with patch.object(c, "desktop_env", return_value={}), patch.object(c, "monitors", return_value=[screen]), patch.object(c, "run") as run:
             with self.assertRaises(ValueError):
                 c.desktop_input({"action": "drag", "x": 10, "y": 10, "endX": 2000, "endY": 100})
+            run.assert_not_called()
+
+
+class SeenBeforeActing(unittest.TestCase):
+    def test_input_needs_a_capture_or_a_window(self):
+        with patch.object(c, "desktop_env", return_value={}), patch.object(c, "run") as run:
+            for args in ({"action": "type", "text": "hello"}, {"action": "key", "key": "CTRL, C"}, {"action": "click"}):
+                with self.assertRaises(ValueError):
+                    c.desktop_input(args)
+            run.assert_not_called()
+
+    def test_typing_is_refused_when_another_window_has_focus(self):
+        with patch.object(c.screen_marks, "focused_address", return_value="0xaa"), patch.object(c.screen_marks.time, "sleep"):
+            c.screen_marks.check_focus({}, window="0xaa")
+            with self.assertRaises(c.screen_marks.Stale):
+                c.screen_marks.check_focus({}, window="0xbb")
+
+    def test_a_changed_point_is_refused(self):
+        seen = Image.new("L", (200, 200), 240)
+        changed = seen.copy()
+        changed.paste(0, (90, 90, 110, 110))
+        record = {"kind": "monitor", "image": seen, "origin": (0, 0)}
+
+        def png(image):
+            def grim(env, *args):
+                x, y, w, h = map(int, re.findall(r"\d+", args[args.index("-g") + 1]))
+                buffer = io.BytesIO()
+                image.crop((x, y, x + w, y + h)).save(buffer, "PNG")
+                return buffer.getvalue()
+            return grim
+
+        with patch.object(c.screen_marks, "grim", png(seen)):
+            c.screen_marks.check_point({}, record, 100, 100)
+        with patch.object(c.screen_marks, "grim", png(changed)), patch.object(c.screen_marks.time, "sleep"):
+            with self.assertRaises(c.screen_marks.Stale):
+                c.screen_marks.check_point({}, record, 100, 100)
+
+    def test_a_mark_needs_its_exact_label_and_window(self):
+        token = c.screen_marks.remember({"kind": "window", "address": "0xaa", "marks": {1: {"text": "Save"}}})
+        for number, label, address in ((1, "Delete", "0xaa"), (2, "Save", "0xaa"), (1, "Save", "0xbb")):
+            with self.assertRaises(c.screen_marks.Stale):
+                c.screen_marks.locate_mark({}, token, number, label, address, lambda a: self.fail("focused"))
+
+
+class ActAndCheck(unittest.TestCase):
+    OLD = {"kind": "window", "address": "0xaa", "pid": 7, "marks": {1: {"text": "Save"}}}
+
+    def run_input(self, after, info=None):
+        clients = [[{"address": "0xaa", "pid": 7, "class": "app"}], after]
+        info = info or {"capture": "new", "marks": [{"n": 1, "text": "Saved"}]}
+        with patch.object(c, "desktop_env", return_value={}), patch.object(c.screen_marks, "recall", return_value=self.OLD), \
+             patch.object(c.screen_marks, "hypr", side_effect=clients), patch.object(c.screen_marks, "settle_window"), \
+             patch.object(c.screen_marks, "capture_window", return_value=(b"png", info)) as capture, patch.object(c.time, "sleep"), \
+             patch.object(c, "perform_input", return_value={"text": "done", "isError": False}):
+            return c.desktop_input({"action": "click", "capture": "old", "window": "0xaa"}), capture
+
+    def test_a_window_action_returns_what_changed(self):
+        result, _ = self.run_input([{"address": "0xaa", "pid": 7, "class": "app"}])
+        report = json.loads(result["text"])
+        self.assertEqual(report["changed"], {"appeared": ["Saved"], "gone": ["Save"]})
+        self.assertEqual(result["content"][1]["type"], "image")
+
+    def test_a_dialog_of_the_same_app_is_shown_instead(self):
+        _, capture = self.run_input([{"address": "0xaa", "pid": 7}, {"address": "0xbb", "pid": 7, "class": "app"}])
+        self.assertEqual(capture.call_args.args[1], "0xbb")
+
+    def test_a_closed_window_is_reported_without_a_picture(self):
+        result, capture = self.run_input([])
+        self.assertEqual(json.loads(result["text"])["closed"], ["app"])
+        capture.assert_not_called()
+
+    def test_failing_to_look_does_not_fail_the_action(self):
+        with patch.object(c, "look_after", side_effect=RuntimeError("no grim")):
+            result, _ = self.run_input([])
+        self.assertFalse(result["isError"])
+        self.assertIn("done", result["text"])
+
+    def test_double_click_presses_twice_and_needs_a_target(self):
+        with patch.object(c, "desktop_env", return_value={}), patch.object(c, "run") as run:
+            with self.assertRaises(ValueError):
+                c.desktop_input({"action": "double_click"})
             run.assert_not_called()
 
 

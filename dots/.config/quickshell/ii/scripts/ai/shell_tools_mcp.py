@@ -1122,6 +1122,10 @@ def call_tool(name: str, arguments: dict) -> dict:
     if name == "system_health":
         return shell_ipc("health")
     if name == "windows_list":
+        try:
+            companion.screen_marks.start_reader()  # a window capture usually follows; load the text reader meanwhile
+        except OSError:
+            pass
         return shell_ipc("windows")
     if name in ("desktop_app_open", "window_focus", "workspace_switch"):
         return shell_ipc("desktopTool", json.dumps({"tool": name, "args": arguments}))

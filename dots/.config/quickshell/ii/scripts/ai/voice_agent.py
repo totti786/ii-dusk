@@ -392,12 +392,30 @@ class Model:
         self.finish(ident, hit, began, via, target)
         return True
 
+    def ask_click(self, ident, text, cancelled):
+        """"click X" on the focused window, done here when exactly one thing is called that."""
+        if not self.rules_enabled or "windows" in RULES_OFF:
+            return False
+        began = time.monotonic()
+        try:
+            import click_rule  # the screen reader and its imaging library load only when asked for
+            clicked = click_rule.respond(text, cancelled)
+        except Exception:
+            return False  # the model can still do it
+        if clicked is None:
+            return False
+        emit({"event": "done", "id": ident, "text": f"Clicked {clicked[:40]}.", "firstTokenMs": 0, "rule": True,
+              "totalMs": int((time.monotonic() - began) * 1000)})
+        return True
+
     def ask(self, ident, text, cancelled, context="", quick=True, via="", session="", target="", remote_context="",
             screen=False):
         if cancelled():
             return
         self.scope(session)
         if self.ask_rules(ident, text, context, via, target):
+            return
+        if self.ask_click(ident, text, cancelled):
             return
         if not quick:
             emit({"event": "escalate", "id": ident})

@@ -11,6 +11,7 @@ import QtQuick
 import qs.services
 import qs.services.ai
 import qs.services.ai.integrations
+import "ai/DesktopGrant.js" as DesktopGrant
 
 /**
  * Handles LLM chats: the conversation, the tools, and which model answers.
@@ -2117,6 +2118,52 @@ Singleton {
                 list = [...list, change];
         }
         message.toolCards = list;
+        // The orb's own request may be set to run everything without asking.
+        const voice = root.companionVoice;
+        const orbAllows = Config.options.ai.voice.autoApprove === true && voice.active
+            && voice.runId.length > 0 && voice.runId === root.currentRunId;
+        // Calls covered by "Allow for this task" are answered before anyone is asked.
+        for (const card of cards) {
+            if (orbAllows && card.kind === "opencodeShellApproval" && root.toolCardFor(message, String(card.callId))?.state === "pending") {
+                root.answerShellApproval(message, String(card.callId), "once");
+                continue;
+            }
+            if (orbAllows && card.kind === "gameApproval" && root.toolCardFor(message, String(card.callId))?.state === "pending") {
+                root.answerGameTool(message, String(card.callId), true);
+                continue;
+            }
+            if (card.kind === "opencodeShellApproval" && root.toolCardFor(message, String(card.callId))?.state === "pending"
+                    && root.desktopGrantCovers(message, card.data)) {
+                root.desktopGrant.left -= 1;
+                root.answerShellApproval(message, String(card.callId), "once");
+                root.updateToolCard(message, String(card.callId), {summary: Translation.tr("Allowed for this task")});
+            }
+        }
+    }
+
+    /** At most one window at a time, for the reply that was on screen when the user allowed it. */
+    property var desktopGrant: null
+
+    function windowClassFor(input): string {
+        return String(HyprlandData.windowList.find(win => win.address === input?.window)?.class ?? "");
+    }
+
+    function desktopGrantCovers(message, data): bool {
+        return root.desktopGrant !== null && DesktopGrant.covers(root.desktopGrant, String(data?.tool ?? ""),
+            data?.input ?? ({}), root.windowClassFor(data?.input), message, Date.now());
+    }
+
+    function desktopGrantOffered(tool: string, input): bool {
+        return DesktopGrant.offerable(tool, input ?? ({}), root.windowClassFor(input));
+    }
+
+    function allowShellToolForTask(message: AiMessageData, callId: string): void {
+        const card = root.toolCardFor(message, callId);
+        if (!card || card.kind !== "opencodeShellApproval" || card.state !== "pending"
+                || !root.desktopGrantOffered(String(card.data?.tool ?? ""), card.data?.input))
+            return;
+        root.desktopGrant = DesktopGrant.create(card.data.input, root.windowClassFor(card.data.input), message, Date.now());
+        root.answerShellApproval(message, callId, "once");
     }
 
     function toolCardFor(message, callId: string): var {
@@ -2132,6 +2179,8 @@ Singleton {
         if (!card || card.kind !== "opencodeShellApproval" || card.state !== "pending")
             return;
         const allowed = decision === "once";
+        if (!allowed)
+            root.desktopGrant = null; // a refusal ends whatever was allowed before it
         root.updateToolCard(message, callId, {
             state: allowed ? "done" : "denied",
             summary: allowed ? Translation.tr("Allowed") : Translation.tr("Not allowed")

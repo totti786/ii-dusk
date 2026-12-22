@@ -193,7 +193,7 @@ Scope {
         anchors { top: true; bottom: true; left: true; right: true }
         // Up for an approval too, so a request is answerable even while the orb is docked
         // in the island: the window shows just the card then, not the orb.
-        visible: Persistent.ready && root.ui.orbEnabled && root.saved.visible && (!root.ui.docked || root.ui.dragging || dockFade.running || root.ui.approvalNeeded)
+        visible: Persistent.ready && root.ui.orbEnabled && root.saved.visible && (!root.ui.docked || root.ui.dragging || dockFade.running || root.ui.approvalNeeded || replyPill.shown)
             && !GlobalStates.screenLocked && !GlobalStates.regionSelectorOpen
         onVisibleChanged: {
             root.motionReady = false;
@@ -247,8 +247,51 @@ Scope {
                 x: allowButton.x; y: allowButton.y
                 width: ask.shown ? allowButton.width : 0; height: ask.shown ? allowButton.height : 0
             }
+            Region {
+                x: taskButton.x; y: taskButton.y
+                width: taskButton.visible ? taskButton.width : 0; height: taskButton.visible ? taskButton.height : 0
+            }
         }
         Item { id: fullWindow; anchors.fill: parent }
+        // The reply in writing, up while its audio is made and played. Under the orb, or above
+        // the state label when there is no room below; under the island when docked there.
+        Rectangle {
+            id: replyPill
+            readonly property bool shown: root.voice.active && root.voice.replyText.length > 0
+                && (root.voice.phase === "preparing" || root.voice.phase === "speaking")
+                && !root.ui.approvalNeeded && !root.ui.dragging
+            readonly property bool docked: root.ui.docked && !!root.ui.dockTarget
+            readonly property real cx: docked ? root.ui.dockTarget.x + root.ui.dockTarget.width / 2 - root.bounds.x : root.centerX
+            readonly property bool below: docked || root.centerY + 58 + height < root.bounds.height
+            width: Math.min(360, replyMetrics.advanceWidth + 32)
+            height: replyLabel.implicitHeight + 16
+            radius: Math.min(18, height / 2)
+            x: Math.max(8, Math.min(root.bounds.width - width - 8, cx - width / 2))
+            y: docked ? root.ui.dockTarget.y + root.ui.dockTarget.height - root.bounds.y + 10
+                : below ? root.centerY + 58 : root.centerY - 96 - root.labelLift - height
+            visible: shown
+            color: Appearance.m3colors.m3surfaceContainerHigh
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.voice.replyText
+            TextMetrics {
+                id: replyMetrics
+                font: replyLabel.font
+                text: root.voice.replyText
+            }
+            StyledText {
+                id: replyLabel
+                anchors.centerIn: parent
+                width: parent.width - 24
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                elide: Text.ElideRight
+                maximumLineCount: 8
+                textFormat: Text.PlainText
+                text: root.voice.replyText
+                font.pixelSize: Appearance.font.pixelSize.small
+                color: Appearance.colors.colOnSurface
+            }
+        }
         // What the agent is waiting to do. Not a card: the orb holds out two answers, a
         // label above says what is being asked, and the buttons pop out either side of it
         // (under the island when it is docked there).
@@ -343,6 +386,29 @@ Scope {
                 Accessible.name: Translation.tr("Allow")
                 onClicked: root.ui.answerApproval(true)
                 StyledToolTip { text: Translation.tr("Allow") }
+            }
+            // A third answer for desktop steps, on the side of the orb the label is not on.
+            RippleButton {
+                id: taskButton
+                visible: ask.shown && root.ui.taskOffered
+                x: ask.cx - width / 2
+                y: ask.labelAbove ? ask.cy + 46 : ask.cy - 46 - height
+                implicitWidth: taskText.implicitWidth + 28
+                implicitHeight: 30
+                buttonRadius: 15
+                opacity: ask.pop
+                colBackground: Appearance.m3colors.m3surfaceContainerHigh
+                Accessible.name: Translation.tr("Allow for this task")
+                onClicked: root.ui.allowForTask()
+                contentItem: StyledText {
+                    id: taskText
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    text: Translation.tr("Allow for this task")
+                    font.pixelSize: Appearance.font.pixelSize.small
+                    color: Appearance.colors.colOnSurface
+                }
+                StyledToolTip { text: Translation.tr("This window, until the reply ends. Sending, paying, deleting and confirming still ask.") }
             }
         }
         // One clock for everything that moves here. This window covers the screen, so every

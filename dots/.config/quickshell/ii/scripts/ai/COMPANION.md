@@ -14,8 +14,16 @@ New tools appear under the **companion** domain in AI tool permissions:
 | companion_status | Live monitors, app window addresses, browser connection and dependencies |
 | browser_tools | Discover the installed browse MCP schemas |
 | browser_call | Call that MCP, retaining text and image results |
-| desktop_capture | Capture the focused or named monitor on demand |
-| desktop_input | Focus apps, move, click, drag, scroll, type Unicode text, or send a shortcut |
+| desktop_capture | Capture a monitor, or one window with its buttons and text numbered |
+| desktop_input | Focus apps, move, click (by number or coordinates), drag, scroll, type Unicode text, or send a shortcut |
+
+Pointer actions quote a capture id and are refused when the screen changed at
+the target; typing and shortcuts name the window that must have focus
+(`screen_marks.py`). A
+window capture is answered with a fresh one after the action. The approval card
+can allow the rest of one reply in one window (`services/ai/DesktopGrant.js`):
+sending, paying, deleting and confirming still ask. Text is read locally: `setup_ocr.sh` installs PP-OCR,
+otherwise tesseract is used.
 | speak_text | Read aloud using local Kokoro, with multilingual Edge fallback |
 
 The speaker button below an answer reads it aloud and becomes Stop while playing.

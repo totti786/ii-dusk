@@ -225,11 +225,13 @@ Scope {
             lines.push("- Open any installed application with desktop_app_open" + (has("app_open") ? ", and the shell's own apps with app_open." : "."));
         if (has("window_control"))
             lines.push("- Manage windows with windows_list, window_focus, workspace_switch, window_control (also moves a window) and window_close, and read the monitors with display_info.");
+        if (has("desktop_controls"))
+            lines.push("- To press a button, link, tab or menu item, call desktop_activate with the control's exact name; call desktop_controls first only when you do not know the names. Pass names to press several in a row. This needs no screenshot and no coordinates. It reads another window if you pass its address from windows_list as window, and the result of desktop_activate lists the controls now on screen and which windows opened or closed, so you rarely need a screenshot or a second list. Use desktop_capture and desktop_input only when the app exposes no controls (for example a browser with accessibility off) or for typing and scrolling.");
         if (has("desktop_input")) {
             lines.push("- You can work inside open applications: " + (has("companion_status") ? "find the window with companion_status, then " : "")
                 + "use desktop_input to focus it, click, type and press keys, one step at a time. The user approves each step.");
             lines.push(has("desktop_capture")
-                ? "- Look with desktop_capture before acting in an application and again to check the result."
+                ? "- Look with desktop_capture before acting in an application and again to check the result. To click, capture with window so items are numbered, then act with that capture, window, mark and its exact text as label. The result shows the window again, so continue from it."
                 : "- You cannot see the screen in this turn. Work by keyboard, for example with the application's search shortcut, never guess coordinates, and have the user confirm what is on screen before you go on.");
             lines.push("- A line break typed into a chat application sends the message. Type it without line breaks, and ask the user before sending, buying or deleting anything.");
         } else if (lines.length > 0) {

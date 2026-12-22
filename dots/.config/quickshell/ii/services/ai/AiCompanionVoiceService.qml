@@ -16,6 +16,8 @@ Scope {
     property string phase: "idle"
     property real level: 0
     property string errorText: ""
+    // What is being turned into speech, for the pill by the orb.
+    property string replyText: ""
     property string submissionId: ""
     property string runId: ""
     property string recordingPath: ""
@@ -329,6 +331,7 @@ Scope {
         const about = AiCompanionUi.describe(pending);
         const how = about.strict ? Translation.tr("Tap Allow on the card to confirm.") : Translation.tr("Tap Allow or Deny, or tap me and answer.");
         // A short sentence: the card has the detail, and reading a command aloud is no use.
+        root.replyText = "";
         TextToSpeech.speak(Translation.tr("I need your approval to %1. %2").arg(about.spoken).arg(how), "orb:approval-" + pending.callId);
         root.phase = "preparing";
     }
@@ -773,8 +776,10 @@ Scope {
             if (!TextToSpeech.beginStream("orb:" + root.fastId, root.speechOptions)) return;
             root.phase = "preparing";
             root.speechRequested = Date.now();
+            root.replyText = "";
         }
         TextToSpeech.pushText(chunk);
+        root.replyText = (root.replyText + " " + TextToSpeech.clean(chunk)).trim();
     }
     // A pattern-matched command that ran: the screen already shows the result (OSD, timer, app), so a
     // short chime says "done" in 0.14 s where a sentence takes 0.7 s to even start. Not when the
@@ -1384,6 +1389,7 @@ Scope {
             root.agentStreaming = false;
             root.phase = "preparing";
             root.speechRequested = Date.now();
+            root.replyText = TextToSpeech.clean(String(message.content));
             TextToSpeech.speak(String(message.content), "orb:" + result.responseMessageId);
         }
     }

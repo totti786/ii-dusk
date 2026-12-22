@@ -8,7 +8,7 @@ var ICONS = {
     skill_search: "school", skill_save: "auto_awesome", conversation_search: "history",
     desktop_context: "desktop_windows", wallpaper_search: "image_search", wallpaper_set: "wallpaper",
     companion_status: "computer", browser_tools: "language", browser_call: "language",
-    desktop_capture: "screenshot_monitor", desktop_input: "mouse", speak_text: "volume_up",
+    desktop_capture: "screenshot_monitor", desktop_input: "mouse", desktop_controls: "checklist", desktop_activate: "touch_app", speak_text: "volume_up",
     get_environment: "computer", system_get_status: "monitor_heart", system_health: "monitor_heart", running_now: "pending_actions",
     windows_list: "window", keybinds_search: "keyboard", settings_search: "manage_search", settings_get: "settings",
     settings_set: "tune", read_file: "description", list_directory: "folder_open", read_logs: "receipt_long",
@@ -57,6 +57,8 @@ function running(tool, input) {
     case "browser_call": return "Browser action: " + clip(input.name, 60);
     case "desktop_capture": return "Looking at the screen";
     case "desktop_input": return "Desktop action: " + clip(input.action, 20);
+    case "desktop_controls": return "Reading the app's controls";
+    case "desktop_activate": return "Pressing " + clip(Array.isArray(input.names) ? input.names.join(", ") : input.name, 40);
     case "speak_text": return "Speaking aloud";
     case "get_environment": return "Looking at the system";
     case "system_get_status": return "Checking system status";

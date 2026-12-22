@@ -139,9 +139,15 @@ Singleton {
             return {title: title, detail: root.short(target?.title ?? "", 120), mono: false,
                     spoken: approval.tool === "window_close" ? Translation.tr("close a window") : Translation.tr("change a window")};
         }
-        case "desktop_capture":
-            return {title: Translation.tr("Look at your screen"), detail: String(input.monitor ?? ""),
+        case "desktop_activate":
+            return {title: Translation.tr("Press \"%1\"").arg(root.short(Array.isArray(input.names) ? input.names.join("\" then \"") : input.name, 60)), detail: "",
+                    spoken: Translation.tr("press %1").arg(root.short(Array.isArray(input.names) ? input.names.join(", ") : input.name, 40)), mono: false};
+        case "desktop_capture": {
+            const seen = HyprlandData.windowList.find(win => win.address === input.window);
+            return {title: seen ? Translation.tr("Look at %1").arg(seen.class) : Translation.tr("Look at your screen"),
+                    detail: seen ? root.short(seen.title ?? "", 120) : String(input.monitor ?? ""),
                     spoken: Translation.tr("take a screenshot"), mono: false};
+        }
         case "browser_call":
             return {title: Translation.tr("Use the browser"), detail: root.short(input.name, 120),
                     spoken: Translation.tr("use the browser"), mono: false};
@@ -156,12 +162,24 @@ Singleton {
     }
     /** On a spoken turn this card is where the user sees what will be typed, and into which window. */
     function describeInput(input): var {
-        const here = ToplevelManager.activeToplevel?.appId || Translation.tr("the focused window");
+        const named = HyprlandData.windowList.find(win => win.address === input.window);
+        const here = named?.class || ToplevelManager.activeToplevel?.appId || Translation.tr("the focused window");
         const spoken = Translation.tr("control the mouse and keyboard");
         if (input.action === "type") {
             // A line break sends the message in most chat applications, so it is shown, not folded away
-            return {title: Translation.tr("Type into %1").arg(here), spoken: spoken, mono: false, full: true,
+            return {title: input.mark !== undefined ? Translation.tr("Type into \"%1\" in %2").arg(root.short(input.label, 40)).arg(here)
+                        : Translation.tr("Type into %1").arg(here), spoken: spoken, mono: false, full: true,
                     detail: root.short(String(input.text ?? "").replace(/\r?\n/g, " ⏎ "), 300)};
+        }
+        const looks = input.capture !== undefined ? Translation.tr("then looks at the window") : "";
+        if (input.mark !== undefined && input.action !== "type") {
+            const label = root.short(input.label, 60);
+            const title = input.action === "double_click" ? Translation.tr("Double-click \"%1\" in %2").arg(label).arg(here)
+                : input.action === "scroll" ? Translation.tr("Scroll at \"%1\" in %2").arg(label).arg(here)
+                : input.action === "drag" ? Translation.tr("Drag \"%1\" to \"%2\"").arg(label).arg(root.short(input.to_label, 40))
+                : Translation.tr("Click \"%1\" in %2").arg(label).arg(here);
+            return {title: title, detail: [input.button && input.button !== "left" ? String(input.button) : "", looks].filter(Boolean).join(" · "),
+                    spoken: spoken, mono: false};
         }
         if (input.action === "key")
             return {title: Translation.tr("Press %1 in %2").arg(String(input.key ?? "").replace(/^\s*,\s*/, "")).arg(here), detail: "", spoken: spoken, mono: false};
@@ -173,6 +191,16 @@ Singleton {
         return {title: Translation.tr("Control mouse and keyboard"),
                 detail: root.short([input.action, input.x !== undefined ? input.x + "," + input.y : "", here].filter(Boolean).join(" · "), 200),
                 spoken: spoken, mono: false};
+    }
+    readonly property bool taskOffered: root.approval !== null && root.approval.kind === "opencodeShellApproval"
+        && Ai.desktopGrantOffered(root.approval.tool, root.approval.input)
+    function allowForTask(): bool {
+        const pending = root.approval;
+        if (!pending || !root.taskOffered) return false;
+        root.approval = null;
+        Ai.allowShellToolForTask(pending.message, pending.callId);
+        root.voice.approvalAnswered(true);
+        return true;
     }
     function refreshApproval(): void {
         // Only while the orb's own run is in flight: the run coordinator never marks a
