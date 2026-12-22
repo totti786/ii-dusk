@@ -145,6 +145,7 @@ Item {
             }
         }
 
+        // Synchronous on purpose: async loaders under a SwipeView are suspected in a Qt segfault
         SwipeView {
             id: swipeView
             property bool initialized: false
@@ -163,7 +164,6 @@ Item {
             // Tabs: only the selected timer owns its visual tree.
             Loader {
                 active: root.selectedTab === 0
-                asynchronous: true
                 sourceComponent: PomodoroTimer {
                     entranceTrigger: root.entranceTrigger
                     showShortcutHints: root.showShortcutHints
@@ -172,7 +172,6 @@ Item {
             }
             Loader {
                 active: root.selectedTab === 1
-                asynchronous: true
                 id: stopwatchLoader
                 sourceComponent: Stopwatch {
                     entranceTrigger: root.entranceTrigger
@@ -181,7 +180,6 @@ Item {
             }
             Loader {
                 active: root.selectedTab === 2
-                asynchronous: true
                 id: countdownLoader
                 sourceComponent: CountdownTimer {
                     entranceTrigger: root.entranceTrigger

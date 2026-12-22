@@ -334,6 +334,7 @@ Item {
             onActionClicked: GlobalStates.openSettingsPage("tasksAccounts")
         }
 
+        // Synchronous on purpose: async loaders under a SwipeView are suspected in a Qt segfault
         SwipeView {
             id: swipeView
             property bool initialized: false
@@ -356,7 +357,6 @@ Item {
             Loader {
                 id: unfinishedLoader
                 active: root.selectedTab === 0
-                asynchronous: true
                 sourceComponent: TaskList {
                     dense: root.dense
                     showShortcutHints: root.showShortcutHints && !root.viewOpen
@@ -372,7 +372,6 @@ Item {
             Loader {
                 id: doneLoader
                 active: root.selectedTab === 1
-                asynchronous: true
                 sourceComponent: TaskList {
                     dense: root.dense
                     showShortcutHints: root.showShortcutHints && !root.viewOpen
