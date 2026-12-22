@@ -108,6 +108,9 @@ fn entry_settings(label: &str, source: &Source) -> Vec<(&'static str, String)> {
     if source.bandwidth > 0 {
         set.push(("hls-bitrate", source.bandwidth.to_string()));
     }
+    if source.english_audio {
+        set.push(("alang", crate::source::ENGLISH_ALANG.to_string()));
+    }
     if !source.referer.is_empty() {
         set.push(("referrer", source.referer.clone()));
     }
@@ -279,7 +282,7 @@ impl<'a> Playlist<'a> {
         // its own files, and headers the player was not started with, need settings of its own
         let other_headers = source.needs_headers()
             && (source.origin_header() != self.first.origin_header() || source.referer_origin() != self.first.referer_origin() || source.user_agent() != self.first.user_agent());
-        let own = !source.subtitles.is_empty() || !source.audio.is_empty() || source.hls_hint() || source.edl || source.bandwidth > 0 || other_headers;
+        let own = !source.subtitles.is_empty() || !source.audio.is_empty() || source.hls_hint() || source.edl || source.bandwidth > 0 || source.english_audio || other_headers;
         if !self.hand_over(&source.url, own.then(|| entry_properties(&title, &source))) && own {
             // without them it would not play: a nameless entry is the lesser fault
             return self.command(&[json!("loadfile"), json!(source.url), json!("append"), json!(-1), json!(entry_options(&title, &source))]);

@@ -35,6 +35,8 @@ Every request carries `api`, `deadline` (seconds before the process is killed) a
 from the Cinemeta catalog. An episode's optional `thumbnail` is an HTTP(S) URL for
 its still image. A stream is `{"url", "quality", "referer", "origin",
 "audio", "subtitles", "hls", "server"}`, only `url` required, best first.
+`"english_audio": true` says the stream sounds in English, and the player then prefers
+English audio when several tracks are present.
 
 For movies and series `quality` is `best`, `1080`, `720`, `480` or `lowest`:
 answer with the closest there is, first. Say what a stream plays as `"height": 720`, which is

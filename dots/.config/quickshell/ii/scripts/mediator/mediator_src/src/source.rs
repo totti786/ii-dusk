@@ -35,6 +35,8 @@ pub struct Source {
     pub height: i64,
     /// the variant to take from a playlist that lists several, in bits per second
     pub bandwidth: i64,
+    /// the stream sounds in English (as far as its provider lists it): prefer English audio
+    pub english_audio: bool,
     /// `url` is an mpv EDL an add-on saved in the cache, listing the pieces of the video
     pub edl: bool,
     /// `url` is a DASH manifest for a downloader, which is to take `tracks` of it; mpv freezes on one
@@ -43,6 +45,10 @@ pub struct Source {
     /// a Jellyfin item: fetched only by the player, which holds the token; never cached
     pub private: bool,
 }
+
+/// Audio languages to prefer for a stream whose provider says it sounds in English. Full
+/// words included: some playlists name their renditions "English"/"German", not codes.
+pub const ENGLISH_ALANG: &str = "en,eng,english";
 
 /// The usual name of a picture size: 1920x800 is 1080p, 854x480 and 720x486 are 480p.
 pub fn rung(width: i64, height: i64) -> i64 {
@@ -92,6 +98,7 @@ impl Source {
             server: text("server"),
             height: v["height"].as_i64().unwrap_or(0).max(0),
             bandwidth: v["bandwidth"].as_i64().unwrap_or(0).max(0),
+            english_audio: v["english_audio"].as_bool().unwrap_or(false),
             edl,
             dash: v["format"] == "dash",
             // they go into the downloader's format selector
@@ -104,7 +111,8 @@ impl Source {
     pub fn to_json(&self) -> Value {
         json!({"url": self.url, "referer": self.referer, "userAgent": self.user_agent, "origin": self.origin, "audio": self.audio,
             "subtitles": self.subtitles, "quality": self.quality, "hls": self.hls, "server": self.server,
-            "height": self.height, "bandwidth": self.bandwidth, "format": if self.edl { "edl" } else if self.dash { "dash" } else { "" },
+            "height": self.height, "bandwidth": self.bandwidth, "english_audio": self.english_audio,
+            "format": if self.edl { "edl" } else if self.dash { "dash" } else { "" },
             "tracks": self.tracks})
     }
 
@@ -155,6 +163,15 @@ mod tests {
         assert!(!s.force_hls(), "subtitles are present");
         assert!(Source::from_json(&json!({"url": "/etc/passwd"})).is_none());
         assert_eq!(Source::from_json(&json!({"url": "https://h/x", "origin": "https://a\r\nCookie: x"})).unwrap().origin, "");
+    }
+
+    #[test]
+    fn reads_english_audio() {
+        let s = Source::from_json(&json!({"url": "https://h/a.m3u8", "hls": true, "english_audio": true})).unwrap();
+        assert!(s.english_audio);
+        assert_eq!(Source::from_json(&s.to_json()).unwrap(), s);
+        let s = Source::from_json(&json!({"url": "https://h/a.m3u8", "hls": true})).unwrap();
+        assert!(!s.english_audio);
     }
 
     #[test]

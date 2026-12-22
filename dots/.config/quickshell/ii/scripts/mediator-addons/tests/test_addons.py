@@ -49,6 +49,15 @@ def playlist(name):
         return "#EXTM3U\n" + "".join(
             f"#EXT-X-STREAM-INF:BANDWIDTH={int(h) * 4000},RESOLUTION={int(h) * 16 // 9}x{h}\n{h}.m3u8\n"
             for h in rest.split("-"))
+    if kind in ("enmaster", "frmaster"):
+        sound = ('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="German",DEFAULT=NO,AUTOSELECT=YES,'
+                 'LANGUAGE="german",URI="de.m3u8"\n'
+                 '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES,AUTOSELECT=YES,'
+                 'LANGUAGE="english",URI="en.m3u8"\n') if kind == "enmaster" else (
+                 '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="French",DEFAULT=YES,AUTOSELECT=YES,'
+                 'LANGUAGE="fr",URI="fr.m3u8"\n')
+        return ("#EXTM3U\n" + sound +
+                '#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,AUDIO="audio"\n720.m3u8\n')
     if kind[:1] == "p" and kind[1:].isdigit():
         height = int(kind[1:])
         return f"#EXTM3U\n#EXTINF:4,\n/segment/{height * 16 // 9}x{height}\n"
@@ -151,7 +160,7 @@ class Vidy(unittest.TestCase):
                          "b200f2670518f5877d27261e62eb7817172c8ff557a8a5a711ec305c798506d9")
 
     def test_streams_and_request(self):
-        Site.sources = [{"url": f"{Site.base}/links/p480"}, {"url": "ftp://x/no"}, {"url": f"{Site.base}/links/p1080"}]
+        Site.sources, Site.by_city = [], {"miami": ["p480", "p1080"]}
         code, reply = self.resolve()
         self.assertEqual(code, 0, reply)
         self.assertEqual([s["quality"] for s in reply["streams"]], ["1080p", "480p"])
@@ -208,17 +217,17 @@ class Vidy(unittest.TestCase):
         code, reply = self.resolve()
         self.assertEqual(code, 0, reply)
         self.assertEqual([s["server"] for s in reply["streams"]], ["seattle#2"])
-        self.assertEqual(self.mirrors_asked()[-1], "seattle")
+        self.assertIn("seattle", self.mirrors_asked())
 
     def test_skipped_links_are_passed_over(self):
         Site.sources = []
         Site.by_city = {"miami": ["p1080"], "chicago": ["p1080", "p1080"], "reno": ["p1080"]}
         reply = self.resolve(skip=["miami"])[1]
-        self.assertEqual([s["server"] for s in reply["streams"]], ["chicago"])
+        self.assertEqual(reply["streams"][0]["server"], "chicago")
         self.assertNotIn("miami", self.mirrors_asked())
         Site.asked = []
         reply = self.resolve(skip=["miami", "chicago", "chicago#2"])[1]
-        self.assertEqual([s["server"] for s in reply["streams"]], ["reno"])
+        self.assertEqual(reply["streams"][0]["server"], "reno")
         self.assertEqual(self.mirrors_asked()[0], "vegas")
 
     def test_the_mirror_that_worked_is_asked_first(self):
@@ -229,11 +238,11 @@ class Vidy(unittest.TestCase):
             self.assertEqual(self.resolve(cache_dir=cache)[0], 0)
             Site.asked = []
             self.assertEqual(self.resolve(cache_dir=cache, episode=6)[0], 0)
-            self.assertEqual(self.mirrors_asked(), ["nashville"])
+            self.assertEqual(self.mirrors_asked()[0], "nashville")
             # when it stops working the others are all still there
             Site.asked, Site.by_city, Site.down = [], {"miami": ["p1080"]}, ()
             self.assertEqual(self.resolve(cache_dir=cache, episode=7)[0], 0)
-            self.assertEqual(self.mirrors_asked(), ["nashville", "miami"])
+            self.assertEqual(self.mirrors_asked()[:2], ["nashville", "miami"])
 
     def test_only_unplayable_links(self):
         Site.sources = [{"url": f"{Site.base}/links/junk"}]
@@ -250,7 +259,9 @@ class Vidy(unittest.TestCase):
         self.only(miami="p360", nashville="p720", reno="p1080")
         stream = self.resolve(quality="720")[1]["streams"][0]
         self.assertEqual((stream["server"], stream["height"], stream["quality"]), ("nashville", 720, "720p"))
-        self.assertEqual(self.mirrors_asked()[-1], "nashville")
+        # its sound cannot be read as English, so the search goes on past it (to reno)
+        self.assertEqual(self.mirrors_asked()[:3], ["miami", "boise", "nashville"])
+        self.assertIn("reno", self.mirrors_asked())
 
     def test_links_that_name_the_asked_quality_are_tried_first(self):
         video = module("vidy")
@@ -267,9 +278,10 @@ class Vidy(unittest.TestCase):
     def test_otherwise_takes_the_closest_of_a_few(self):
         self.only(miami="p360", boise="p720", nashville="p480", reno="p1080")
         reply = self.resolve(quality="best")[1]
-        # three working mirrors are compared, so reno is never reached
-        self.assertEqual([s["height"] for s in reply["streams"]], [720, 480, 360])
-        self.assertEqual(self.mirrors_asked(), ["miami", "boise", "nashville"])
+        # no link's sound reads as English, so mirrors are compared until the English
+        # allowance runs out: reno is reached, and wins on quality among its kind
+        self.assertEqual([s["height"] for s in reply["streams"]], [1080, 720, 480, 360])
+        self.assertEqual(self.mirrors_asked()[:4], ["miami", "boise", "nashville", "chicago"])
         self.only(miami="p1080", boise="p480")
         self.assertEqual(self.resolve(quality="720")[1]["streams"][0]["height"], 480)
 
@@ -277,13 +289,34 @@ class Vidy(unittest.TestCase):
         self.only(miami="p360")
         reply = self.resolve()[1]
         self.assertEqual(reply["streams"][0]["height"], 360)
-        self.assertEqual(len(self.mirrors_asked()), 1 + vidy.EXTRA_MIRRORS)
+        self.assertEqual(len(self.mirrors_asked()), 1 + vidy.AUDIO_MIRRORS)
 
     def test_a_playlist_with_several_qualities(self):
         self.only(miami="master-1080-720-360")
         stream = self.resolve(quality="720")[1]["streams"][0]
         self.assertEqual((stream["height"], stream["heights"], stream["bandwidth"]), (720, [1080, 720, 360], 2880000))
         self.assertNotIn("format", stream)
+
+    def test_a_link_listing_english_sound_ends_the_search(self):
+        # miami has the wanted quality but its sound cannot be read as English;
+        # boise lists an English rendition (German listed first, as some servers do)
+        self.only(miami="p720", boise="enmaster")
+        stream = self.resolve(quality="720")[1]["streams"][0]
+        self.assertEqual((stream["server"], stream["height"]), ("boise", 720))
+        self.assertTrue(stream["english_audio"])
+        self.assertEqual(self.mirrors_asked(), ["miami", "boise"])
+
+    def test_a_link_listing_only_other_sound_is_never_offered(self):
+        self.only(miami="frmaster")
+        code, reply = self.resolve(quality="720")
+        self.assertEqual(code, 1)
+        self.assertIn("no English audio", reply["error"])
+
+    def test_other_sound_gives_way_to_a_link_whose_sound_is_unread(self):
+        self.only(miami="frmaster", boise="p720")
+        stream = self.resolve(quality="720")[1]["streams"][0]
+        self.assertEqual(stream["server"], "boise")
+        self.assertNotIn("english_audio", stream)
 
     def test_unreadable_quality_is_still_played(self):
         self.only(miami="good")

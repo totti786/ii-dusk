@@ -23,6 +23,14 @@ an mpv EDL instead: one picture and one sound track, whose pieces mpv fetches it
 in the cache. "remote_only" asks for links another machine can open, which leaves those out;
 "original" asks for the manifest itself and the ids of the two tracks, for a downloader.
 
+Sound comes in English or not at all: a link that lists its audio renditions (or, for DASH, its
+sound tracks) counts as English only when an English one is among them, and the search keeps
+going past links whose sound it cannot read that way (a single muxed track, tagged or not --
+tags lie: one much-used encode tags its French dub "eng"). A link known to sound in another
+language is never offered while any other kind is found, and when nothing else is found the
+answer is an error instead. Links that do sound in English say `"english_audio": true`, so the
+player is told to prefer English audio when a stream carries several.
+
 vidy.st is a web player in front of a sources API (api.wecollege.net/<city>/sources, mirrors of
 one backend). A rotating seed is fetched first and reused while the site says it lives; the
 answer is base64url(b"mvm1" ^ keystream +
@@ -62,6 +70,8 @@ LINKS_PER_MIRROR = 3
 MAX_SEGMENTS = 20_000
 ENOUGH_MIRRORS = 3          # working mirrors compared when none has the wanted quality
 EXTRA_MIRRORS = 6           # and mirrors asked after the first working one, at the most
+AUDIO_MIRRORS = 14          # mirrors past the first working one at the most, while looking for English sound
+AUDIO_RANK = {"english": 3, "tagged": 2, "unknown": 1, "other": 0}   # how sure a link's sound is English
 SPARE = 20.0                # seconds that must be left to look further with a link in hand
 REUSE = 1800.0              # how long found links are offered again for another quality
 DASH_KEEP = 2 * 86400.0
@@ -261,14 +271,23 @@ def rung(width, height):
     return nearest if nearest and abs(nearest - value) <= nearest * 0.08 else value
 
 
+def lang_kind(value):
+    """'en' for an English word or code, 'other' for a named language, '' when none is named."""
+    text = (value or "").strip().lower()
+    if not text:
+        return ""
+    return "en" if text.startswith("en") else "other"
+
+
 def probe_segment(url, text, headers, budget):
-    """The resolution of a playlist that does not say it, from the start of its first segment.
-    0 when it cannot be read (encrypted, no ffprobe): the link is still playable."""
+    """(resolution, sound language) of a playlist that does not say either, from the start of
+    its first segment. (0, '') when it cannot be read (encrypted, no ffprobe): the link is
+    still playable."""
     if re.search(r"#EXT-X-KEY:(?!.*METHOD=NONE)", text):
-        return 0
+        return 0, ""
     segment = next((line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")), "")
     if not segment or budget.left() < 4:
-        return 0
+        return 0, ""
     wanted = dict(headers, Range=f"bytes=0-{PROBE_BYTES - 1}")
     try:
         data = b""
@@ -276,17 +295,28 @@ def probe_segment(url, text, headers, budget):
         if init:
             data = get(urllib.parse.urljoin(url, init[1]), wanted, budget, PROBE_BYTES)
         data += get(urllib.parse.urljoin(url, segment), wanted, budget, PROBE_BYTES)
-        done = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
-                               "stream=width,height", "-of", "csv=p=0", "-"], input=data,
+        done = subprocess.run([FFPROBE, "-v", "error", "-show_entries",
+                               "stream=codec_type,width,height:stream_tags=language",
+                               "-of", "csv=p=0", "-"], input=data,
                               capture_output=True, timeout=max(1.0, min(10.0, budget.left())))
-        width, height = done.stdout.decode(errors="replace").split()[0].split(",")[:2]
-        return rung(int(width), int(height))
+        width = height = 0
+        sound = ""
+        for line in done.stdout.decode(errors="replace").splitlines():
+            parts = line.split(",")
+            if parts[0] == "video" and len(parts) >= 3:
+                width, height = int(parts[1]), int(parts[2])
+            elif parts[0] == "audio" and len(parts) >= 4:
+                sound = parts[3]
+            elif not width and len(parts) >= 2 and parts[0].isdigit():    # a bare "1280,720"
+                width, height = int(parts[0]), int(parts[1])
+        return rung(width, height), lang_kind(sound)
     except (Failed, OSError, subprocess.SubprocessError, ValueError, IndexError):
-        return 0
+        return 0, ""
 
 
 def hls_variants(url, text, headers, budget):
-    """[(rung, bandwidth)] of an HLS playlist."""
+    """([(rung, bandwidth)], sound tag) of an HLS playlist; the tag is '' for a master, whose
+    variants sound as their renditions (or their own muxed track) say."""
     variants = []
     for line in text.splitlines():
         if not line.startswith("#EXT-X-STREAM-INF:"):
@@ -294,7 +324,29 @@ def hls_variants(url, text, headers, budget):
         size = re.search(r"RESOLUTION=(\d+)x(\d+)", line)
         rate = re.search(r"(?:^|[:,])BANDWIDTH=(\d+)", line)
         variants.append((rung(size[1], size[2]) if size else 0, int(rate[1]) if rate else 0))
-    return variants or [(probe_segment(url, text, headers, budget), 0)]
+    if variants:
+        return variants, ""
+    height, sound = probe_segment(url, text, headers, budget)
+    return [(height, 0)], sound
+
+
+def hls_audio_class(text, tagged):
+    """How sure an HLS playlist's sound is English: 'english' when a master lists an English
+    rendition, 'other' when it lists only others (or its one track is tagged as one),
+    'tagged' when its one track is tagged English (a claim, not a listing), else 'unknown'."""
+    kinds = []
+    for line in text.splitlines():
+        if not line.startswith("#EXT-X-MEDIA:") or "TYPE=AUDIO" not in line.upper():
+            continue
+        found = re.search(r'LANGUAGE="([^"]*)"', line) or re.search(r',NAME="([^"]*)"', line)
+        kinds.append(lang_kind(found.group(1) if found else ""))
+    if "en" in kinds:
+        return "english"
+    if any(kinds):
+        return "other"
+    if kinds:
+        return "unknown"
+    return {"en": "tagged", "other": "other"}.get(tagged, "unknown")
 
 
 def tag(name):
@@ -346,6 +398,23 @@ def audio_rank(adaptation):
     main = any(r.get("value") == "main" for r in adaptation.findall(tag("Role")))
     english = (adaptation.get("lang") or "").lower().startswith("en")
     return (main and english, english, main)
+
+
+def dash_audio_class(root):
+    """'english' when a manifest lists an English sound track, 'other' when it lists sound
+    only in other languages, else 'unknown'."""
+    kinds = []
+    for adaptation in root.iter(tag("AdaptationSet")):
+        if kind_of(adaptation) != "audio":
+            continue
+        lang = adaptation.get("lang") or ""
+        if not lang:
+            lang = next((r.get("lang") or "" for r in adaptation.findall(tag("Representation"))
+                         if r.get("lang")), "")
+        kinds.append(lang_kind(lang))
+    if "en" in kinds:
+        return "english"
+    return "other" if any(kinds) else "unknown"
 
 
 def q(text):
@@ -469,16 +538,19 @@ def edl_from_manifest(body, url, height):
 
 
 def inspect(url, headers, budget):
-    """Fetch a link and read the qualities it offers."""
+    """Fetch a link and read the qualities it offers and how English its sound is."""
     try:
         body = get(url, headers, budget)
     except Failed as e:
         raise Failed(f"link failed: {e}") from None
     text = body.lstrip(b"\xef\xbb\xbf \r\n")
     if text.startswith(b"#EXTM3U"):
-        return "hls", body, hls_variants(url, text.decode("utf-8", "replace"), headers, budget)
+        decoded = text.decode("utf-8", "replace")
+        variants, tagged = hls_variants(url, decoded, headers, budget)
+        return "hls", body, variants, hls_audio_class(decoded, tagged)
     if b"<MPD" in text[:2000]:
-        return "dash", body, dash_variants(read_manifest(body))
+        root = read_manifest(body)
+        return "dash", body, dash_variants(root), dash_audio_class(root)
     raise Failed("link is not a playlist")
 
 
@@ -552,14 +624,16 @@ def forget_old(folder, age):
 
 
 def candidate(url, name, want, headers, budget, cache_dir, remote_only, original):
-    """A playable stream for one link, with its score; Failed when there is none."""
-    kind, body, variants = inspect(url, headers, budget)
+    """A playable stream for one link, with its score and sound class; Failed when none."""
+    kind, body, variants, audio = inspect(url, headers, budget)
     if kind == "dash" and not original and (remote_only or not cache_dir):
         raise Failed("link needs a local file")
     height = want.pick([h for h, _ in variants])
     stream = {"url": url, "quality": f"{height}p" if height else "hls", "height": height,
               "heights": sorted({h for h, _ in variants if h}, reverse=True),
               "referer": headers["Referer"], "origin": headers["Origin"], "server": name}
+    if audio in ("english", "tagged"):
+        stream["english_audio"] = True
     if kind == "dash" and original:
         # for a downloader: the manifest itself, and which of its tracks to take
         ids = [track.get("id") or "" for _, track in pick_tracks(read_manifest(body), height)]
@@ -572,31 +646,51 @@ def candidate(url, name, want, headers, budget, cache_dir, remote_only, original
         rates = [rate for h, rate in variants if h == height and rate]
         if len({h for h, _ in variants}) > 1 and rates:
             stream["bandwidth"] = min(rates) if want.lowest else max(rates)
-    return want.score(height), stream, url
+    return want.score(height), stream, url, audio
+
+
+def satisfied(found, want):
+    """A link that sounds in English at (or above) the wanted quality: the search can stop
+    there. Above counts because a wide picture's rung (from its width) overshoots the height
+    asked for, and hunting for an exact rung elsewhere would only play the same sound later."""
+    for _, stream, _, audio in found:
+        if audio != "english":
+            continue
+        height = stream["height"]
+        if want.met(height) or (not want.lowest and height and height >= want.height):
+            return True
+    return False
 
 
 def reused(path, want, skip, headers, budget, cache_dir, remote_only, original):
     """A link found a little while ago that has the quality now asked for: changing quality
-    then costs the site no new requests."""
+    then costs the site no new requests. One whose sound was never read as English is reused
+    only when the search that saved it had already looked everywhere for English."""
     try:
         with open(path, encoding="utf-8") as f:
             saved = json.load(f)
         if not 0 <= time.time() - saved["at"] < REUSE:
             return None
+        complete = bool(saved.get("complete"))
         links = [(str(link["server"]), str(link["url"]), [int(h) for h in link["heights"]])
                  for link in saved["links"]]
     except (OSError, ValueError, KeyError, TypeError):
         return None
+    fallback = None
     for name, url, heights in links:
         if name in skip or not want.met(want.pick(heights)):
             continue
         try:
-            _, stream, _ = candidate(url, name, want, headers, budget, cache_dir, remote_only, original)
+            _, stream, _, audio = candidate(url, name, want, headers, budget, cache_dir, remote_only, original)
         except Failed:
             continue
-        if want.met(stream["height"]):
+        if not want.met(stream["height"]) or audio == "other":
+            continue
+        if audio == "english":
             return stream
-    return None
+        if complete and fallback is None:
+            fallback = stream
+    return fallback
 
 
 def resolve(request):
@@ -634,17 +728,20 @@ def resolve(request):
         start = order.index(last) + 1
         order = order[start:] + order[:start]
     elif store:
-        # asking first what had this quality, then what worked last, spares the site most
-        # requests; the others are all still tried when these fail
-        hints = [read_text(os.path.join(store, name)) for name in (f"mirror-{want.name}", "mirror")]
+        # asking first what sounded in English, then what had this quality, then what worked
+        # last, spares the site most requests; the others are all still tried when these fail
+        hints = [read_text(os.path.join(store, name)) for name in
+                 (f"mirror-en-{want.name}", "mirror-en", f"mirror-{want.name}", "mirror")]
         first = [city for city in dict.fromkeys(hints) if city in order]
         order = first + [city for city in order if city not in first]
 
     problems, stopped, found = [], "", []
-    working = extra = 0
+    working = english_working = extra = 0
     for city in order:
         if found:
-            if working >= ENOUGH_MIRRORS or extra >= EXTRA_MIRRORS or budget.left() < SPARE:
+            # a link with the wanted quality but unreadable sound does not end the search:
+            # mirrors further on may list English sound outright
+            if english_working >= ENOUGH_MIRRORS or extra >= AUDIO_MIRRORS or budget.left() < SPARE:
                 break
             extra += 1
         got = []
@@ -672,22 +769,32 @@ def resolve(request):
                 stopped = f"{city}: {e}"
         found += got
         working += bool(got)
-        if stopped or any(want.met(c[1]["height"]) for c in got):
+        english_working += any(c[3] == "english" for c in got)
+        if stopped or satisfied(got, want):
             break
 
-    if found:
-        # closest first; between equals the one found first
-        found.sort(key=lambda c: c[0], reverse=True)
-        best = found[0][1]
+    usable = [c for c in found if c[3] != "other"]
+    if found and not usable:
+        raise Failed("no English audio: every link found sounds in another language")
+    if usable:
+        found = usable
+        # English sound first, then closest quality; between equals the one found first
+        found.sort(key=lambda c: (AUDIO_RANK[c[3]], c[0]), reverse=True)
+        best, best_audio = found[0][1], found[0][3]
         if store:
             city = best["server"].split("#")[0]
             write_text(os.path.join(store, "mirror"), city)
             if want.met(best["height"]):
                 write_text(os.path.join(store, f"mirror-{want.name}"), city)
-            write_text(links, json.dumps({"at": time.time(), "links": [
-                {"server": stream["server"], "url": url, "heights": stream["heights"]} for _, stream, url in found]}))
+            if best_audio == "english":
+                write_text(os.path.join(store, "mirror-en"), city)
+                if want.met(best["height"]):
+                    write_text(os.path.join(store, f"mirror-en-{want.name}"), city)
+            write_text(links, json.dumps({"at": time.time(), "complete": not satisfied(found, want), "links": [
+                {"server": stream["server"], "url": url, "heights": stream["heights"], "audio": audio}
+                for _, stream, url, audio in found]}))
             forget_old(os.path.dirname(links), REUSE)
-        return {"streams": [stream for _, stream, _ in found]}
+        return {"streams": [stream for _, stream, _, _ in found]}
     if stopped:
         raise Failed(f"stopped looking: {stopped}")
     if problems and set(problems) == {"nothing listed"}:

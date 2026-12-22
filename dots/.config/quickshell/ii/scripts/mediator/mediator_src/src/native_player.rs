@@ -364,6 +364,11 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
     if source.bandwidth > 0 {
         flags.push(format!("--hls-bitrate={}", source.bandwidth));
     }
+    if source.english_audio {
+        // the provider says this stream sounds in English: keep it that way even when the
+        // playlist defaults to another rendition (or the user's mpv.conf prefers otherwise)
+        flags.push(format!("--alang={}", crate::source::ENGLISH_ALANG));
+    }
     if start > 0.0 && o.syncplay.is_some() && !feeding {
         flags.push(format!("--start={start:.2}")); // syncplay hands mpv plain options, no per-file groups
     }
@@ -393,7 +398,7 @@ pub(crate) fn play_with_cache(title_id: &str, episode_id: &str, mut o: Play,
         cmd.extend(mpv[1..].iter().cloned());
         cmd.extend(flags);
     } else {
-        let is_per_file = |f: &String| ["--referrer=", "--force-media-title=", "--sub-file=", "--audio-file=", "--demuxer-lavf-format=", "--hls-bitrate="].iter().any(|p| f.starts_with(p));
+        let is_per_file = |f: &String| ["--referrer=", "--force-media-title=", "--sub-file=", "--audio-file=", "--demuxer-lavf-format=", "--hls-bitrate=", "--alang="].iter().any(|p| f.starts_with(p));
         let mut per_file: Vec<String> = flags.iter().filter(|f| is_per_file(f)).cloned().collect();
         flags.retain(|f| !is_per_file(f));
         if !source.referer.is_empty() && !(o.queue.is_empty() && o.order.is_empty()) {
