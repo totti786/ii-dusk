@@ -51,7 +51,7 @@ ERROR_NEEDLES = (
 def prepare_root(root: Path) -> None:
     for name in ("translations", "assets", "GlobalStates.qml"):
         (root / name).symlink_to(APPS / name)
-    for name in ("services", "modules", "calculator", "weather", "music"):
+    for name in ("services", "modules", "calculator", "weather", "common", "music"):
         shutil.copytree(APPS / name, root / name, symlinks=False)
 
     # Patch ONLY the temporary copy of MusicBackend.qml to intercept related/sourceRelated.

@@ -23,6 +23,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ii-music-qml-") as tmp:
         root = Path(tmp)
         for name in (
+            "calculator",  # qs.services reaches these in this fork
+            "weather",
+            "common",
             "scripts",
             "services",
             "modules",

@@ -76,7 +76,7 @@ class DomainScopingTests(unittest.TestCase):
         self.assertIn("function dispatch(call: var, message: var, hostOverride = null, toolDomains = null)", BROKER)
         self.assertIn("{ domains: record.toolDomains }", BROKER)
         # The chat path wires and dispatches with the submission's own domains.
-        self.assertIn("root.toolbox.wireTools(model.api_format, toolOverride, pending?.toolDomains ?? null)", AI)
+        self.assertIn("root.toolbox.wireTools(model.api_format, toolOverride, pending?.toolDomains ?? null,", AI)
         self.assertIn("}, message, null, root.pendingSubmission?.toolDomains ?? null);", AI)
 
     def test_submit_accepts_a_task_prompt_and_domains(self):

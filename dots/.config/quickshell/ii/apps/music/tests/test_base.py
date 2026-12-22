@@ -108,7 +108,7 @@ def main():
             "GlobalStates.qml",
         ):
             (root / name).symlink_to(APPS / name)
-        for name in ("services", "modules", "calculator", "weather"):
+        for name in ("services", "modules", "calculator", "weather", "common"):
             shutil.copytree(APPS / name, root / name)
         # Real worker, always with silent audio/video in this isolated test root.
         worker = root / "scripts/ytmusic/music"
@@ -116,6 +116,11 @@ def main():
         binary = shlex.quote(str(APPS / "scripts/ytmusic/music"))
         worker.write_text(f'#!/bin/sh\nexec {binary} --silent "$@"\n')
         worker.chmod(0o700)
+        # The app's own Python helpers run on start (old library, offline songs).
+        for helper in [*APPS.glob("scripts/ytmusic/*.py"), *APPS.glob("scripts/ytmusic/open-files.sh"), *APPS.glob("scripts/music/*.py")]:
+            target = root / helper.relative_to(APPS)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(helper, target)
         shutil.copytree(APPS / "music", root / "music")
         shutil.copyfile(APPS / "music.qml", root / "music.qml")
         shutil.copyfile(Path(__file__).with_name("base.qml"), root / "base.qml")

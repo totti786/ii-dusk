@@ -346,7 +346,7 @@ class QmlDecadesTests(unittest.TestCase):
             root = Path(tmp)
             for name in ("translations", "assets", "GlobalStates.qml"):
                 (root / name).symlink_to(APPS / name)
-            for name in ("services", "modules", "calculator", "weather", "music"):
+            for name in ("services", "modules", "calculator", "weather", "common", "music"):
                 shutil.copytree(APPS / name, root / name, symlinks=False)
             (root / "decades_test.qml").write_text(QML_HARNESS, encoding="utf-8")
 

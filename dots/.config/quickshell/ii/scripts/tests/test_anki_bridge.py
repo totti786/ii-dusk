@@ -13,12 +13,13 @@ import unittest
 from pathlib import Path
 
 try:
+    import anki  # noqa: F401 - the engine the bridge drives
     from PIL import Image
 except ImportError:
     if __name__ == "__main__":
-        print("skipped: Pillow is not installed")
+        print("skipped: Pillow or the anki library is not installed")
         raise SystemExit(0)
-    raise unittest.SkipTest("Pillow is not installed")
+    raise unittest.SkipTest("Pillow or the anki library is not installed")
 
 ROOT = Path(__file__).resolve().parents[2]
 BRIDGE = ROOT / "scripts" / "anki" / "anki_bridge.py"

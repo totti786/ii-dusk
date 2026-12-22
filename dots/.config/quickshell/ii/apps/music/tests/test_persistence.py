@@ -37,7 +37,7 @@ def prepare_root(
 ) -> None:
     for name in ("translations", "assets", "GlobalStates.qml"):
         (root / name).symlink_to(APPS / name)
-    for name in ("services", "modules", "calculator", "weather", "music"):
+    for name in ("services", "modules", "calculator", "weather", "common", "music"):
         shutil.copytree(APPS / name, root / name, symlinks=False)
 
     shutil.copyfile(TESTS_DIR / "persistence.qml", root / "persistence.qml")

@@ -209,7 +209,7 @@ def prepare_root(root: Path) -> Path:
         (root / name).symlink_to(APPS / name)
     # Dereference symlinks so relative links (e.g. nowplaying shaders/components)
     # remain valid inside the isolated temporary root.
-    for name in ("services", "modules", "calculator", "weather", "music"):
+    for name in ("services", "modules", "calculator", "weather", "common", "music"):
         shutil.copytree(APPS / name, root / name, symlinks=False)
 
     worker = root / "scripts/ytmusic/music"
