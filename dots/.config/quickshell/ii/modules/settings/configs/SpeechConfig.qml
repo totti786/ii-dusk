@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
@@ -41,7 +42,7 @@ ContentPage {
     }
     function playing(id) { return TextToSpeech.speaking && TextToSpeech.messageId === id; }
 
-    Component.onCompleted: TextToSpeech.recheck()
+    Component.onCompleted: { TextToSpeech.recheck(); page.readerRefresh(); }
 
     // One engine's installed state: an icon, a sentence and, when something is missing, the way to get it.
     component EngineRow: RowLayout {
@@ -309,6 +310,87 @@ ContentPage {
             color: Appearance.colors.colSubtext
             font.pixelSize: Appearance.font.pixelSize.smaller
             text: Translation.tr("Phonon takes about 300 MiB and loads in a few seconds the first time it is needed. It is not loaded at all until something Arabic is spoken. A change here applies to the next time it loads.")
+        }
+    }
+
+    // ── Screen reader ───────────────────────────────────────────────────────────
+    // Orca reads what apps expose over AT-SPI and speaks through speech-dispatcher; the bridge points
+    // speech-dispatcher at the same voices as everything above. The commands below cover what Orca cannot.
+    property bool readerPackages: false
+    property bool readerBridge: false
+    property bool orcaRunning: false
+    readonly property string readerDir: Quickshell.env("HOME") + "/.config/quickshell/ii/scripts/speech/reader"
+
+    function readerRefresh() { readerProbe.running = true; }
+
+    Process {
+        id: readerProbe
+        command: ["bash", "-c", "pacman -Q orca speech-dispatcher >/dev/null 2>&1 && echo pkg; grep -qs 'AddModule \"ii\"' \"$HOME/.config/speech-dispatcher/speechd.conf\" && echo bridge; pgrep -x orca >/dev/null && echo orca"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = text.split("\n");
+                page.readerPackages = lines.includes("pkg");
+                page.readerBridge = lines.includes("bridge");
+                page.orcaRunning = lines.includes("orca");
+            }
+        }
+    }
+
+    ContentSection {
+        icon: "hearing"
+        title: Translation.tr("Screen reader")
+        enabled: page.speech.enabled
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 10
+            MaterialSymbol {
+                Layout.alignment: Qt.AlignTop
+                text: page.readerPackages && page.readerBridge ? "check_circle" : "warning"
+                iconSize: 20
+                color: page.readerPackages && page.readerBridge ? Appearance.colors.colPrimary : Appearance.colors.colError
+            }
+            StyledText {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: !page.readerPackages ? Translation.tr("Orca and speech-dispatcher are not installed. Install the orca and speech-dispatcher packages, then come back.")
+                    : !page.readerBridge ? Translation.tr("Orca is installed, but it does not use these voices yet.")
+                    : Translation.tr("Orca and other apps that speak through speech-dispatcher use the voices above.")
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            RippleButton {
+                visible: page.readerPackages && !page.readerBridge
+                buttonText: Translation.tr("Use these voices")
+                onClicked: { Quickshell.execDetached([page.readerDir + "/install.sh"]); readerRecheck.restart(); }
+            }
+            RippleButton {
+                visible: page.readerPackages && page.readerBridge
+                buttonText: page.orcaRunning ? Translation.tr("Stop Orca") : Translation.tr("Start Orca")
+                onClicked: {
+                    if (page.orcaRunning) Quickshell.execDetached(["pkill", "-x", "orca"]);
+                    else Quickshell.execDetached(["orca"]);
+                    readerRecheck.restart();
+                }
+            }
+        }
+        Timer { id: readerRecheck; interval: 1500; onTriggered: page.readerRefresh() }
+
+        StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Appearance.colors.colSubtext
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            text: Translation.tr("For text Orca cannot see, bind these to keys: qs -c ii ipc call speech readSelection (what is highlighted), readClipboard, readWindow (reads the focused window by OCR), readRegion (OCR of an area you drag) and stop. Pressing a read key again while it speaks stops it.")
+        }
+        StyledText {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: Appearance.colors.colSubtext
+            font.pixelSize: Appearance.font.pixelSize.smaller
+            text: Translation.tr("Reading speed follows the speed setting above, up to 2x. Arabic has no speed control. Apps need accessibility turned on to be readable: Firefox and GTK and Qt apps are, Chromium and Electron apps need --force-renderer-accessibility.")
         }
     }
 }

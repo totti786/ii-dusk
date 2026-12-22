@@ -272,6 +272,26 @@ Singleton {
         }
     }
 
+    // ── "read it to me": selection, clipboard, or OCR of a window / region ───────
+    // Pressing the key again while it is speaking stops it.
+    property string grabKind: ""
+    function readAloud(kind: string) {
+        if (root.speaking) { root.stop(); return; }
+        if (grabProc.running) return;
+        root.grabKind = kind;
+        grabProc.command = ["python3", "-I", Directories.scriptPath + "/speech/reader/grab_text.py", kind];
+        grabProc.running = true;
+    }
+    property Process grabProc: Process {
+        id: grabProc
+        stdout: StdioCollector {
+            onStreamFinished: { if (text.trim().length > 0) root.speak(text, "read:" + root.grabKind); }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: { if (text.trim().length > 0) root.errorText = text.trim(); }
+        }
+    }
+
     // ── carried over from the AI settings, once ─────────────────────────────────
     Connections {
         target: Config
@@ -297,6 +317,10 @@ Singleton {
             root.endStream();
         }
         function stop(): void { root.stop(); }
+        function readSelection(): void { root.readAloud("selection"); }
+        function readClipboard(): void { root.readAloud("clipboard"); }
+        function readWindow(): void { root.readAloud("window"); }
+        function readRegion(): void { root.readAloud("region"); }
         function status(): string {
             return JSON.stringify({speaking: root.speaking, engine: root.engine, error: root.errorText,
                                    english: root.englishReady, arabic: root.arabicReady, cloud: root.cloudAllowed});
