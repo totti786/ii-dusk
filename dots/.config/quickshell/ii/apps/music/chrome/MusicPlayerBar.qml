@@ -189,6 +189,9 @@ Rectangle {
                         Layout.alignment: Qt.AlignVCenter
                         Layout.maximumWidth: 132
                         padding: 0
+                        // The row is stretched to the content area, so padding centres it (not anchors).
+                        leftPadding: 6
+                        rightPadding: 6
                         hoverEnabled: true
                         focusPolicy: Qt.TabFocus
                         activeFocusOnTab: visible
@@ -220,7 +223,6 @@ Rectangle {
                         }
                         contentItem: Row {
                             id: fullSourceRow
-                            anchors.centerIn: parent
                             spacing: 3
                             MusicIcon {
                                 anchors.verticalCenter: parent.verticalCenter

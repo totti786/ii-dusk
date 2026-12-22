@@ -7,7 +7,7 @@ import qs.music
 
 // Compact horizontal tile for the dense home grid ("listen again"): cover, bold title,
 // subtitle on its own surface. Hover tints the surface, rounds the cover a step further
-// (shape is state) and shows a play button over it.
+// (shape is state) and shows a play button at its end.
 AbstractButton {
     id: root
     property var item: ({})
@@ -16,7 +16,7 @@ AbstractButton {
     property string sourceName: ""
     readonly property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
     readonly property bool isArtist: item?.type === "artist"
-    // HoverHandler, not `hovered`: the play button over the cover would end the hover.
+    // HoverHandler, not `hovered`: the play button would end the hover.
     readonly property bool engaged: tileHover.hovered || root.visualFocus
 
     implicitHeight: MusicStyle.tileHeight
@@ -79,18 +79,6 @@ AbstractButton {
                     easing.bezierCurve: MusicStyle.motionFast.bezierCurve
                 }
             }
-            Loader {
-                anchors.centerIn: parent
-                active: root.engaged && !root.isArtist
-                sourceComponent: MusicIconButton {
-                    size: MusicStyle.iconButtonSmall
-                    iconPx: MusicStyle.iconNormal
-                    kind: "filled"
-                    symbol: root.current && MusicPlayer.isPlaying ? "pause" : "play_arrow"
-                    label: Translation.tr("Play")
-                    onClicked: root.current ? MusicPlayer.togglePlay() : MusicStore.playContainer(root.item, root.sourceName)
-                }
-            }
         }
         ColumnLayout {
             Layout.fillWidth: true
@@ -102,23 +90,12 @@ AbstractButton {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 axes: root.current ? MusicStyle.axesRowCurrent : MusicStyle.axesRowTitle
-                color: root.current ? MusicStyle.colOnSecondaryContainer
-                    : root.engaged ? MusicStyle.colPrimary : MusicStyle.colOnSurface
+                color: root.current ? MusicStyle.colOnSecondaryContainer : MusicStyle.colOnSurface
                 Behavior on color {
                     enabled: MusicStyle.animate
                     ColorAnimation { duration: MusicStyle.motionFast.duration }
                 }
                 font.pixelSize: MusicStyle.listTitleSize
-
-                MusicLinkUnderline {
-                    anchors.left: parent.left
-                    anchors.bottom: parent.bottom
-                    active: root.engaged
-                    activeOpacity: 0.85
-                    lineWidth: Math.min(tileTitle.paintedWidth, tileTitle.width)
-                    thickness: 1
-                    color: tileTitle.color
-                }
             }
             MusicText {
                 Layout.fillWidth: true
@@ -133,6 +110,27 @@ AbstractButton {
                 }
                 font.pixelSize: MusicStyle.textSmallSize
                 font.weight: MusicStyle.listSubtitleWeight
+            }
+        }
+        // Its own place at the end, so it never hides the cover. The room is kept while the
+        // button is away, or the title would reflow under the pointer.
+        Item {
+            visible: !root.isArtist
+            Layout.preferredWidth: MusicStyle.iconButtonSmall
+            Layout.preferredHeight: MusicStyle.iconButtonSmall
+            Loader {
+                anchors.fill: parent
+                active: root.engaged || root.current
+                sourceComponent: MusicIconButton {
+                    readonly property bool playing: root.current && MusicPlayer.isPlaying
+                    size: MusicStyle.iconButtonSmall
+                    iconPx: MusicStyle.iconNormal
+                    kind: "filled"
+                    symbol: playing ? "pause" : "play_arrow"
+                    label: playing ? Translation.tr("Pause") : Translation.tr("Play")
+                    showTooltip: false
+                    onClicked: root.current ? MusicPlayer.togglePlay() : MusicStore.playContainer(root.item, root.sourceName)
+                }
             }
         }
     }

@@ -7,6 +7,7 @@ RippleButton {
 
     property string symbol: ""
     property string label: ""
+    property bool showTooltip: true    // off where the icon says it all; the label stays for a11y
     property int size: MusicStyle.iconButton
     property real iconPx: MusicStyle.iconNormal
     property string kind: "text-neutral"
@@ -110,7 +111,7 @@ RippleButton {
     // A ToolTip is a full Popup: build it only while hovered (RAM, §11.5).
     Loader {
         anchors.fill: parent
-        active: root.hovered && root.label.length > 0
+        active: root.showTooltip && root.hovered && root.label.length > 0
         sourceComponent: MusicToolTip {
             requireOverlay: false
             text: root.label
