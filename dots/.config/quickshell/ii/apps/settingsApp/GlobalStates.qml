@@ -17,6 +17,8 @@ Singleton {
     id: root
 
     // ── Settings lifecycle & navigation ──────────────────────────────────────
+    /// Services shared with the shell check this to leave network helpers to it.
+    readonly property bool standaloneSettings: true
     property bool settingsOpen: false
     property bool settingsSuspendedForScreenshot: false
     property string settingsPendingPageName: ""

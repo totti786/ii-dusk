@@ -158,7 +158,7 @@ Singleton {
     property bool running: false
     property bool _restarting: false
     /// Pid of the helper while it runs, for Settings → ii tools → Diagnostics.
-    readonly property int helperPid: helper.running ? helper.processId : 0
+    readonly property int helperPid: helper.running ? helper.processId : (root.remote ? root._shellPid : 0)
 
     readonly property RustHelperBuild helperBuild: RustHelperBuild {
         label: "IiLink"
@@ -5252,10 +5252,65 @@ Singleton {
         ctx.tryRemoteBiometricUnlock();
     }
 
+    // ── Standalone Settings ─────────────────────────────────────────────
+    // That process loads this file too, but the port belongs to the shell's helper: it
+    // starts none, mirrors the shell's state and hands the page's requests to it.
+    readonly property bool remote: GlobalStates.standaloneSettings === true
+    readonly property var _forwardedOps: ["kick", "pcPairOpen", "pcPairJoin", "pcPairClose", "pcDiscover", "pcUnpair", "pcWake"]
+    readonly property var _mirrored: ["running", "addresses", "fingerprint", "lastError", "pairing", "pairingRequested",
+        "lastPaired", "connections", "phoneStatus", "pcConnections", "localPair", "pcFound", "pcDiscovering", "localJoin"]
+    property var _mirrorSeen: ({})
+    property int _shellPid: 0
+
+    function _forward(obj): void {
+        // An answer already on its way predates this request.
+        mirrorProc.running = false;
+        Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "iiLink", "op", JSON.stringify(obj)]);
+        mirrorTimer.restart();
+    }
+
+    function _mirror(text): void {
+        let state;
+        try {
+            state = JSON.parse(text);
+        } catch (e) {
+            return;
+        }
+        root._shellPid = Number(state.helperPid ?? 0);
+        // Assign only what changed, so an unchanged QR or phone list is not rebuilt.
+        const seen = {};
+        for (const key of root._mirrored) {
+            seen[key] = JSON.stringify(state[key] ?? null);
+            if (seen[key] !== root._mirrorSeen[key] || key === "pairingRequested")
+                root[key] = state[key];
+        }
+        root._mirrorSeen = seen;
+    }
+
+    Timer {
+        id: mirrorTimer
+        running: root.remote
+        interval: 1000
+        repeat: true
+        onTriggered: mirrorProc.running = true
+    }
+
+    Process {
+        id: mirrorProc
+        command: ["qs", "-c", "ii", "ipc", "call", "iiLink", "uiState"]
+        stdout: StdioCollector {
+            onStreamFinished: root._mirror(this.text)
+        }
+    }
+
     // ── Public API ──────────────────────────────────────────────────────
     function startPairing(): void {
         root.lastPaired = null;
         root.pairingRequested = true;
+        if (root.remote) {
+            root._forward({ op: "pair" });
+            return;
+        }
         if (root.running)
             root.send({ op: "pair" });
         // Otherwise the helper starts now and `ready` opens the pairing.
@@ -5264,12 +5319,16 @@ Singleton {
     function cancelPairing(): void {
         root.pairingRequested = false;
         root.pairing = null;
-        if (root.running)
+        if (root.remote)
+            root._forward({ op: "pairCancel" });
+        else if (root.running)
             root.send({ op: "pairCancel" });
     }
 
     function unpair(id): void {
-        if (root.running)
+        if (root.remote)
+            root._forward({ op: "unpair", id: String(id) });
+        else if (root.running)
             root.send({ op: "unpair", id: String(id) });
         else
             Quickshell.execDetached([root.binaryPath, "unpair", "--state-dir", root.stateDir, "--id", String(id)]);
@@ -5354,6 +5413,9 @@ Singleton {
     }
 
     function send(obj): void {
+        // Only what the settings page itself asks for: everything else is the shell's job.
+        if (root.remote && root._forwardedOps.indexOf(obj?.op) >= 0)
+            root._forward(obj);
         if (!helper.running)
             return;
         helper.write(JSON.stringify(obj) + "\n");
@@ -5813,6 +5875,41 @@ Singleton {
         function cancelPairing(): void {
             root.cancelPairing();
         }
+        /// What the standalone Settings mirrors.
+        function uiState(): string {
+            const state = { helperPid: root.helperPid };
+            for (const key of root._mirrored)
+                state[key] = root[key];
+            return JSON.stringify(state);
+        }
+        /// A request from the standalone Settings.
+        function op(json: string): void {
+            const obj = JSON.parse(json);
+            if (obj.op === "pair")
+                root.startPairing();
+            else if (obj.op === "pairCancel")
+                root.cancelPairing();
+            else if (obj.op === "unpair")
+                root.unpair(obj.id);
+            else if (root._forwardedOps.indexOf(obj.op) >= 0) {
+                // The same state the page set on itself, so the mirror does not undo it.
+                if (obj.op === "pcPairOpen" || obj.op === "pcPairClose")
+                    root.localPair = null;
+                else if (obj.op === "pcPairJoin")
+                    root.localJoin = "working";
+                else if (obj.op === "pcDiscover") {
+                    root.pcDiscovering = true;
+                    root.localJoin = "";
+                }
+                // A reply is matched to a request number, which has to be the shell's.
+                if (obj.req === undefined) {
+                    root.send(obj);
+                } else {
+                    delete obj.req;
+                    root._pcLocal(obj);
+                }
+            }
+        }
         function unpair(id: string): void {
             root.unpair(id);
         }
@@ -6050,7 +6147,7 @@ Singleton {
     }
 
     // ── Process ─────────────────────────────────────────────────────────
-    readonly property bool wanted: root.enabled && (root.hasPeers || (root.pcLinkEnabled && root.hasPcPeers) || root.pairingRequested || root._linger)
+    readonly property bool wanted: !root.remote && root.enabled && (root.hasPeers || (root.pcLinkEnabled && root.hasPcPeers) || root.pairingRequested || root._linger)
 
     // Unpairing the last phone: stay up a moment so the phone hears "unpaired" before
     // the socket goes away with the process.
