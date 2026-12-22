@@ -2,6 +2,7 @@
 //@ pragma Env QS_NO_RELOAD_POPUP=1
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
+//@ pragma Env QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 
 // Notes: standalone shell app ported from modules/ii/notes.
 // Runs in its own qs -p process so closing it returns 100% of its RAM to the OS,

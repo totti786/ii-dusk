@@ -5,6 +5,7 @@ import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../functions/accessible_label.js" as AccessibleLabel
 
 TabButton {
     id: root
@@ -14,6 +15,7 @@ TabButton {
     // Native TabBar insertion may change checked, but must not change this view.
     property bool current: root.checked
     Accessible.checked: root.current
+    Accessible.name: root.buttonText || root.text || AccessibleLabel.find(root.contentItem, 0)
     property int rippleDuration: 1200
     property int tabContentWidth: buttonBackground.width - buttonBackground.radius * 2
 

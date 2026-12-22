@@ -2,6 +2,7 @@
 //@ pragma Env QS_NO_RELOAD_POPUP=1
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
+//@ pragma Env QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 
 // ii Files: standalone file explorer. Runs in its own process so the shell keeps
 // nothing after it closes: qs -p ~/.config/quickshell/ii/apps/files.qml [ipc call files open <dir>]

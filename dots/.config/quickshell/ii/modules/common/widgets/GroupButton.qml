@@ -4,6 +4,7 @@ import qs.modules.common.functions
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../functions/accessible_label.js" as AccessibleLabel
 
 /**
  * Material 3 button with expressive bounciness. 
@@ -13,6 +14,7 @@ Button {
     id: root
     property bool toggled
     property string buttonText
+    Accessible.name: root.buttonText || root.text || AccessibleLabel.find(root.contentItem, 0)
     readonly property bool isHovered: buttonMouseArea.containsMouse
     property bool isPressed: false
     property real buttonRadius: Appearance?.rounding?.small ?? 8

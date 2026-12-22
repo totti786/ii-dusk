@@ -5,6 +5,7 @@
 
 // Adjust this to make the app smaller or larger
 //@ pragma Env QT_SCALE_FACTOR=1
+//@ pragma Env QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 
 import QtQuick
 import QtQuick.Controls

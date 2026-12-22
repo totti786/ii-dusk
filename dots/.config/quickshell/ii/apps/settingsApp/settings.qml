@@ -8,6 +8,7 @@
 //@ pragma Env QSG_ATLAS_HEIGHT=512
 //@ pragma Env QT_FFMPEG_DECODING_HW_DEVICE_TYPES=
 //@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=
+//@ pragma Env QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 
 // Settings: standalone shell app running in its own qs -p process.
 //

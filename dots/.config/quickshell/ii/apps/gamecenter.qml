@@ -2,6 +2,7 @@
 //@ pragma Env QS_NO_RELOAD_POPUP=1
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
+//@ pragma Env QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 
 // Games: Steam, Windows (.exe through umu/Proton/Wine), Epic/GOG/Amazon, emulators and
 // native games in one library, plus the tools to run them. Its own qs -p process, so closing it

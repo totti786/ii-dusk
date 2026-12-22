@@ -4,6 +4,7 @@ import qs.modules.common.functions
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "../functions/accessible_label.js" as AccessibleLabel
 
 TabButton {
     id: root
@@ -12,6 +13,7 @@ TabButton {
     property string buttonIcon
     property real buttonIconRotation: 0
     property string buttonText
+    Accessible.name: root.buttonText || root.text || AccessibleLabel.find(root.contentItem, 0)
     property bool _isInitialized: false
     Component.onCompleted: _isInitialized = true
 

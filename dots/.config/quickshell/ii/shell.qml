@@ -26,6 +26,7 @@
 // (lock screen wallpaper, video editor preview), so software decoding is enough.
 //@ pragma Env QT_FFMPEG_DECODING_HW_DEVICE_TYPES=
 //@ pragma Env QT_FFMPEG_ENCODING_HW_DEVICE_TYPES=
+//@ pragma Env QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1
 // Qt falls back to the basic render loop on NVIDIA's Wayland EGL, which renders every window in
 // turn on the GUI thread. When the GPU has clocked down after a while idle, the driver spin-waits
 // there for 50-200 ms and every GUI-driven animation (the overview's opening zoom first) jumps.

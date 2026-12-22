@@ -4,6 +4,7 @@ import qs.modules.common.functions
 import Qt5Compat.GraphicalEffects
 import QtQuick
 import QtQuick.Controls
+import "../functions/accessible_label.js" as AccessibleLabel
 
 /**
  * A button with ripple effect similar to in Material Design.
@@ -16,6 +17,7 @@ Button {
     hoverEnabled: true
     property bool toggled
     property string buttonText
+    Accessible.name: root.buttonText || root.text || AccessibleLabel.find(root.contentItem, 0)
     property bool pointingHandCursor: true
     property real buttonRadius: Appearance?.rounding?.small ?? 4
     property real buttonRadiusPressed: buttonRadius
