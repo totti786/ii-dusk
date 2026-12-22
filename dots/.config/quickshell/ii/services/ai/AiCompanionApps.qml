@@ -39,7 +39,7 @@ Singleton {
      */
     readonly property var catalogue: [
         { id: "music", names: ["music", "songs", "player", "tunes"], target: "music", openFn: "open",
-          argFn: "open", argKind: "tab", note: "Music" },
+          argFn: "page", argKind: "tab", note: "Music" },
         { id: "files", names: ["files", "file manager", "explorer", "folders"], target: "fileManager", openFn: "open",
           argFn: "open", argKind: "path", note: "File manager" },
         { id: "camera", names: ["camera", "webcam"], target: "camera", openFn: "open",
@@ -72,8 +72,8 @@ Singleton {
           argFn: "openTab", argKind: "tab", note: "Clock" },
         { id: "weather", names: ["weather", "forecast"], target: "weatherApp", openFn: "open",
           argFn: "openPage", argKind: "tab", note: "Weather" },
-        { id: "audioPlayer", names: ["audio player", "local music"], target: "audioPlayer", openFn: "open",
-          argFn: "open", argKind: "path", note: "Audio player" },
+        { id: "audioPlayer", names: ["audio player", "local music"], target: "music", openFn: "open",
+          argFn: "openPath", argKind: "path", note: "Music" },
         { id: "gallery", names: ["gallery", "images", "photos", "image viewer"], target: "gallery", openFn: "open",
           argFn: "openPath", argKind: "path", note: "Gallery" },
         { id: "packages", names: ["packages", "software"], target: "packages", openFn: "open",
@@ -263,57 +263,29 @@ Singleton {
     }
 
     // ── Music ────────────────────────────────────────────────────────────────
-    property var pendingPlay: null
-
     /**
-     * `play <query>` opens Music, searches, and plays the first song when the results
-     * land. `search` only shows them. `next`/`previous`/`toggle` go straight to the
-     * player, whether or not the window is open.
+     * `play <query>` plays the first song found, `search` only shows the results. `next`,
+     * `previous` and `toggle` act on the app while it is running.
      */
     function music(mode, query = ""): var {
         const what = String(mode ?? "").toLowerCase();
-        if (what === "next") { MusicService.next(); return { ok: true, note: "Next track" }; }
-        if (what === "previous" || what === "prev") { MusicService.prev(); return { ok: true, note: "Previous track" }; }
+        if (what === "next") { GlobalStates.musicControl(["--running", "next"]); return { ok: true, note: "Next track" }; }
+        if (what === "previous" || what === "prev")
+            { GlobalStates.musicControl(["--running", "previous"]); return { ok: true, note: "Previous track" }; }
         if (what === "toggle" || what === "pause" || what === "play_pause")
-            { MusicService.toggle(); return { ok: true, note: "Toggled playback" }; }
+            { GlobalStates.musicControl(["--running", "toggle"]); return { ok: true, note: "Toggled playback" }; }
         if (what === "open")
             return root.open("music", String(query ?? "").trim());
         const text = String(query ?? "").trim();
         if (what === "play" || what === "search") {
             if (text.length === 0)
                 return { ok: false, note: "Which song?" };
-            root.call("music", "open", "search");
-            root.pendingPlay = what === "play" ? { query: text, until: Date.now() + 15000 } : null;
-            MusicService.search(text, "songs");
-            // A search asked before comes back at once, before anything can signal it.
-            if (!MusicService.searching)
-                root.playPending();
+            GlobalStates.musicControl([what, text]);
             return { ok: true, note: (what === "play" ? "Playing " : "Searching music for ") + root.short(text, 50) };
         }
         return root.open("music", what);
     }
 
-    // The search results are a separate process from the player, so the play waits for them.
-    property Connections musicWatch: Connections {
-        target: MusicService
-        function onSearchItemsChanged() { root.playPending(); }
-    }
-
-    function playPending(): void {
-        const pending = root.pendingPlay;
-        if (pending === null || Date.now() > pending.until)
-            return;
-        if (String(MusicService.searchQuery ?? "").toLowerCase() !== String(pending.query).toLowerCase())
-            return;
-        const song = Array.from(MusicService.searchItems ?? []).find(item => item && item.kind === "song");
-        root.pendingPlay = null;
-        if (!song) {
-            root.setNote("No song matched " + root.short(pending.query, 40));
-            return;
-        }
-        MusicService.playOne(song);
-        root.setNote("Playing " + root.short(song.title ?? pending.query, 60));
-    }
     property string lastNote: ""
     property double lastNoteAt: 0
 
@@ -1717,7 +1689,6 @@ Singleton {
 
     function openAppsLine(): string {
         const open = [];
-        if (GlobalStates.musicOpen) open.push("music");
         if (GlobalStates.fileManagerOpen) open.push("files");
         if (GlobalStates.cameraOpen) open.push("camera");
         if (GlobalStates.booksOpen) open.push("books");

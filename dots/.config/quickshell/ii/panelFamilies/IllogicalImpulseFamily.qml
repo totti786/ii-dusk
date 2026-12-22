@@ -18,7 +18,6 @@ import qs.modules.ii.notes
 import qs.modules.ii.anki
 import qs.modules.ii.books
 import qs.modules.ii.camera
-import qs.modules.ii.audioPlayer
 import qs.modules.ii.soundscapes
 import qs.modules.ii.fileManager
 import qs.modules.ii.mediator
@@ -65,7 +64,6 @@ import qs.modules.ii.torrents
 import qs.modules.ii.packages
 import qs.modules.ii.bluetoothManager
 import qs.modules.ii.patchbay
-import qs.modules.ii.music
 import qs.modules.ii.monitor
 import qs.modules.ii.modes
 import qs.modules.ii.modeFlashPopup
@@ -126,9 +124,6 @@ Scope {
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/camera/CameraApp.qml")
-    }
-    PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/audioPlayer/AudioPlayerApp.qml")
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/fileManager/FileManagerApp.qml")
@@ -192,9 +187,6 @@ Scope {
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/patchbay/PatchbayApp.qml")
-    }
-    PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/music/MusicApp.qml")
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/monitor/MonitorApp.qml")

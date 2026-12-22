@@ -23,8 +23,7 @@ Item {
         weather: Translation.tr("Forecast, rain, wind, air quality and pollen"),
         calculator: Translation.tr("Standard and scientific calculator with history"),
         mediator: Translation.tr("Your shows, anime and movies, with resume and episode info"),
-        music: Translation.tr("YouTube Music player with queue, lyrics and artist pages"),
-        audioPlayer: Translation.tr("Play local audio files from your library folders"),
+        music: Translation.tr("YouTube Music and your own files, with lyrics and Listen Together"),
         youtube: Translation.tr("Search and watch YouTube videos"),
         syncplay: Translation.tr("Watch together in sync with friends"),
         gallery: Translation.tr("Open and browse images"),
@@ -73,7 +72,7 @@ Item {
     })
 
     readonly property var groups: [
-        { name: Translation.tr("Watch and listen"), ids: ["mediator", "music", "audioPlayer", "youtube", "syncplay", "gallery", "camera", "gamecenter"] },
+        { name: Translation.tr("Watch and listen"), ids: ["mediator", "music", "youtube", "syncplay", "gallery", "camera", "gamecenter"] },
         { name: Translation.tr("Sound"), ids: ["mixer", "easyEffects", "patchbay", "audioRecorder", "soundscapes", "qanun"] },
         { name: Translation.tr("Read and learn"), ids: ["books", "quran", "diwan", "anki", "wikipedia"] },
         { name: Translation.tr("Day to day"), ids: ["notes", "clock", "panadoro", "calculator", "weather", "email", "calendar"] },

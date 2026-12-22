@@ -801,7 +801,7 @@ FocusScope {
         } else if (e.kind === "image") {
             GlobalStates.openGalleryApp("", e.path);
         } else if (e.kind === "audio") {
-            GlobalStates.openAudioPlayerApp(e.path);
+            GlobalStates.openMusicFile(e.path);
         } else {
             backend.request("open", { paths: [e.path] }, { error: m => root.toast(m) });
         }

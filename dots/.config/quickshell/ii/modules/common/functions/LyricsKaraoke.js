@@ -1,7 +1,7 @@
 .pragma library
 
 // Word-by-word ("karaoke") rendering helpers for synced lyrics, shared by the media view
-// (modules/ii/background/MediaModeLyrics.qml) and the Music app (modules/ii/music/LyricsView.qml)
+// (modules/ii/background/MediaModeLyrics.qml) and the Music app (apps/music/nowplaying)
 // so both read word timing the same way.
 //
 // computeWordRanges: per-word {begin, end, startFrac, endFrac} for a line, from the provider's

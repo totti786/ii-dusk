@@ -150,11 +150,9 @@ class AgentTools(unittest.TestCase):
 
 
 class MusicAndPhone(unittest.TestCase):
-    def test_music_play_waits_for_the_search_results(self):
-        text = APPS.read_text(encoding="utf-8")
-        self.assertIn("function onSearchItemsChanged()", text)
-        self.assertIn("MusicService.playOne(", text)
-        self.assertIn("pendingPlay", text)
+    def test_music_play_is_handed_to_the_app(self):
+        text = (ROOT / "services/ai/AiCompanionApps.qml").read_text(encoding="utf-8")
+        self.assertIn('GlobalStates.musicControl([what, text])', text)
 
     def test_books_wait_for_the_library_scan(self):
         text = APPS.read_text(encoding="utf-8")

@@ -43,8 +43,6 @@ Singleton {
     readonly property string localLyricsPath: localSessionActive
         ? LocalMediaService.player.trackLyricsPath : ""
     readonly property bool localLyricsLoading: localSessionActive && LocalLyrics.loading
-    // The Music app's player goes through the same provider chain as every other player; its
-    // window reads the result from here (modules/ii/music/LyricsView.qml).
     readonly property string localLyricsText: localSessionActive ? LocalLyrics.lyricsText : ""
     readonly property bool hasLocalLyricsFile: localLyricsText.trim().length > 0
     readonly property string customLyricsText: CustomLyricsStore.get(root.activePlayer?.trackTitle ?? "",

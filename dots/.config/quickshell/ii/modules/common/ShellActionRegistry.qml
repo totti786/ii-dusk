@@ -31,7 +31,7 @@ Singleton {
             weather: ["weather", "forecast", "temperature", "rain", "snow", "wind", "humidity", "air quality", "aqi", "pollen", "climate", "meteo", "clima", "tempo", "chuva", "neve", "vento", "umidade", "qualidade do ar", "pólen"],
             panadoro: ["panadoro", "grit", "habit", "habits", "habito", "hábito", "habitos", "hábitos", "habit tracker", "tasks", "tarefas", "todo", "focus", "foco", "pomodoro", "tomato", "streak", "ofensiva", "routine", "rotina"],
             qanun: ["qanun", "tuner", "metronome", "maqam", "maqams", "scale", "scales", "sheet music", "music sheet", "flashcards", "note reading", "music theory", "recorder", "tracks", "ear training", "interval", "chord", "قانون", "مقام", "مقامات", "موسيقى"],
-            music: ["music", "player", "youtube music", "songs", "lyrics", "spotify", "musica", "música"],
+            music: ["music", "player", "youtube music", "songs", "lyrics", "spotify", "musica", "música", "audio player", "music player", "local music", "mp3", "flac", "library", "tracks", "listen together"],
             monitor: ["monitor", "system monitor", "btop", "htop", "top", "task manager", "processes", "cpu", "ram", "memory", "latency", "ping", "network", "internet", "monitor do sistema"],
             downloads: ["downloads", "download", "yt-dlp", "youtube", "youtube-dl", "video downloader", "music downloader", "baixar"],
             quran: ["quran", "qur'an", "koran", "mushaf", "recitation", "ayah", "surah", "juz", "tilawa", "قرآن", "القرآن", "مصحف", "تلاوة", "سورة", "آية"],
@@ -42,7 +42,6 @@ Singleton {
             books: ["books", "library", "reader", "read", "pdf", "epub", "ebook", "e-book", "zathura", "sioyek", "novel", "كتب", "مكتبة"],
             disks: ["disks", "drives", "partitions", "format", "usb", "smart", "storage", "gparted", "أقراص"],
             fileManager: ["file manager", "files", "folders", "explorer", "thunar", "nautilus", "browse", "directory", "ملفات"],
-            audioPlayer: ["audio player", "music player", "player", "songs", "local music", "mp3", "flac", "library", "tracks"],
             camera: ["camera", "webcam", "photo", "selfie", "cheese", "câmera"],
             audioRecorder: ["audio recorder", "recorder", "record", "microphone", "mic", "voice", "gravador", "áudio"],
             wikipedia: ["wikipedia", "wiki", "encyclopedia", "article", "search"],
@@ -132,16 +131,13 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.calendarApp?.enable ?? true
         },
-        { id: "music", name: "Music", icon: "library_music", category: "shell", searchable: true, enabled: () => true },
-        // upstream's Music app, beside ours until it has Listen Together and downloads
-        { id: "iimusic", name: "Music (new)", icon: "music_note", category: "shell", searchable: true, enabled: () => Config.options.musicApp?.enable ?? true },
+        { id: "music", name: "Music", icon: "library_music", category: "shell", searchable: true, enabled: () => Config.options.musicApp?.enable ?? true },
         { id: "monitor", name: "Monitor", icon: "monitoring", category: "shell", searchable: true, enabled: () => true },
         { id: "downloads", name: "Downloads", icon: "download", category: "shell", searchable: true, enabled: () => true },
         { id: "packages", name: "Packages", icon: "package_2", category: "shell", searchable: true, enabled: () => true },
         { id: "anki", name: "Anki Review", icon: "style", category: "shell", searchable: true, enabled: () => true },
         { id: "mediator", name: "Mediator", icon: "movie", category: "shell", searchable: true, enabled: () => true },
         { id: "books", name: "Books", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
-        { id: "audioPlayer", name: "Audio Player", icon: "headphones", category: "shell", searchable: true, enabled: () => true },
         { id: "camera", name: "Camera", icon: "photo_camera", category: "shell", searchable: true, enabled: () => true },
         { id: "audioRecorder", name: "Audio Recorder", icon: "mic", category: "shell", searchable: true, enabled: () => true },
         { id: "wikipedia", name: "Wikipedia", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
@@ -202,7 +198,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "iimusic", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -270,10 +266,6 @@ Singleton {
             GlobalStates.openMonitorApp("");
             return;
         }
-        if (actionId === "iimusic") {
-            GlobalStates.openIiMusicApp();
-            return;
-        }
         if (actionId === "music") {
             GlobalStates.openMusicApp("");
             return;
@@ -305,10 +297,6 @@ Singleton {
         }
         if (actionId === "fileManager") {
             GlobalStates.openFileManagerApp();
-            return;
-        }
-        if (actionId === "audioPlayer") {
-            GlobalStates.openAudioPlayerApp();
             return;
         }
         if (actionId === "camera") {

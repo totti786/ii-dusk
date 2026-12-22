@@ -386,16 +386,6 @@ Singleton {
     /// The Patchbay window (the PipeWire graph), built on demand like the clock app.
     property bool patchbayOpen: false
 
-    /// The Music window (a light YouTube Music player), built on demand like the clock app.
-    property bool musicOpen: false
-    /// A tab the music app should land on when it opens, consumed on arrival.
-    property string musicPendingTab: ""
-
-    function openMusicApp(tab = ""): void {
-        root.musicPendingTab = String(tab ?? "");
-        root.musicOpen = true;
-    }
-
     /// The Monitor window (btop-like system view plus internet latency), built on demand.
     property bool monitorOpen: false
     property string monitorPendingTab: ""
@@ -432,19 +422,6 @@ Singleton {
 
     function openAudioRecorderApp(): void {
         root.audioRecorderOpen = true;
-    }
-
-    /// The Audio Player window, and the file or folder it was last asked to play.
-    property bool audioPlayerOpen: false
-    property string audioPlayerPath: ""
-    property int audioPlayerRequest: 0
-    /// Bumped to make the Audio Player re-index its library folders
-    property int audioPlayerRescan: 0
-
-    function openAudioPlayerApp(path = ""): void {
-        root.audioPlayerPath = String(path ?? "");
-        root.audioPlayerRequest += 1;
-        root.audioPlayerOpen = true;
     }
 
     /// The File Manager window, and the folder it was last asked to show.
@@ -655,11 +632,33 @@ Singleton {
         ]);
     }
 
-    function openIiMusicApp(): void {
-        if (!(Config.options?.musicApp?.enable ?? true))
+    /// The Music app (apps/music.qml), in its own process. Every way into it comes through here.
+    readonly property bool musicAppEnabled: Config.options?.musicApp?.enable ?? true
+
+    function openMusicApp(tab = ""): void {
+        if (!root.musicAppEnabled)
             return;
+        const page = String(tab ?? "");
+        if (page.length > 0) {
+            root.musicControl(["page", page]);
+            return;
+        }
         const floating = Config.options?.musicApp?.openFloating ?? true;
         Quickshell.execDetached([Directories.scriptPath + "/ytmusic/launch.sh", floating ? "--floating" : "--tiling"]);
+    }
+
+    /// An audio file, directory or playlist: it plays without joining the library
+    function openMusicFile(path): void {
+        const file = String(path ?? "");
+        if (file.length === 0)
+            root.openMusicApp("library");
+        else if (root.musicAppEnabled)
+            root.musicControl(["openPath", file]);
+    }
+
+    /// Arguments of scripts/ytmusic/control.sh
+    function musicControl(args): void {
+        Quickshell.execDetached([Directories.scriptPath + "/ytmusic/control.sh"].concat(args));
     }
 
     /// Standalone Camera app (apps/camera.qml). Runs in its own qs -p process so
@@ -3570,39 +3569,78 @@ Singleton {
     IpcHandler {
         target: "music"
 
-        function _call(action: string): void {
-            Quickshell.execDetached([
-                "bash", "-c",
-                "qs -p \"$(realpath \"$1\")\" ipc call music \"$2\" >/dev/null 2>&1 || true",
-                "--", Quickshell.shellPath("apps/music.qml"), action
-            ]);
+        function open(): void {
+            root.openMusicApp();
         }
 
-        function open(): void {
-            root.openIiMusicApp();
+        // Not `show`: `qs ipc` reads that word as its own subcommand.
+        function page(tab: string): void {
+            root.openMusicApp(tab);
+        }
+
+        function openPath(path: string): void {
+            root.openMusicFile(path);
+        }
+
+        function play(query: string): void {
+            root.musicControl(["play", query]);
+        }
+
+        function search(query: string): void {
+            root.musicControl(["search", query]);
         }
 
         function quit(): void {
-            _call("quit");
+            root.musicControl(["--running", "quit"]);
+        }
+
+        function close(): void {
+            root.musicControl(["--running", "close"]);
         }
 
         function toggle(): void {
-            _call("toggle");
+            root.musicControl(["--running", "toggle"]);
+        }
+
+        function playpause(): void {
+            root.musicControl(["--running", "toggle"]);
         }
 
         function next(): void {
-            _call("next");
+            root.musicControl(["--running", "next"]);
         }
 
         function previous(): void {
-            _call("previous");
+            root.musicControl(["--running", "previous"]);
+        }
+
+        function prev(): void {
+            root.musicControl(["--running", "previous"]);
+        }
+    }
+
+    // The Audio Player's launcher and file associations (~/.local/bin/ii-audio-player)
+    IpcHandler {
+        target: "audioPlayer"
+
+        function open(path: string): void {
+            root.openMusicFile(path);
         }
     }
 
     GlobalShortcut {
         name: "musicOpen"
-        description: "Opens the new standalone Music app"
-        onPressed: root.openIiMusicApp()
+        description: "Opens the Music app"
+        onPressed: root.openMusicApp()
+    }
+
+    GlobalShortcut {
+        name: "musicToggle"
+        description: "Shows or hides the Music app"
+        onPressed: {
+            if (root.musicAppEnabled)
+                root.musicControl(["--toggle"]);
+        }
     }
 
     GlobalShortcut {
