@@ -48,7 +48,10 @@ RowLayout {
             labelWeight: selected ? MusicStyle.textSectionWeight : MusicStyle.textLabelWeight
             symbol: modelData.symbol
             fillIcon: selected
-            label: modelData.label
+            // Icon only: a sixth labelled tab is too wide for the split dock at 1280.
+            readonly property bool iconOnly: modelData.id === "together"
+            label: iconOnly ? "" : modelData.label
+            tooltip: iconOnly ? modelData.label : ""
             kind: selected ? "filled" : modelData.accent ? "tertiary-container" : "text-surface"
             onClicked: MusicNav.go(modelData.id)
         }
