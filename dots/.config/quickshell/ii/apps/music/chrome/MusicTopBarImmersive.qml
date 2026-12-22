@@ -25,7 +25,8 @@ Item {
     property bool searchOpen: false
     readonly property Item searchField: searchInput
     readonly property Item searchFrame: searchBox
-    readonly property bool compactNav: root.width < 1120
+    // Six labelled entries need this much to clear the buttons on both sides
+    readonly property bool compactNav: root.width < 1240
 
     implicitHeight: MusicStyle.immersiveHeaderHeight
 
@@ -34,13 +35,15 @@ Item {
         { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
         { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
         { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-        { id: "history", label: Translation.tr("History"), symbol: "history" }
+        { id: "history", label: Translation.tr("History"), symbol: "history" },
+        { id: "together", label: Translation.tr("Listen together"), symbol: "group" }
     ] : [
         { id: "home", label: Translation.tr("Home"), symbol: "home" },
         { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
         { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
         { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-        { id: "history", label: Translation.tr("History"), symbol: "history" }
+        { id: "history", label: Translation.tr("History"), symbol: "history" },
+        { id: "together", label: Translation.tr("Listen together"), symbol: "group" }
     ]
 
     function focusSearch(): void {

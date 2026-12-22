@@ -46,11 +46,13 @@ ColumnLayout {
         { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
         { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
         { id: "liked", label: Translation.tr("Liked"), symbol: "favorite" },
-        { id: "history", label: Translation.tr("History"), symbol: "history" }
+        { id: "history", label: Translation.tr("History"), symbol: "history" },
+        { id: "together", label: Translation.tr("Listen together"), symbol: "group" }
     ] : [
         { id: "home", label: Translation.tr("Home"), symbol: "home" },
         { id: "explore", label: Translation.tr("Explore"), symbol: "explore" },
         { id: "library", label: Translation.tr("Library"), symbol: "library_music" },
+        { id: "together", label: Translation.tr("Listen together"), symbol: "group" },
         { id: "signin", label: Translation.tr("Sign in"), symbol: "login", accent: true }
     ]
 
@@ -168,6 +170,9 @@ ColumnLayout {
                             Layout.alignment: Qt.AlignVCenter
                             Layout.maximumWidth: Math.min(sourceLinkRow.implicitWidth + 10, 140)
                             padding: 0
+                            // The row is stretched to the content area, so padding centres it (not anchors).
+                            leftPadding: 5
+                            rightPadding: 5
                             hoverEnabled: true
                             focusPolicy: Qt.TabFocus
                             activeFocusOnTab: visible
@@ -196,7 +201,6 @@ ColumnLayout {
                             }
                             contentItem: Row {
                                 id: sourceLinkRow
-                                anchors.centerIn: parent
                                 spacing: 2
                                 MusicIcon {
                                     visible: root.sourceDiffers

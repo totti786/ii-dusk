@@ -56,7 +56,7 @@ Rectangle {
         artist: "ArtistPage", radio: "RadioPage", podcast: "PodcastPage",
         episode: "EpisodePage", recap: "RecapPage", account: "AccountPage",
         signin: "SignInPage", preferences: "PreferencesPage", sources: "SourceSettingsPage",
-        stats: "StatsPage"
+        stats: "StatsPage", together: "ListenTogetherPage"
     })
     readonly property string pageSubtitle: {
         // Now playing has no header of its own: the window header says where it plays from.
@@ -94,6 +94,7 @@ Rectangle {
         case "episode": return Translation.tr("Episode");
         case "recap": return Translation.tr("Recap");
         case "stats": return Translation.tr("Your listening");
+        case "together": return Translation.tr("Listen together");
         case "library": return Translation.tr("Library");
         case "liked": return Translation.tr("Liked songs");
         case "history": return Translation.tr("History");

@@ -7,6 +7,9 @@ singleton MusicPlayer 1.0 MusicPlayer.qml
 singleton MusicStats 1.0 MusicStats.qml
 singleton MusicSelection 1.0 MusicSelection.qml
 singleton MusicHandoff 1.0 MusicHandoff.qml
+singleton MusicTogether 1.0 MusicTogether.qml
+singleton MusicDownloads 1.0 MusicDownloads.qml
+singleton MusicCommands 1.0 MusicCommands.qml
 singleton MusicMpris 1.0 MusicMpris.qml
 singleton MusicIntegrations 1.0 MusicIntegrations.qml
 singleton MusicSources 1.0 MusicSources.qml
@@ -112,6 +115,7 @@ LibraryPage 1.0 pages/LibraryPage.qml
 MusicNewPlaylistTile 1.0 blocks/MusicNewPlaylistTile.qml
 LikedPage 1.0 pages/LikedPage.qml
 HistoryPage 1.0 pages/HistoryPage.qml
+ListenTogetherPage 1.0 pages/ListenTogetherPage.qml
 UploadsPage 1.0 pages/UploadsPage.qml
 PlaylistPage 1.0 pages/PlaylistPage.qml
 AlbumPage 1.0 pages/AlbumPage.qml

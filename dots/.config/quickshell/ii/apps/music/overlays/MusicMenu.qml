@@ -84,6 +84,15 @@ Item {
             const kept = MusicStore.songSavedState(it.videoId) === "yes";
             g2.push({ icon: kept ? "library_add_check" : "library_add", label: kept ? Translation.tr("Remove from library") : Translation.tr("Save to library"), run: () => MusicStore.toggleSongSaved(it) });
         }
+        if (track && isOnlineItem && it.type !== "episode" && !it.isEpisode && !itemUnavailable) {
+            const kept = MusicDownloads.stateOf(it.videoId);
+            if (kept === "done")
+                g2.push({ icon: "delete", label: Translation.tr("Remove download"), run: () => MusicDownloads.remove(it) });
+            else if (kept === "busy")
+                g2.push({ icon: "downloading", label: Translation.tr("Downloading"), run: () => {} });
+            else
+                g2.push({ icon: "download", label: Translation.tr("Download"), run: () => MusicDownloads.download(it) });
+        }
         if (!track && isOnlineItem && sameSource && it.type === "album" && MusicStore.caps.saveAlbum && it.browseId)
             g2.push({ icon: "library_add", label: Translation.tr("Save to library"), run: () => MusicStore.toggleSaved(it.browseId) });
         if (isOnlineItem && sameSource && canMutateItem && MusicStore.caps.dismiss && it.feedbackId)

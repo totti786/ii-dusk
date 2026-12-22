@@ -315,6 +315,24 @@ MusicPage {
             MusicPane {
                 visible: root.tab === "sources"
                 Layout.fillWidth: true
+                title: Translation.tr("Listen together")
+                MusicFormRow {
+                    Layout.fillWidth: true
+                    symbol: "group"
+                    title: MusicTogether.active ? Translation.tr("In a room") : Translation.tr("Hear the same music with friends")
+                    description: Translation.tr("Rooms work with Metrolist")
+                    last: true
+                    MusicButton {
+                        kind: "tonal"
+                        size: MusicStyle.iconButtonMedium
+                        label: Translation.tr("Open")
+                        onClicked: MusicNav.go("together")
+                    }
+                }
+            }
+            MusicPane {
+                visible: root.tab === "sources"
+                Layout.fillWidth: true
                 title: Translation.tr("Session")
                 MusicFormRow {
                     Layout.fillWidth: true

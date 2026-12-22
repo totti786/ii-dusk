@@ -33,6 +33,8 @@ Scope {
         } else root.makeWindow();
         MusicStore.start();
         MusicMpris.start();
+        MusicDownloads.refresh(); // so menus know what is saved from the first one opened
+        MusicCommands.seedLibrary();
     }
 
     MusicSwap { id: swapper }
@@ -178,6 +180,13 @@ Scope {
     IpcHandler {
         target: "music"
         function open(): void { root.openWindow(); }
+        function close(): void { if (root.window) root.closeWindow(); }
+        function toggleWindow(): void { if (root.window) root.closeWindow(); else root.openWindow(); }
+        // Not `show`: `qs ipc` reads that word as its own subcommand.
+        function page(id: string): void { root.openWindow(); if (id) MusicNav.go(id); }
+        function openPath(path: string): void { root.openWindow(); MusicCommands.openPath(path); }
+        function play(query: string): void { root.openWindow(); MusicCommands.play(query); }
+        function search(query: string): void { root.openWindow(); MusicCommands.search(query); }
         function mini(): void { MusicStore.miniOpen = !MusicStore.miniOpen; }
         function background(): void { MusicStore.background = true; }
         function quit(): void { root.quitApp(); }

@@ -1841,6 +1841,36 @@ Singleton {
 
     // Tocar a seguir (next) ou Adicionar à fila. Without a queue it simply plays.
     // Several at once, in order, with one message.
+    // Listen Together: the room decides what follows the current song. No toasts, no undo.
+    function replaceUpcoming(items): void {
+        if (root.currentIndex < 0 || root.currentIndex >= queueModel.count) return;
+        const serial = root.queueSerial;
+        const removed = [];
+        for (let i = queueModel.count - 1; i > root.currentIndex; i--) {
+            queueModel.remove(i);
+            removed.push(i);
+        }
+        root.windowTail = [];
+        root.lastRemoval = null;
+        const added = [];
+        for (const item of items) {
+            const norm = normalizeTrack(item, Translation.tr("Listen Together"), "", "");
+            if (!norm?.videoId) continue;
+            queueModel.append(norm);
+            added.push(norm.videoId);
+        }
+        root.syncQueueTotal();
+        root.bumpQueueVersion();
+        const settle = (res, done) => {
+            if (done) done();
+            if (serial === root.queueSerial && (!res || !res.ok)) root.reconcileQueue(serial, "");
+        };
+        for (const index of removed)
+            root.enqueueBackendOp(done => MusicStore.backend.queueRemove(index, res => settle(res, done)));
+        for (const id of added)
+            root.enqueueBackendOp(done => MusicStore.backend.queueInsert(id, false, res => settle(res, done)));
+    }
+
     property bool _quietEnqueue: false
     function enqueueMany(items, next: bool): void {
         const list = Array.from(items || []).filter(t => t?.videoId);

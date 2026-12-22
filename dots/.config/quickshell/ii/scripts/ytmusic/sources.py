@@ -2975,7 +2975,7 @@ class SourcesManager:
             with self._lock:
                 if not self._config["settings"].get("lyrics", True):
                     return {"kind": "unavailable", "lyrics": ""}
-                item = self._index.get(vid)
+                item = self._index.get(vid) or self._opened_item(vid)
             if not item or not item.get("path"):
                 return {"kind": "unavailable", "lyrics": ""}
             p = Path(item["path"])
@@ -3073,11 +3073,17 @@ class SourcesManager:
         threading.Thread(target=work, name="ii-loudness", daemon=True).start()
         return 0.0
 
+    def _opened_item(self, vid: str) -> dict[str, Any] | None:
+        """A file opened from outside the library directories (open_files.py lists them)."""
+        listing = _read_json(self.state_dir / "opened.json", {})
+        item = listing.get(vid) if isinstance(listing, dict) else None
+        return item if isinstance(item, dict) else None
+
     def resolve_play(self, video_id: str, measure: bool = False) -> dict[str, Any]:
         vid = (video_id or "").strip()
         if vid.startswith("local:"):
             with self._lock:
-                item = self._index.get(vid)
+                item = self._index.get(vid) or self._opened_item(vid)
                 if not item or not item.get("path") or not os.path.isfile(item["path"]):
                     raise SourceError("file_not_found")
                 dto = self._local_track_dto(item)

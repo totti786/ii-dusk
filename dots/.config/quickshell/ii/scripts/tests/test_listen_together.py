@@ -85,10 +85,12 @@ class QueueTest(unittest.TestCase):
 
 class FakePlayer:
     def __init__(self):
-        self.sent = []
+        self.sent, self.paused = [], False
 
     def send(self, command):
         self.sent.append(command)
+        if command[:2] == ["set_property", "pause"]:
+            self.paused = command[2]
 
     def current(self):
         return self.queue[self.index]
