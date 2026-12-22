@@ -65,7 +65,8 @@ Singleton {
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
             gamecenter: ["game center", "games", "gaming", "steam", "proton", "wine", "dxvk", "emulators", "launcher", "jogos", "juegos"],
             gallery: ["gallery", "image viewer", "pictures", "viewer", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
-            fileManager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"]
+            fileManager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
+            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes"]
         };
         return base.concat(extras[action.id] ?? []);
     }
@@ -194,11 +195,24 @@ Singleton {
             enabled: () => Config.options.textEditorApp?.enable ?? true
         },
         { id: "vitals", name: "Vitals", icon: "ecg_heart", category: "shell", searchable: true, enabled: () => Config.options.vitals?.enable ?? true },
+        {
+            id: "programs",
+            name: "Programs",
+            icon: "apps",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-programs-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.programsApp?.enable ?? true
+        },
         { id: "disks", name: "Disks", icon: "hard_drive", category: "shell", searchable: true, enabled: () => true }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor", "programs"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -386,6 +400,10 @@ Singleton {
         }
         if (actionId === "vitals") {
             GlobalStates.openVitalsApp("");
+            return;
+        }
+        if (actionId === "programs") {
+            GlobalStates.openProgramsApp("");
             return;
         }
         // Opening from search must not close an app that is already open behind it; the

@@ -34,6 +34,8 @@ Item {
     property string subOwner: ""      // label of the row the second stack belongs to
     property real subAnchorY: 0
     property bool mirrored: false     // right to left: submenus open towards the left
+    // Bottom edge for the menu when it has no room below its item; -1 = never flip.
+    property real flipY: -1
     property var _onCloseCallback: null
 
     signal closed()
@@ -52,6 +54,7 @@ Item {
         root.subOwner = "";
         root.anchorX = x;
         root.anchorY = y;
+        root.flipY = -1;
         root.groups = Array.isArray(menuGroups) ? menuGroups : [];
         root.align = (opts && opts.align) ? String(opts.align) : "left";
         root.menuWidth = (opts && opts.width) ? Number(opts.width) : 240;
@@ -66,6 +69,7 @@ Item {
         const alignMode = (opts && opts.align) ? String(opts.align) : "left";
         const pt = targetItem.mapToItem(root, alignMode === "right" ? targetItem.width : 0, targetItem.height + 6);
         root.openAtPoint(pt.x, pt.y, menuGroups, opts);
+        root.flipY = targetItem.mapToItem(root, 0, -6).y;
     }
 
     function close(): void {
@@ -310,6 +314,12 @@ Item {
                 const raw = root.align === "right" ? (root.anchorX - root.menuWidth) : root.anchorX;
                 return Math.max(12, Math.min(raw, overlay.width - root.menuWidth - 12));
             }
+            readonly property real clampedY: {
+                const h = menuCol.height;
+                if (root.anchorY + h > overlay.height - 12 && root.flipY - h >= 12)
+                    return root.flipY - h;
+                return Math.max(12, Math.min(root.anchorY, overlay.height - h - 12));
+            }
 
             function openSubmenu(row, item): void {
                 hoverDelay.stop();
@@ -333,7 +343,7 @@ Item {
                 id: menuCol
                 surfaceColor: root.surfaceColor
                 x: overlay.clampedX
-                y: Math.max(12, Math.min(root.anchorY, overlay.height - height - 12))
+                y: overlay.clampedY
                 width: root.menuWidth
                 maxHeight: overlay.height - 24
                 groups: root.groups

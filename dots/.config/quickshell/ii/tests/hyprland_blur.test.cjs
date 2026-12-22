@@ -83,7 +83,7 @@ test('reapplying appearance does not re-enable blur disabled by Game Mode', () =
 });
 
 test('Liquid Glass values apply only to the ii integration, sanitize app classes, and keep zero valid', () => {
-    const preferences = {frost: 0, refraction: 1.25};
+    const preferences = {enable: true, frost: 0, refraction: 1.25};
     const live = evaluate(10, {}, preferences, true);
     assert.equal(live.glass_enabled, true);
     assert.equal(live.frost, 0);
@@ -110,6 +110,44 @@ test('Liquid Glass values apply only to the ii integration, sanitize app classes
     assert.equal(optics.splay, 0.25);
 });
 
+test('panel glass masks stay under the opacity the shell paints with', () => {
+    const run = alphas => execFileSync('lua', ['-e', `
+        hl = {get_monitors = function() return {{name = 'X'}} end, plugin = {hyprglass = {
+            config = function() end, preset = function() end, layer = function() end,
+            ii_contour_lens = function() return true end, ii_window_classes = function() end,
+            ii_edge_light = function(v) edge = v end,
+            ii_layer_mask = function(ns, t, f) mask[ns] = {t, f} end,
+        }}}
+        mask = {}
+        dofile('${path.join(root, 'integrations/hyprglass/panels.lua')}')
+        assert(load(io.read('*a')))()
+        local p, w = mask['quickshell:popup'], mask['quickshell:backgroundWidgets:X']
+        print(p[1], p[2], w[1], w[2], edge)
+    `], {input: context.buildScript(10, {}, {enable: true, edgeLight: 0.7}, '', alphas).replace(/^hl\.config.*/, ''), encoding: 'utf8'})
+        .trim().split(/\s+/).map(Number);
+    const [threshold, feather, widgetThreshold, widgetFeather, edge] = run({panels: 0.05, widgets: 0.5});
+    assert.ok(threshold > 0 && threshold + feather < 0.05);
+    assert.deepEqual([widgetThreshold, widgetFeather], [0.06, 0.18]);
+    assert.equal(edge, 0.7);
+    assert.deepEqual(run(undefined).slice(0, 4), [0.06, 0.18, 0.06, 0.18]);
+    // Fully transparent: the empty part of the layer must still stay out of the glass.
+    assert.ok(run({panels: 0, widgets: 0})[0] > 0);
+});
+
+test('panel presets load from the shell only for an ii build whose config did not load them', () => {
+    const run = (plugin, preloaded) => execFileSync('lua', ['-e', `
+        hl = {config = function() end, plugin = ${plugin}}
+        ${preloaded ? 'function ii_set_liquid_glass_enabled() end' : ''}
+        dofile = function(path) io.write('load ', path, ';') end
+        assert(load(io.read('*a')))()
+    `], {input: context.buildScript(10, {}, {enable: true}, '/tmp/a "b"\\c/panels.lua'), encoding: 'utf8'});
+    const ii = "{hyprglass = {ii_commit = function() io.write('commit') end}}";
+    assert.equal(run(ii, false), 'load /tmp/a "b"\\c/panels.lua;commit');
+    assert.equal(run(ii, true), '');
+    assert.equal(run('{hyprglass = {}}', false), '');
+    assert.equal(run('nil', false), '');
+});
+
 test('X-ray follows optimization availability without changing its saved preference', () => {
     const options = {xray: true, newOptimizations: false, ignoreOpacity: false, special: true, popups: true, inputMethods: false};
     const values = evaluate(10, options);
@@ -128,7 +166,8 @@ test('blur keys have one settings owner, and every new label is translated', () 
     for (const key of Object.keys(evaluate(10, {})))
         assert.ok(gui.includes(`"decoration:blur:${key}": "windows"`), key);
     const page = fs.readFileSync(path.join(root, 'modules/settings/configs/WindowsConfig.qml'), 'utf8').split('title: Translation.tr("Gaps")')[0]
-        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSection.qml'), 'utf8');
+        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSection.qml'), 'utf8')
+        + '\n' + fs.readFileSync(path.join(root, 'modules/settings/configs/windows/LiquidGlassSetup.qml'), 'utf8');
     for (const lang of ['en_US', 'pt_BR']) {
         const translations = JSON.parse(fs.readFileSync(path.join(root, `translations/${lang}.json`), 'utf8'));
         for (const [, label] of page.matchAll(/Translation\.tr\("([^"]+)"\)/g))

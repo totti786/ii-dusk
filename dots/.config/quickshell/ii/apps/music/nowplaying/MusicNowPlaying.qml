@@ -31,6 +31,10 @@ Rectangle {
     readonly property bool marqueeStyle: MusicStore.npStyle === "marquee"
     readonly property bool curtainStyle: MusicStore.npStyle === "curtain"
     readonly property bool fullPage: MusicStore.npFullPage
+    // Classic and clean sit on the window's own background, which may be translucent: the shell
+    // fades the page out under the growing surface, and only then does the surface clear.
+    readonly property bool onWindowBackground: !coverStyle && !marqueeStyle && !curtainStyle
+    readonly property real pageHidden: onWindowBackground ? Math.max(0, Math.min(1, (progress - 0.35) / 0.4)) : 0
     readonly property bool canLike: !!root.playingId && root.sameSource && (root.isSourceTrack || MusicStore.caps.like)
     readonly property string albumName: String(cur?.albumName || (typeof cur?.album === "string" ? cur.album : "") || "").trim()
     readonly property string caption: [root.albumName !== cur?.title ? root.albumName : "", root.techBadgeText].filter(Boolean).join(" · ")
@@ -241,6 +245,7 @@ Rectangle {
     }
     Component.onCompleted: {
         root.refreshNext();
+        if (tab !== "") panelTab = tab;
         if (open) {
             if (root.width > 0) root.consumeQueuePanelRequest();
             else Qt.callLater(root.consumeQueuePanelRequest);
@@ -281,7 +286,11 @@ Rectangle {
         opacity: p < 1 ? Math.min(1, p / 0.12) : 1
         readonly property color base: root.coverStyle ? root.npPal.surface : root.marqueeStyle ? MusicStyle.marqueeBg
             : root.curtainStyle ? Qt.rgba(MusicStyle.colBackground.r, MusicStyle.colBackground.g, MusicStyle.colBackground.b, 1) : MusicStyle.colBackground
-        color: p < 1 ? ColorUtils.mix(base, MusicStyle.colFloatingSurface, p) : base
+        // On the window's background: opaque until the page is gone, then clear, so the open
+        // player has exactly the window's colour and transparency (one layer, not two).
+        readonly property real baseAlpha: root.onWindowBackground ? 1 - Math.max(0, Math.min(1, (p - 0.75) / 0.25)) : 1
+        readonly property color morph: p < 1 ? ColorUtils.mix(base, MusicStyle.colFloatingSurface, p) : base
+        color: root.onWindowBackground ? Qt.rgba(morph.r, morph.g, morph.b, baseAlpha) : morph
     }
 
     // Clip animated contents to the morphing surface bounds without resizing inner layouts
@@ -403,6 +412,7 @@ Rectangle {
 
             // 1 · Art, the Music/Video switch and (when the queue is not on screen) what comes next.
             ColumnLayout {
+                id: artCol
                 Layout.alignment: Qt.AlignCenter
                 // At least as wide as the switch, or a small cover drags the column off-centre.
                 Layout.preferredWidth: Math.max(stage.artSize, npSeg.visible ? npSeg.implicitWidth : 0)
@@ -413,6 +423,7 @@ Rectangle {
                     id: art
                     Layout.alignment: Qt.AlignHCenter
                     size: stage.artSize
+                    decodeSize: MusicStyle.npArtWidth
                     shape: MusicStyle.npArtShapes[root.shapeIndex % MusicStyle.npArtShapes.length]
                     url: root.cur?.coverUrl || ""
                     // The outline turns once per 60 s; paused keeps the angle. A click morphs to the next shape.
@@ -434,11 +445,32 @@ Rectangle {
                     selectedId: MusicPlayer.videoState === "off" ? "audio" : "video"
                     onSelected: id => MusicPlayer.setVideo(id === "video")
                 }
+                // Hangs below the column without counting in it: coming and going with the
+                // panel's tab, it leaves the cover where it is.
+                Item {
+                    id: nextSlot
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 0
+                    Layout.topMargin: -MusicStyle.gapLarge
                 Rectangle {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.maximumWidth: stage.artSize
+                    readonly property bool shown: !!root.nextTrack && root.shownTab !== "queue" && !root.sheetMode
+                        && (stage.height - artCol.height) / 2 >= height + MusicStyle.gapLarge
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: MusicStyle.gapLarge + (1 - opacity) * MusicStyle.gapSmall
+                    width: Math.min(implicitWidth, stage.artSize)
+                    height: implicitHeight
+                    visible: opacity > 0
+                    enabled: shown
                     // The phone layout's foot tabs already lead to the queue.
-                    visible: !!root.nextTrack && root.shownTab !== "queue" && !root.sheetMode
+                    opacity: shown ? 1 : 0
+                    Behavior on opacity {
+                        enabled: MusicStyle.animate
+                        NumberAnimation {
+                            duration: MusicStyle.motionFast.duration
+                            easing.type: MusicStyle.motionFast.type
+                            easing.bezierCurve: MusicStyle.motionFast.bezierCurve
+                        }
+                    }
                     implicitHeight: MusicStyle.npNextPill
                     implicitWidth: nextRow.implicitWidth + MusicStyle.npNextPadLeft + MusicStyle.npNextPadRight
                     radius: height / 2
@@ -478,6 +510,7 @@ Rectangle {
                             lineHeight: MusicStyle.textBodyLineHeight
                         }
                     }
+                }
                 }
             }
 
@@ -934,13 +967,23 @@ Rectangle {
         }
 
         // 3 · Side panel, inline when wide: 35 % of the page.
-        Loader {
-            Layout.preferredWidth: root.panelWidth
+        // The slot opens and the player makes room; the panel keeps its full width and slides
+        // in from the page's edge, so its own content never reflows.
+        Item {
+            Layout.preferredWidth: root.panelWidth * root.panelReveal
+            Layout.leftMargin: -MusicStyle.npColumnGap * (1 - root.panelReveal)
             Layout.fillWidth: false
             Layout.fillHeight: true
-            visible: root.inlinePanel
-            active: visible && (root.open || root.progress > 0 || root.contentProgress > 0)
-            sourceComponent: panel
+            visible: root.panelReveal > 0
+            enabled: root.inlinePanel
+            Loader {
+                width: root.panelWidth
+                height: parent.height
+                opacity: Math.min(1, root.panelReveal * 1.25)
+                active: parent.visible && !root.fullPage && !root.panelOverlay
+                    && (root.open || root.progress > 0 || root.contentProgress > 0)
+                sourceComponent: panel
+            }
         }
     }
 
@@ -1014,6 +1057,19 @@ Rectangle {
     // Player (65 %) and side panel (35 %) side by side when wide; the panel overlays below that.
     // Clean style uses a fixed 400 px lyrics/side panel matching the prototype.
     readonly property bool inlinePanel: !root.fullPage && !root.panelOverlay && MusicStore.nowPlayingTab !== ""
+    // 0 closed → 1 open. Only the reader's toggles animate, not the player opening on a tab.
+    property real panelReveal: inlinePanel ? 1 : 0
+    Behavior on panelReveal {
+        enabled: MusicStyle.animate && root.open && root.progress >= 1 && !root.fullPage && !root.panelOverlay
+        NumberAnimation {
+            duration: MusicStyle.panelDuration
+            easing.type: MusicStyle.motionResize.type
+            easing.bezierCurve: MusicStyle.motionResize.bezierCurve
+        }
+    }
+    // The tab the panel shows: kept while it slides away.
+    property string panelTab: "queue"
+    onTabChanged: if (tab !== "") panelTab = tab
     readonly property real panelWidth: root.cleanStyle
         ? Math.min(MusicStyle.npCleanPanelWidth, Math.round((root.width - MusicStyle.windowPadding * 2 - MusicStyle.npColumnGap) * 0.42))
         : Math.max(MusicStyle.npPanelMinWidth,
@@ -1094,7 +1150,7 @@ Rectangle {
             readonly property point pageAt: {
                 // Re-map when the panel moves: layout, resize, the open rise.
                 panelRect.parent?.x; panelRect.parent?.y; panelRect.width; panelRect.height;
-                root.contentProgress; root.width; root.height; root.sheetProgress; root.sheetDrag;
+                root.contentProgress; root.width; root.height; root.sheetProgress; root.sheetDrag; root.panelReveal;
                 return panelRect.mapToItem(backdrop, 0, 0);
             }
             ClippingRectangle {
@@ -1130,7 +1186,7 @@ Rectangle {
             // In clean style (inline), the stage top bar already holds the Lyrics / Queue / Related chips,
             // so the side panel header always shows the clean title (+ Synchronized badge on lyrics) + close button.
             readonly property bool cleanPanelHeader: root.cleanStyle && !root.panelOverlay
-            readonly property bool cleanLyricsTab: cleanPanelHeader && MusicStore.nowPlayingTab === "lyrics"
+            readonly property bool cleanLyricsTab: cleanPanelHeader && root.panelTab === "lyrics"
             readonly property bool isSheet: root.sheetMode && root.panelOverlay
             ColumnLayout {
                 anchors.fill: parent
@@ -1181,8 +1237,8 @@ Rectangle {
                     spacing: 10
                     MusicText {
                         Layout.fillWidth: true
-                        text: MusicStore.nowPlayingTab === "lyrics" ? Translation.tr("Lyrics")
-                            : MusicStore.nowPlayingTab === "related" ? Translation.tr("Related")
+                        text: root.panelTab === "lyrics" ? Translation.tr("Lyrics")
+                            : root.panelTab === "related" ? Translation.tr("Related")
                             : Translation.tr("Queue")
                         color: MusicStyle.colOnSurface
                         font.pixelSize: MusicStyle.sheetTitleSize
@@ -1227,7 +1283,7 @@ Rectangle {
                             { id: "lyrics", label: Translation.tr("Lyrics") },
                             { id: "related", label: Translation.tr("Related") }
                         ]
-                        selectedId: MusicStore.nowPlayingTab || "queue"
+                        selectedId: root.panelTab
                         onSelected: id => MusicStore.nowPlayingTab = id
                     }
                     MusicIconButton {
@@ -1245,8 +1301,8 @@ Rectangle {
                     id: panelContentLoader
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    sourceComponent: MusicStore.nowPlayingTab === "lyrics" ? lyricsTab
-                        : MusicStore.nowPlayingTab === "related" ? relatedTab : queueTab
+                    sourceComponent: root.panelTab === "lyrics" ? lyricsTab
+                        : root.panelTab === "related" ? relatedTab : queueTab
                 }
             }
         }

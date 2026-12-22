@@ -14,6 +14,8 @@ import qs.modules.common
 import qs.modules.common.widgets
 import Qt5Compat.GraphicalEffects
 import "modules/settings"
+// Opened by address by the pages: stock Quickshell finds what these folders use only if they are imported.
+import "modules/settings/configs/sections" as SectionFiles
 
 Item {
     LayoutMirroring.enabled: Translation.isRtl

@@ -122,12 +122,15 @@ Singleton {
     property int chargeLimit: 100 // 0 or 100 = no limit
     property int chargeLimitStart: -1 // firmware recharge threshold, -1 when it exposes none
     property bool chargeLimitStartMissing: false // stop re-reading a node that is not there
+    property bool chargeTypesMissing: false
+    // Dell keeps the thresholds readable but ignores them unless charge_types is on Custom
+    property bool chargeLimitIgnored: false
     readonly property bool chargeLimitActive: chargeLimitIsActive()
 
     // Imperative code reads these instead of the properties above: a handler can run before the
     // bindings that derive from the value it was woken by, and a stale read here gives a stale answer.
     function chargeLimitIsActive(): bool {
-        return root.available && root.chargeLimit > 0 && root.chargeLimit < 100;
+        return root.available && !root.chargeLimitIgnored && root.chargeLimit > 0 && root.chargeLimit < 100;
     }
     // Held = on AC near the limit with no power going in. Decided from the measured rate, not the
     // state label: at the limit some firmware reports Discharging or PendingCharge, and the Galaxy
@@ -136,7 +139,8 @@ Singleton {
     function chargeLimitIsHeld(): bool {
         const charging = root.chargeState == UPowerDeviceState.Charging && Math.abs(root.energyRate) > 0.5;
         return root.chargeLimitIsActive() && root.deviceReady && root.onAc && !charging
-            && root.percent >= root.chargeLimitFloor() - 1;
+            && root.percent >= root.chargeLimitFloor() - 1
+            && root.percent <= root.chargeLimit + 2;
     }
 
     // Firmware does not top the pack back up the moment it dips below the limit; it waits for a
@@ -191,6 +195,7 @@ Singleton {
         if (!root.chargeLimitResolved) return;
         chargeLimitFile.reload();
         if (!root.chargeLimitStartMissing) chargeLimitStartFile.reload();
+        if (!root.chargeTypesMissing) chargeTypesFile.reload();
     }
 
     function rediscoverChargeLimit() {
@@ -243,6 +248,21 @@ Singleton {
             if (root.chargeLimitCandidates[root.chargeLimitCandidateIndex]?.startInline) return;
             root.chargeLimitStartMissing = true;
             root.chargeLimitStart = -1;
+        }
+    }
+
+    FileView {
+        id: chargeTypesFile
+        path: root.batteryNativePath ? `/sys/class/power_supply/${root.batteryNativePath}/charge_types` : ""
+        printErrors: false // most firmware has no charge types
+        onLoaded: {
+            root.chargeTypesMissing = false;
+            const types = text();
+            root.chargeLimitIgnored = types.includes("Custom") && !types.includes("[Custom]");
+        }
+        onLoadFailed: {
+            root.chargeTypesMissing = true;
+            root.chargeLimitIgnored = false;
         }
     }
 

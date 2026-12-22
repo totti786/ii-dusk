@@ -13,11 +13,30 @@ import kotlinx.serialization.json.*
 
 class Music : AutoCloseable {
     private val http = HttpClient(Java) {
+        // Not HTTP/2: Java's client loses a little of the shared connection with every answer
+        // that is not read to its last byte, until pages hang halfway for good.
+        engine { protocolVersion = java.net.http.HttpClient.Version.HTTP_1_1 }
         install(ContentNegotiation) { json(Json { encodeDefaults = true; explicitNulls = false }) }
         install(HttpTimeout) { requestTimeoutMillis = 15000; connectTimeoutMillis = 5000 }
     }
     internal val tube = InnerTube(http).apply { locale = Region.locale }
-    val resolver by lazy { Resolver(tube) }
+    val resolver by lazy { Resolver(tube,::visitor) }
+    private val visiting = Mutex()
+
+    /** The home page brings it, but the first song may be asked for before any page. */
+    private suspend fun visitor(renew: Boolean) {
+        val had = tube.visitorData
+        if (had!=null && !renew) return
+        visiting.withLock {
+            if (tube.visitorData!=had) return
+            if (renew) tube.visitorData = null
+            for (budget in longArrayOf(2500,6000)) {
+                try { withTimeout(budget) { browse("FEmusic_home") } } catch (_: Exception) { currentCoroutineContext().ensureActive() }
+                if (tube.visitorData!=null) break
+            }
+            if (tube.visitorData==null) tube.visitorData = had
+        }
+    }
 
     fun webSession() = WebSession.open(tube)
 
@@ -177,9 +196,10 @@ private class Backend(private val args: Array<String>) : AutoCloseable {
                 require(params==null || params.length<=4096)
                 val validation = async { profile(session,req["refresh"]==JsonPrimitive(true)) }
                 val extra = async {
-                    if (params!=null) emptyList() else runCatching {
+                    // A complement: the home does not wait long for it.
+                    if (params!=null) emptyList() else withTimeoutOrNull(4000) { runCatching {
                         shelves(music.value.browse("FEmusic_explore"))
-                    }.getOrDefault(emptyList())
+                    }.getOrDefault(emptyList()) }.orEmpty()
                 }
                 var chips = JsonArray(emptyList())
                 var token: String? = null

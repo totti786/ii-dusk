@@ -11,7 +11,8 @@ import Quickshell.Io
 
 Rectangle {
     id: root
-    color: MusicStyle.colBackground
+    // MusicWindow paints the background, once.
+    color: "transparent"
     // Cover, marquee and curtain Now Playing: the current cover's palette themes the whole app (every
     // MusicStyle colour) and the player itself. Sampled once, here.
     NowPlayingPalette {
@@ -26,6 +27,10 @@ Rectangle {
 
     // The cover Now Playing's palette, for the header while it is open over it.
     readonly property var npScheme: npLoader.item && MusicStore.nowPlayingOpen ? npLoader.item.panelScheme : null
+
+    // Page, rail, dock and selection bar fade out under a Now Playing without a fill of its own.
+    // Opacity only: hiding them would lose the player's origin rect for the closing morph.
+    readonly property real pageOpacity: 1 - (npLoader.item?.pageHidden ?? 0)
 
     readonly property bool serverSheetPushes: root.serverSheetOpen && root.width >= MusicStyle.sheetPushWidth
     readonly property bool sheetOpen: (sheetHost.open && sheetHost.pushes) || root.serverSheetPushes
@@ -51,12 +56,12 @@ Rectangle {
     readonly property var pageFiles: ({
         explore: "ExplorePage", charts: "ChartsPage", releases: "NewReleasesPage",
         moods: "MoodsPage", mood: "MoodCategoryPage", search: "SearchPage",
-        library: "LibraryPage", liked: "LikedPage", history: "HistoryPage",
+        library: "LibraryPage", liked: "LikedPage",
         uploads: "UploadsPage", playlist: "PlaylistPage", album: "AlbumPage",
         artist: "ArtistPage", radio: "RadioPage", podcast: "PodcastPage",
         episode: "EpisodePage", recap: "RecapPage", account: "AccountPage",
         signin: "SignInPage", preferences: "PreferencesPage", sources: "SourceSettingsPage",
-        stats: "StatsPage", together: "ListenTogetherPage"
+        stats: "StatsPage", together: "ListenTogetherPage", listenagain: "ListenAgainPage"
     })
     readonly property string pageSubtitle: {
         // Now playing has no header of its own: the window header says where it plays from.
@@ -97,7 +102,7 @@ Rectangle {
         case "together": return Translation.tr("Listen together");
         case "library": return Translation.tr("Library");
         case "liked": return Translation.tr("Liked songs");
-        case "history": return Translation.tr("History");
+        case "listenagain": return Translation.tr("Listen again");
         case "search": return MusicNav.currentArgs.q ? Translation.tr("Search · “%1”").arg(MusicNav.currentArgs.q) : Translation.tr("Search");
         case "queue": return Translation.tr("Queue");
         case "album": return Translation.tr("Album");
@@ -342,6 +347,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: MusicStyle.paneGap
+            opacity: root.pageOpacity
 
             // Collapse/expand: the slot animates its width and clips; each rail keeps its own
             // width (no reflow inside) and the two cross-fade, so the rail folds instead of
@@ -710,6 +716,7 @@ Rectangle {
     MusicDockHost {
         id: dock
         visible: root.dockStyle
+        opacity: root.pageOpacity
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: MusicStyle.dockBottom
@@ -772,6 +779,7 @@ Rectangle {
     }
 
     MusicSelectionBar {
+        opacity: Math.min(1, progress) * root.pageOpacity
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: root.dockStyle ? MusicStore.dockReserve : MusicPlayer.hasTrack ? MusicStyle.contentBottomRail : MusicStyle.contentBottomNoPlayer

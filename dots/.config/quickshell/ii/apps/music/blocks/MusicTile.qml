@@ -6,14 +6,15 @@ import qs.services
 import qs.music
 
 // Compact horizontal tile for the dense home grid ("listen again"): cover, bold title,
-// subtitle on its own surface. Hover tints the surface, rounds the cover a step further
-// (shape is state) and shows a play button at its end.
+// subtitle on its own surface. Hover tints the surface, turns the cover into the shape of its
+// kind and shows a play button at its end.
 AbstractButton {
     id: root
     property var item: ({})
     property var list: []
     property int itemIndex: 0
     property string sourceName: ""
+    property bool inOrder: false
     readonly property bool current: !!item?.videoId && item.videoId === MusicPlayer.current?.videoId
     readonly property bool isArtist: item?.type === "artist"
     // HoverHandler, not `hovered`: the play button would end the hover.
@@ -24,7 +25,7 @@ AbstractButton {
     rightPadding: MusicStyle.gapLarge
     hoverEnabled: true
     Accessible.name: item?.title || ""
-    onClicked: root.current ? MusicPlayer.togglePlay() : MusicStore.activate(item, list, itemIndex, sourceName)
+    onClicked: root.current ? MusicPlayer.togglePlay() : MusicStore.activate(item, list, itemIndex, sourceName, inOrder)
 
     TapHandler {
         acceptedButtons: Qt.RightButton
@@ -60,24 +61,13 @@ AbstractButton {
             size: MusicStyle.tileCover
             url: root.item?.thumbnail || ""
             fallbackSymbol: root.isArtist ? "person" : "music_note"
-            radius: root.isArtist ? (root.engaged ? MusicStyle.radiusNormal : MusicStyle.tileCover / 2)
-                : (root.engaged ? MusicStyle.tileCover / 2 : MusicStyle.radiusSmall)
+            radius: root.isArtist ? MusicStyle.tileCover / 2 : MusicStyle.radiusSmall
+            hoverShape: MusicStyle.hoverShape(root.item?.type || "")
+            lifted: root.engaged
             scale: root.down ? 0.96 : (root.engaged ? 1.04 : 1)
-            Behavior on radius {
-                enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motionFast.duration
-                    easing.type: MusicStyle.motionFast.type
-                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                }
-            }
             Behavior on scale {
                 enabled: MusicStyle.animate
-                NumberAnimation {
-                    duration: MusicStyle.motionFast.duration
-                    easing.type: MusicStyle.motionFast.type
-                    easing.bezierCurve: MusicStyle.motionFast.bezierCurve
-                }
+                MusicSpring { epsilon: 0.0005 }
             }
         }
         ColumnLayout {
@@ -118,9 +108,9 @@ AbstractButton {
             visible: !root.isArtist
             Layout.preferredWidth: MusicStyle.iconButtonSmall
             Layout.preferredHeight: MusicStyle.iconButtonSmall
-            Loader {
+            MusicReveal {
                 anchors.fill: parent
-                active: root.engaged || root.current
+                shown: root.engaged || root.current
                 sourceComponent: MusicIconButton {
                     readonly property bool playing: root.current && MusicPlayer.isPlaying
                     size: MusicStyle.iconButtonSmall
