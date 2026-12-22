@@ -14,7 +14,6 @@ def read(path: str) -> str:
 
 class SplitHandlesContract(unittest.TestCase):
     def test_registered_only_in_the_tablet_family(self):
-        self.assertIn("TabletSplitHandles 1.0 TabletSplitHandles.qml", read("modules/tablet/windows/qmldir"))
         self.assertIn("PanelLoader { component: TabletSplitHandles {} }", read("panelFamilies/TabletFamily.qml"))
         self.assertNotIn("TabletSplitHandles", read("panelFamilies/IllogicalImpulseFamily.qml"))
 

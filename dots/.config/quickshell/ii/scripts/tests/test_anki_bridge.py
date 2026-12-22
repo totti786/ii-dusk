@@ -12,7 +12,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    if __name__ == "__main__":
+        print("skipped: Pillow is not installed")
+        raise SystemExit(0)
+    raise unittest.SkipTest("Pillow is not installed")
 
 ROOT = Path(__file__).resolve().parents[2]
 BRIDGE = ROOT / "scripts" / "anki" / "anki_bridge.py"

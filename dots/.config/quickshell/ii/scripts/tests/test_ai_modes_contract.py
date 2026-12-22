@@ -71,7 +71,7 @@ class DomainScopingTests(unittest.TestCase):
         self.assertIn('"Not offered for this request"', REGISTRY)
 
     def test_wire_and_dispatch_carry_the_filter(self):
-        self.assertIn("function wireTools(format: string, mode: string, domains = null): var {", TOOLS)
+        self.assertIn("function wireTools(format: string, mode: string, domains = null, excluded = []): var {", TOOLS)
         self.assertIn("enabledFor(format: string, domains = null)", TOOLS)
         self.assertIn("function dispatch(call: var, message: var, hostOverride = null, toolDomains = null)", BROKER)
         self.assertIn("{ domains: record.toolDomains }", BROKER)

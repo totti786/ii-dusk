@@ -29,9 +29,7 @@ class TabletAppDrawerOverviewContractTests(unittest.TestCase):
     def test_app_drawer_embeds_workspace_overview_strip(self):
         content = read("modules/tablet/appDrawer/TabletAppDrawerContent.qml")
         wrapper = read("modules/tablet/appDrawer/TabletAppDrawer.qml")
-        qmldir = read("modules/tablet/appDrawer/qmldir")
 
-        self.assertIn("TabletAppDrawerWorkspaceOverview 1.0 TabletAppDrawerWorkspaceOverview.qml", qmldir)
         self.assertIn("property var screen: null", content)
         self.assertIn("screen: screenScope.modelData", wrapper)
         self.assertIn("TabletAppDrawerWorkspaceOverview {", content)

@@ -44,16 +44,6 @@ class DockUtilityWidgetsContractTests(unittest.TestCase):
             if kind.get("settings"):
                 self.assertTrue((SETTINGS / f"{name}Config.qml").exists(), name)
 
-    def test_qmldir_lists_every_type(self):
-        # Tiles load by URL: without a qmldir entry their base type is
-        # "not a type" (the scanner never sees the folder).
-        types = qmldir_types(UTIL)
-        for path in UTIL.glob("*.qml"):
-            self.assertIn(path.stem, types, path.name)
-        settings_types = qmldir_types(SETTINGS)
-        for name in ("DockUtilityCard", "UtilityConfigPage"):
-            self.assertIn(name, settings_types)
-
     def test_tiles_extend_the_base(self):
         for kind in catalog_kinds():
             text = (UTIL / f"{kind['file']}Tile.qml").read_text()

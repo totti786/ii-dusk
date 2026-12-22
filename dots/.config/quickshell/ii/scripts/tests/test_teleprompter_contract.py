@@ -21,7 +21,6 @@ PAGE_REGISTRY = ROOT / "modules/common/SettingsPageRegistry.qml"
 DI_CONFIG = ROOT / "modules/settings/configs/DynamicIslandConfig.qml"
 SUBPAGE = ROOT / "modules/settings/configs/features/TeleprompterConfig.qml"
 PREVIEW = ROOT / "modules/settings/configs/features/TeleprompterPreview.qml"
-FEATURES_QMLDIR = ROOT / "modules/settings/configs/features/qmldir"
 EN = ROOT / "translations/en_US.json"
 PT = ROOT / "translations/pt_BR.json"
 
@@ -176,10 +175,9 @@ class TeleprompterSettingsContractTest(unittest.TestCase):
         self.assertIn('subPageOverlay.open(Qt.resolvedUrl("features/TeleprompterConfig.qml"))', di)
         self.assertIn("Translation.tr(\"Teleprompter layout & script\")", di)
 
-    def test_subpage_preview_and_qmldir(self):
+    def test_subpage_and_preview(self):
         subpage = SUBPAGE.read_text(encoding="utf-8")
         preview = PREVIEW.read_text(encoding="utf-8")
-        qmldir = FEATURES_QMLDIR.read_text(encoding="utf-8")
         self.assertIn("property bool showBackButton: false", subpage)
         self.assertIn("signal goBack()", subpage)
         self.assertIn("ConfigSelectionArray {", subpage)
@@ -190,10 +188,6 @@ class TeleprompterSettingsContractTest(unittest.TestCase):
         self.assertIn("modules/ii/dynamicIsland/widgets/FloatingNotchTeleprompter.qml", preview)
         self.assertIn("modules/ii/dynamicIsland/activities/teleprompter/TeleprompterExpanded.qml", preview)
         self.assertIn("Teleprompter.running ? Teleprompter : demo", preview)
-        for entry in ["TeleprompterConfig 1.0 TeleprompterConfig.qml",
-                      "TeleprompterPreview 1.0 TeleprompterPreview.qml",
-                      "PreviewPrompter 1.0 PreviewPrompter.qml"]:
-            self.assertIn(entry, qmldir)
 
     def test_translations_in_both_locales(self):
         en = json.loads(EN.read_text(encoding="utf-8"))

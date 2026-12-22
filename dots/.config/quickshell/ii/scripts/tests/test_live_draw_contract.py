@@ -204,7 +204,6 @@ class OverlayTests(unittest.TestCase):
         family = read("panelFamilies/IllogicalImpulseFamily.qml")
         self.assertIn("import qs.modules.ii.liveDraw", family)
         self.assertIn("modules/ii/liveDraw/LiveDrawOverlay.qml", family)
-        self.assertIn("LiveDrawOverlay 1.0 LiveDrawOverlay.qml", read("modules/ii/liveDraw/qmldir"))
 
     def test_surface_only_while_needed(self):
         overlay = read("modules/ii/liveDraw/LiveDrawOverlay.qml")

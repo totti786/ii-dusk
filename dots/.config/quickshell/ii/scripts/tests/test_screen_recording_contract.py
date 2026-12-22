@@ -208,11 +208,11 @@ class ScreenRecordingContractTests(unittest.TestCase):
         self.assertIn("code + 8", KEYPRESS_MONITOR)
 
     def test_recording_does_not_open_the_screenshot_overlay(self):
-        snip_body = REGION_SELECTION.split("function snip()", 1)[1]
-        overlay_body = snip_body.split("// Trigger screenshot overlay", 1)[1]
-        overlay_body = overlay_body.split("root.dismiss();", 1)[0]
-        self.assertIn("const isRecording", REGION_SELECTION)
-        self.assertIn("if (!isRecording &&", overlay_body)
+        # The preview is presentResult(), reached from the copy and save paths only
+        snip_body = REGION_SELECTION.split("function snip()", 1)[1].split("\n    function ", 1)[0]
+        self.assertIn("const isRecording", snip_body)
+        self.assertNotIn("presentResult(", snip_body)
+        self.assertNotIn("GlobalStates.screenshotOverlay", snip_body)
 
     def test_mic_flag_and_device_config_are_wired(self):
         self.assertIn('jq -r ".screenRecord.recordMic"', RECORD)

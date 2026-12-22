@@ -15,6 +15,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    import PIL  # noqa: F401 - the bridge's tests, run again here, draw with it
+except ImportError:
+    if __name__ == "__main__":
+        print("skipped: Pillow is not installed")
+        raise SystemExit(0)
+    raise unittest.SkipTest("Pillow is not installed")
+
 import test_anki_bridge as bridge_tests
 from test_anki_bridge import make_fixture
 

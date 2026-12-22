@@ -131,7 +131,7 @@ class BarRecordIndicatorContractTest(unittest.TestCase):
                 window = "\n".join(body.splitlines()[max(0, index - 6):index + 1])
                 # An infinite loop is only allowed while an operation is
                 # genuinely outstanding — here, the screen-sharing portal.
-                self.assertIn("running: root.loading", window, f"{name}:{index + 1}")
+                self.assertRegex(window, r"running: \(?root\.loading\b", f"{name}:{index + 1}")
 
     def test_surfaces_define_no_borders(self):
         combined = "\n".join(self.widget(name) for name in EVERY_QML)

@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# beside quickshell/ in the repo and in an installed ~/.config alike
+HYPR = ROOT.parents[1] / "hypr" / "hyprland"
 
 
 class AnkiAppContractTests(unittest.TestCase):
@@ -52,11 +54,11 @@ class AnkiAppContractTests(unittest.TestCase):
     def test_window_and_hyprland_rules_match(self) -> None:
         window = self.read("modules/ii/anki/AnkiWindow.qml")
         self.assertIn('title: "ii Anki"', window)
-        rules = (Path.home() / ".config/hypr/hyprland/rules.lua").read_text()
+        rules = (HYPR / "rules.lua").read_text()
         self.assertIn('title = "^(ii Anki)$"', rules)
 
     def test_keybind_exists(self) -> None:
-        keybinds = (Path.home() / ".config/hypr/hyprland/keybinds.lua").read_text()
+        keybinds = (HYPR / "keybinds.lua").read_text()
         self.assertIn("quickshell:ankiToggle", keybinds)
         self.assertIn("SUPER + CTRL + Q", keybinds)
         self.assertIn('description = "Anki: Review flashcards"', keybinds)
