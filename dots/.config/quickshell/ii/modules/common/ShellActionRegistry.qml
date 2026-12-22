@@ -133,6 +133,8 @@ Singleton {
             enabled: () => Config.options.calendarApp?.enable ?? true
         },
         { id: "music", name: "Music", icon: "library_music", category: "shell", searchable: true, enabled: () => true },
+        // upstream's Music app, beside ours until it has Listen Together and downloads
+        { id: "iimusic", name: "Music (new)", icon: "music_note", category: "shell", searchable: true, enabled: () => Config.options.musicApp?.enable ?? true },
         { id: "monitor", name: "Monitor", icon: "monitoring", category: "shell", searchable: true, enabled: () => true },
         { id: "downloads", name: "Downloads", icon: "download", category: "shell", searchable: true, enabled: () => true },
         { id: "packages", name: "Packages", icon: "package_2", category: "shell", searchable: true, enabled: () => true },
@@ -200,7 +202,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "iimusic", "monitor", "audioRecorder", "camera", "audioPlayer", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -266,6 +268,10 @@ Singleton {
         }
         if (actionId === "monitor") {
             GlobalStates.openMonitorApp("");
+            return;
+        }
+        if (actionId === "iimusic") {
+            GlobalStates.openIiMusicApp();
             return;
         }
         if (actionId === "music") {

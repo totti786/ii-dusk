@@ -8167,6 +8167,11 @@ Singleton {
                 property bool openFloating: true
             }
 
+            property JsonObject musicApp: JsonObject {
+                property bool enable: true
+                property bool openFloating: true
+            }
+
             /**
              * Standalone Games (apps/gamecenter.qml): Steam, Windows, store and emulated
              * games, runners and tools. Own qs -p process; preferences live in
@@ -8192,6 +8197,7 @@ Singleton {
                 property string email: ""
                 property string calendar: ""
                 property string gallery: ""
+                property string music: ""
                 property string filemanager: ""
                 property string texteditor: ""
                 property string vitals: ""

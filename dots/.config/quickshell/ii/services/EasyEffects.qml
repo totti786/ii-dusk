@@ -73,6 +73,8 @@ Singleton {
         : [root.runtimeDir + "/EasyEffectsServer"]
 
     // ── Live state ──────────────────────────────────────────────────────
+    readonly property int sinkCount: Pipewire.nodes.values.filter(node => node?.name === "easyeffects_sink").length
+    readonly property bool duplicateInstances: root.sinkCount > 1
     readonly property bool running: root.available && root._sinkPresent
     readonly property bool _sinkPresent: {
         const wanted = root.light ? ["ii_fx_source", "ii_fx_sink"] : ["easyeffects_sink"];
@@ -507,6 +509,7 @@ Singleton {
             root._dropSocket();
             root._socketIndex = 0;
             root._socketFailed = false;
+            socketRetryTimer.stop();
             if (root._restartOnSwitch) {
                 root._restartOnSwitch = false;
                 root.start();
@@ -1154,6 +1157,21 @@ Singleton {
         root._socketFailed = true;
         console.warn("[audio effects] No local socket; falling back to the command line");
         unsent.forEach(line => root._replayOnCli(line));
+        socketRetryTimer.restart();
+    }
+
+    // A socket can be unavailable briefly while EasyEffects starts or restarts;
+    // retry after a short cooldown instead of staying permanently stuck in CLI mode.
+    Timer {
+        id: socketRetryTimer
+        interval: 5000
+        onTriggered: {
+            if (!root.running || !root._socketFailed)
+                return;
+            root._socketFailed = false;
+            root._socketIndex = 0;
+            root.refreshState();
+        }
     }
 
     function _replayOnCli(line: string): void {
