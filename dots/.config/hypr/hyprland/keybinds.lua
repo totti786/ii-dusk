@@ -130,7 +130,7 @@ hl.bind("SUPER + CTRL + A", hl.dsp.global("quickshell:musicToggle"), { descripti
 hl.bind("CTRL + ALT + V", hl.dsp.global("quickshell:mixerToggle"), { description = "Mixer: Toggle the sound mixer" })
 --##! Shell apps
 --##! System apps
-hl.bind("CTRL + ALT + U", hl.dsp.global("quickshell:packagesToggle"), { description = "Packages: Toggle updates and package manager" })
+hl.bind("CTRL + ALT + U", hl.dsp.global("quickshell:packagesToggle"), { description = "Programs: Toggle updates and installed software" })
 --##! Shell apps
 --##! System apps
 hl.bind("CTRL + ALT + B", hl.dsp.global("quickshell:bluetoothManagerToggle"), { description = "Bluetooth: Toggle the Bluetooth manager" })

@@ -77,7 +77,7 @@ Item {
         { name: Translation.tr("Read and learn"), ids: ["books", "quran", "diwan", "anki", "wikipedia"] },
         { name: Translation.tr("Day to day"), ids: ["notes", "clock", "panadoro", "calculator", "weather", "email", "calendar"] },
         { name: Translation.tr("Files and devices"), ids: ["fileManager", "downloads", "torrents", "quickshare", "bluetoothManager", "discordoVoice"] },
-        { name: Translation.tr("System"), ids: ["monitor", "health", "disks", "usage", "modes", "packages", "vitals"] }
+        { name: Translation.tr("System"), ids: ["monitor", "health", "disks", "usage", "modes", "programs", "vitals"] }
     ]
 
     property string query: ""

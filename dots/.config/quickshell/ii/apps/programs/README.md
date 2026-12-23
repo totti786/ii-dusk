@@ -17,6 +17,7 @@ The script decides what is a program, what may be removed and how. Its `list` an
 
 On a pacman system the window also carries the Packages pages (all packages, search and install, updates, cache
 and unused dependencies). They are `modules/ii/packages` and `services/PackagesService.qml`, linked in under
-`apps/`; `programs.py preview` answers what a removal there would take.
+`apps/`; `programs.py preview` answers what a removal there would take. This replaced the separate Packages
+window: the shell's `packages` IPC target and `packagesToggle` shortcut open this app on its updates.
 
 Tests: `python3 scripts/tests/test_programs.py`.

@@ -6,7 +6,7 @@
 // ii Programs: the installed programs and a clean way to uninstall them, with the Packages
 // pages (search, install, update, clean up) beside them on a pacman system. Runs in its own
 // qs -p process so closing it returns 100% of its RAM to the OS.
-//   qs -p ~/.config/quickshell/ii/apps/programs.qml [ipc call programs open|uninstall <desktop id>]
+//   qs -p ~/.config/quickshell/ii/apps/programs.qml [ipc call programs open|page <name>|uninstall <desktop id>]
 
 import QtQuick
 import QtQuick.Controls
@@ -51,6 +51,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        content.selectTab(String(Quickshell.env("II_PROGRAMS_PAGE") ?? ""));
         const encoded = String(Quickshell.env("II_PROGRAMS_UNINSTALL") ?? "");
         try {
             content.openProgram(decodeURIComponent(encoded));
@@ -82,6 +83,12 @@ ApplicationWindow {
             root.show();
             root.raise();
             root.requestActivate();
+        }
+
+        /// programs, installed, browse, updates or maintenance.
+        function page(name: string): void {
+            open();
+            content.selectTab(name);
         }
 
         /// Opens the program's uninstall sheet; it still has to be confirmed there.

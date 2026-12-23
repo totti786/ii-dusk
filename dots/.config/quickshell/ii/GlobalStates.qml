@@ -363,16 +363,6 @@ Singleton {
     /// Window or full-screen overlay; a fresh open follows Config.options.diwan.presentation.
     property bool diwanWindowed: false
 
-    /// The Packages window (updates and a package manager over pacman and yay), built on demand.
-    property bool packagesOpen: false
-    /// A tab the Packages app should land on when it opens, consumed on arrival.
-    property string packagesPendingTab: ""
-
-    function openPackagesApp(tab = ""): void {
-        root.packagesPendingTab = String(tab ?? "");
-        root.packagesOpen = true;
-    }
-
     /// The Bluetooth manager window, built on demand like the clock app.
     property bool bluetoothManagerOpen: false
     /// A tab the Bluetooth manager should land on when it opens, consumed on arrival.
@@ -857,23 +847,26 @@ Singleton {
     /// Standalone ii Programs app (apps/programs.qml). Runs in its own qs -p process so closing it
     /// returns 100% of its memory to the OS. With a desktop id it opens on that program's
     /// uninstall sheet, where the removal still has to be confirmed.
-    function openProgramsApp(desktopId = ""): void {
+    function openProgramsApp(desktopId = "", page = ""): void {
         if (!(Config.options?.programsApp?.enable ?? true))
             return;
         const entry = Quickshell.shellPath("apps/programs.qml");
         const id = String(desktopId ?? "");
         // Pass only encoded data through the compositor's command string.
         const encoded = encodeURIComponent(id).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16));
+        // A page name goes into the command string too, so only the known ones pass.
+        const wanted = ["programs", "installed", "browse", "updates", "maintenance"].includes(page) ? page : "";
         const floating = Config.options?.programsApp?.openFloating ?? true;
-        const plain = "II_PROGRAMS_UNINSTALL=\"$2\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const plain = "II_PROGRAMS_UNINSTALL=\"$2\" II_PROGRAMS_PAGE=\"$4\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
         const launchScript = floating
-            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_PROGRAMS_UNINSTALL=$2 qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_PROGRAMS_UNINSTALL=$2 qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || " + plain
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_PROGRAMS_UNINSTALL=$2 II_PROGRAMS_PAGE=$4 qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_PROGRAMS_UNINSTALL=$2 II_PROGRAMS_PAGE=$4 qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || " + plain
             : plain;
-        const reuse = id.length > 0 ? "ipc call programs uninstall \"$3\"" : "ipc call programs open";
+        const reuse = id.length > 0 ? "ipc call programs uninstall \"$3\""
+            : wanted ? "ipc call programs page \"$4\"" : "ipc call programs open";
         Quickshell.execDetached([
             "bash", "-c",
             "ENTRY=\"$1\"; qs -p \"$ENTRY\" " + reuse + " >/dev/null 2>&1 || { " + launchScript + "; }",
-            "--", entry, encoded, id
+            "--", entry, encoded, id, wanted
         ]);
     }
 
@@ -881,14 +874,14 @@ Singleton {
         Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/programs.qml"), "ipc", "call", "programs", "quit"]);
     }
 
-    function toggleProgramsApp(): void {
+    function toggleProgramsApp(page = ""): void {
         if (!(Config.options?.programsApp?.enable ?? true))
             return;
         const entry = Quickshell.shellPath("apps/programs.qml");
         Quickshell.execDetached([
             "bash", "-c",
-            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call programs quit >/dev/null 2>&1 || qs -c ii ipc call programsApp open >/dev/null 2>&1",
-            "--", entry
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call programs quit >/dev/null 2>&1 || qs -c ii ipc call programsApp page \"$2\" >/dev/null 2>&1",
+            "--", entry, page
         ]);
     }
 
@@ -3376,6 +3369,10 @@ Singleton {
             root.openProgramsApp("");
         }
 
+        function page(name: string): void {
+            root.openProgramsApp("", name);
+        }
+
         function uninstall(desktopId: string): void {
             root.openProgramsApp(desktopId);
         }
@@ -3390,6 +3387,30 @@ Singleton {
 
         function toggle(): void {
             root.toggleProgramsApp();
+        }
+    }
+
+    // The Packages app is now part of Programs; its shortcut and IPC target still work, and
+    // land on the updates as before.
+    GlobalShortcut {
+        name: "packagesToggle"
+        description: "Toggles the Programs app on its updates"
+        onPressed: root.toggleProgramsApp("updates")
+    }
+
+    IpcHandler {
+        target: "packages"
+
+        function toggle(): void {
+            root.toggleProgramsApp("updates");
+        }
+
+        function open(tab: string): void {
+            root.openProgramsApp("", tab || "updates");
+        }
+
+        function close(): void {
+            root.closeProgramsApp();
         }
     }
 

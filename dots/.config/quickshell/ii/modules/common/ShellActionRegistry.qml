@@ -38,7 +38,6 @@ Singleton {
             diwan: ["diwan", "poetry", "poems", "poem", "arabic poetry", "qafiyah", "verse", "shi'r", "ديوان", "شعر", "قصيدة", "قصائد", "شعراء"],
             torrents: ["torrents", "torrent", "qbittorrent", "magnet", "download", "seed", "bittorrent", "p2p"],
             mixer: ["mixer", "sound", "volume", "volume mixer", "pavucontrol", "audio", "speakers", "microphone", "output", "input", "som", "volume"],
-            packages: ["packages", "package manager", "software", "updates", "update", "upgrade", "pacman", "yay", "aur", "install", "uninstall", "apps", "store"],
             books: ["books", "library", "reader", "read", "pdf", "epub", "ebook", "e-book", "zathura", "sioyek", "novel", "كتب", "مكتبة"],
             disks: ["disks", "drives", "partitions", "format", "usb", "smart", "storage", "gparted", "أقراص"],
             fileManager: ["file manager", "files", "folders", "explorer", "thunar", "nautilus", "browse", "directory", "ملفات"],
@@ -66,7 +65,7 @@ Singleton {
             gamecenter: ["game center", "games", "gaming", "steam", "proton", "wine", "dxvk", "emulators", "launcher", "jogos", "juegos"],
             gallery: ["gallery", "image viewer", "pictures", "viewer", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
             fileManager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
-            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes"]
+            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes", "package manager", "software", "updates", "update", "upgrade", "pacman", "yay", "aur", "install", "apps", "store"]
         };
         return base.concat(extras[action.id] ?? []);
     }
@@ -135,7 +134,6 @@ Singleton {
         { id: "music", name: "Music", icon: "library_music", category: "shell", searchable: true, enabled: () => Config.options.musicApp?.enable ?? true },
         { id: "monitor", name: "Monitor", icon: "monitoring", category: "shell", searchable: true, enabled: () => true },
         { id: "downloads", name: "Downloads", icon: "download", category: "shell", searchable: true, enabled: () => true },
-        { id: "packages", name: "Packages", icon: "package_2", category: "shell", searchable: true, enabled: () => true },
         { id: "anki", name: "Anki Review", icon: "style", category: "shell", searchable: true, enabled: () => true },
         { id: "mediator", name: "Mediator", icon: "movie", category: "shell", searchable: true, enabled: () => true },
         { id: "books", name: "Books", icon: "menu_book", category: "shell", searchable: true, enabled: () => true },
@@ -212,7 +210,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "packages", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor", "programs"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor", "programs"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -286,10 +284,6 @@ Singleton {
         }
         if (actionId === "downloads") {
             GlobalStates.openDownloadsApp("");
-            return;
-        }
-        if (actionId === "packages") {
-            GlobalStates.openPackagesApp("");
             return;
         }
         if (actionId === "anki") {

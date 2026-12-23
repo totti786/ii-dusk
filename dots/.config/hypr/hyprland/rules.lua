@@ -43,8 +43,6 @@ hl.window_rule({match = {title = "^(ii Mixer)$" },                           flo
 hl.window_rule({match = {title = "^(ii Mixer)$" },                           center = true})
 hl.window_rule({match = {title = "^(ii Soundscapes)$" },                     float = true})
 hl.window_rule({match = {title = "^(ii Soundscapes)$" },                     center = true})
-hl.window_rule({match = {title = "^(ii Packages)$" },                        float = true})
-hl.window_rule({match = {title = "^(ii Packages)$" },                        center = true})
 hl.window_rule({match = {title = "^(ii Bluetooth)$" },                       float = true})
 hl.window_rule({match = {title = "^(ii Bluetooth)$" },                       center = true})
 hl.window_rule({match = {title = "^(ii Patchbay)$" },                        float = true})

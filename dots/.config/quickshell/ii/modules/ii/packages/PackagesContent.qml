@@ -4,17 +4,16 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
 
-import qs
 import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
 
 /**
- * The Packages app inside its window, built from the clock app's parts so it reads as one
- * of the family: top bar, rail on the left and the page. A package's details slide in from
- * the right, questions come up over the page and the running change sits along the bottom.
- * The Programs app hosts it with its own page as the first tab (`programsPage`).
+ * The Programs app's frame, built from the clock app's parts: rail on the left and the page.
+ * Its first page is the program list (`programsPage`); the others manage pacman, with a
+ * package's details sliding in from the right, questions over the page and the running
+ * change along the bottom.
  */
 FocusScope {
     id: root
@@ -22,7 +21,6 @@ FocusScope {
     signal closeRequested()
 
     property Component programsPage: null
-    readonly property bool withPrograms: root.programsPage !== null
     readonly property Item programs: programsLoader.item
     readonly property bool programsShown: root.currentTab === "programs"
     /// Off on a system without pacman: then the Programs tab is all there is.
@@ -38,7 +36,7 @@ FocusScope {
     readonly property bool compact: root.width < ClockStyle.compactMax
     readonly property bool canExpandRail: root.width >= ClockStyle.railExpandMin
     // Collapsed beside the Programs page, which has a rail of its own
-    property bool railExpanded: !root.withPrograms
+    property bool railExpanded: false
     readonly property bool railOpen: root.canExpandRail && root.railExpanded
     readonly property real railWidth: root.railOpen ? ClockStyle.railExpandedWidth : ClockStyle.railCollapsedWidth
     readonly property bool wideDetail: root.width >= 1100
@@ -48,17 +46,15 @@ FocusScope {
         - (detail.open && root.wideDetail ? root.detailWidth + ClockStyle.paneGap : 0))
 
     readonly property var tabs: {
-        const installed = { id: "installed", icon: "inventory_2",
-            label: root.withPrograms ? Translation.tr("Packages") : Translation.tr("Installed") };
-        const updates = { id: "updates", icon: "system_update_alt", label: Translation.tr("Updates") };
-        const rest = [
+        const programs = { id: "programs", icon: "apps", label: Translation.tr("Programs") };
+        if (!root.pacman)
+            return [programs];
+        return [programs,
+            { id: "installed", icon: "inventory_2", label: Translation.tr("Packages") },
             { id: "browse", icon: "storefront", label: Translation.tr("Browse") },
+            { id: "updates", icon: "system_update_alt", label: Translation.tr("Updates") },
             { id: "maintenance", icon: "cleaning_services", label: Translation.tr("Maintenance") }
         ];
-        if (!root.withPrograms)
-            return [updates, installed].concat(rest);
-        const programs = { id: "programs", icon: "apps", label: Translation.tr("Programs") };
-        return root.pacman ? [programs, installed, rest[0], updates, rest[1]] : [programs];
     }
     readonly property var tabIds: root.tabs.map(tab => tab.id)
     readonly property var badges: ({
@@ -68,7 +64,7 @@ FocusScope {
         maintenance: PackagesService.orphans.names.length > 0 ? String(PackagesService.orphans.names.length) : ""
     })
 
-    property string currentTab: root.withPrograms ? "programs" : "updates"
+    property string currentTab: "programs"
     readonly property bool shown: root.Window.window?.visible ?? true
 
     function selectTab(tabId: string): void {
@@ -81,13 +77,6 @@ FocusScope {
         } else {
             root.forceActiveFocus();
         }
-    }
-
-    function consumePendingTab(): void {
-        const pending = GlobalStates.packagesPendingTab;
-        GlobalStates.packagesPendingTab = "";
-        if (root.tabIds.includes(pending))
-            root.selectTab(pending);
     }
 
     function subtitleFor(tabId: string): string {
@@ -109,28 +98,18 @@ FocusScope {
     }
 
     Component.onCompleted: {
-        root.consumePendingTab();
         if (root.pacman)
             PackagesService.checkUpdates();
     }
 
     onShownChanged: {
         if (root.shown) {
-            root.consumePendingTab();
             // A list older than half an hour is not worth showing as current
             if (Date.now() - PackagesService.lastChecked > 30 * 60 * 1000)
                 PackagesService.checkUpdates();
             Qt.callLater(() => root.forceActiveFocus());
         } else {
             detail.open = false;
-        }
-    }
-
-    Connections {
-        target: GlobalStates
-        function onPackagesPendingTabChanged() {
-            if (GlobalStates.packagesPendingTab.length > 0)
-                root.consumePendingTab();
         }
     }
 
@@ -180,8 +159,8 @@ FocusScope {
                 Layout.fillHeight: true
                 Layout.preferredWidth: root.railWidth
                 Layout.rightMargin: ClockStyle.paneGap
-                brandTitle: root.withPrograms ? Translation.tr("Programs") : Translation.tr("Packages")
-                brandSymbol: root.withPrograms ? "apps" : "package_2"
+                brandTitle: Translation.tr("Programs")
+                brandSymbol: "apps"
                 canToggle: root.canExpandRail
                 onToggleRequested: root.railExpanded = !root.railExpanded
                 visible: !root.compact && root.tabs.length > 1

@@ -22,7 +22,6 @@ import qs.modules.ii.clock
 import qs.modules.ii.downloads
 import qs.modules.ii.mixer
 import qs.modules.ii.torrents
-import qs.modules.ii.packages
 import qs.modules.ii.bluetoothManager
 import qs.modules.ii.patchbay
 import qs.modules.ii.lock
@@ -238,9 +237,6 @@ Scope {
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/torrents/TorrentsApp.qml")
-    }
-    PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/packages/PackagesApp.qml")
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/bluetoothManager/BluetoothManagerApp.qml")
