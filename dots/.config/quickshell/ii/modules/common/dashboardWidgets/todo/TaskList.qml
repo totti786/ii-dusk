@@ -21,8 +21,9 @@ Item {
     property bool dense: false
     property bool showShortcutHints: false
 
-    // Only allocate the offscreen OpacityMask FBO when the list actually overflows.
-    layer.enabled: visible && edgeFade.overflowing
+    // Never tie this to the size or overflow: turning a layer off while Qt is notifying the item's
+    // geometry listeners frees one of them and segfaults (Qt 6.12). The mask is a no-op without overflow.
+    layer.enabled: visible
     layer.effect: OpacityMask {
         maskSource: Rectangle {
             id: viewportMask

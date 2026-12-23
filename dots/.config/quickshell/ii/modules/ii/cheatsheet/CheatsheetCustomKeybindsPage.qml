@@ -992,7 +992,7 @@ Item {
 
             // Like TaskList in TodoWidget: one mask handles the rounded
             // corners and the scroll edges; the floating controls stay above.
-            layer.enabled: visible && (Appearance.rounding.normal > 0 || edgeFade.overflowing)
+            layer.enabled: visible // not by overflow: see TaskList.qml
             layer.effect: OpacityMask {
                 maskSource: Rectangle {
                     id: keybindsViewportMask

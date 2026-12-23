@@ -468,7 +468,7 @@ Item {
 
     // Like TaskList in TodoWidget, only the list and blur are masked;
     // the floating controls remain outside this layer.
-    layer.enabled: visible && (Appearance.rounding.normal > 0 || edgeFade.overflowing)
+    layer.enabled: visible // not by overflow: see TaskList.qml
     layer.effect: OpacityMask {
         maskSource: Rectangle {
             id: keybindsViewportMask

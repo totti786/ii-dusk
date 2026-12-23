@@ -622,7 +622,7 @@ Item {
                         Layout.fillHeight: true
                         Layout.leftMargin: 16
                         Layout.rightMargin: 16
-                        layer.enabled: visible && (Appearance.rounding.normal > 0 || edgeFade.overflowing)
+                        layer.enabled: visible // not by overflow: see TaskList.qml
                         layer.effect: OpacityMask {
                             maskSource: Rectangle {
                                 id: cardsMask

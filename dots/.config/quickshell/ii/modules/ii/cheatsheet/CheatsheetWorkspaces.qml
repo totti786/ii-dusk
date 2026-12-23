@@ -183,7 +183,7 @@ Item {
                         topMargin: 16
                         bottomMargin: 70
                     }
-                    layer.enabled: visible && (Appearance.rounding.normal > 0 || edgeFade.overflowing)
+                    layer.enabled: visible // not by overflow: see TaskList.qml
                     layer.effect: OpacityMask {
                         maskSource: Rectangle {
                             id: cardsMask
