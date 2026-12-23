@@ -168,9 +168,7 @@ ContentPage {
             readyText: Translation.tr("Phonon is installed: Arabic is spoken on this machine.")
             missingText: page.setup.phononRuntime === false
                 ? Translation.tr("The Phonon runtime is missing. Download installs it with the model.")
-                : page.setup.hfToken === false
-                    ? Translation.tr("The Arabic model needs a Hugging Face sign-in and accepting its terms (gradium/phonon-40m-ar). Run “hf auth login”, accept the terms on its page, then download.")
-                    : Translation.tr("Phonon is not installed, so Arabic is spoken by the cloud voice if you allow it, and otherwise not at all.")
+                : Translation.tr("Phonon is not installed, so Arabic is spoken by the cloud voice if you allow it, and otherwise not at all. Download needs no account. The model is Gradium's, CC BY-NC 4.0: not for commercial use.")
             failedText: String((page.setup.failed ?? {}).phonon ?? "")
             buttonText: Translation.tr("Download (75 MB)")
             onDownload: TextToSpeech.download("phonon")
