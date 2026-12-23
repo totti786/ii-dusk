@@ -18,7 +18,7 @@ Rectangle {
     property bool active: true
 
     signal detailRequested(string name)
-    signal confirm(string title, string message, string label, bool danger, var callback)
+    signal confirmRemoval(string title, var names, var callback)
 
     property string filter: "all"
     property string sort: "name"
@@ -137,11 +137,8 @@ Rectangle {
                         symbol: "delete"
                         tooltip: Translation.tr("Remove")
                         enabled: !PackagesService.taskRunning
-                        onClicked: root.confirm(Translation.tr("Remove %1?").arg(modelData.name),
-                            modelData.requiredBy > 0
-                                ? Translation.tr("%1 other packages need it, so pacman will refuse unless they go too. Its unused dependencies are removed with it.").arg(modelData.requiredBy)
-                                : Translation.tr("It and the dependencies nothing else uses will be removed. Your own files and settings stay."),
-                            Translation.tr("Remove"), true, () => PackagesService.remove([modelData.name]))
+                        onClicked: root.confirmRemoval(Translation.tr("Remove %1?").arg(modelData.name),
+                            [modelData.name], names => PackagesService.remove(names))
                     }
                 }
             }

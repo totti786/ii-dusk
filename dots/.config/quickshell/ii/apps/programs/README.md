@@ -15,4 +15,8 @@ qs -p apps/programs.qml ipc call programs uninstall ID    # open on a program's 
 The script decides what is a program, what may be removed and how. Its `list` and `plan` commands only read;
 `uninstall` needs the token of the plan the user saw, so nothing else can be removed than what was shown.
 
+On a pacman system the window also carries the Packages pages (all packages, search and install, updates, cache
+and unused dependencies). They are `modules/ii/packages` and `services/PackagesService.qml`, linked in under
+`apps/`; `programs.py preview` answers what a removal there would take.
+
 Tests: `python3 scripts/tests/test_programs.py`.

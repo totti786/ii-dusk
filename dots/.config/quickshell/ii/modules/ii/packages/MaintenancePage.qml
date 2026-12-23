@@ -18,6 +18,7 @@ Rectangle {
     property bool active: true
 
     signal confirm(string title, string message, string label, bool danger, var callback)
+    signal confirmRemoval(string title, var names, var callback)
 
     readonly property real padding: 0
     readonly property real contentWidth: root.width
@@ -94,9 +95,8 @@ Rectangle {
                             symbol: "delete_sweep"
                             label: Translation.tr("Remove all")
                             enabled: !PackagesService.taskRunning
-                            onClicked: root.confirm(Translation.tr("Remove %1 unused packages?").arg(PackagesService.orphans.names.length),
-                                PackagesService.orphans.names.slice(0, 12).join(", ") + (PackagesService.orphans.names.length > 12 ? "…" : ""),
-                                Translation.tr("Remove"), true, () => PackagesService.removeOrphans())
+                            onClicked: root.confirmRemoval(Translation.tr("Remove %1 unused packages?").arg(PackagesService.orphans.names.length),
+                                PackagesService.orphans.names, names => PackagesService.remove(names))
                         }
                     }
                     Flow {

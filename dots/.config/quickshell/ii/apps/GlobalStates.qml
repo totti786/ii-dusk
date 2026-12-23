@@ -81,4 +81,7 @@ Singleton {
         else
             Quickshell.execDetached(["qs", "-c", "ii", "ipc", "call", "settings", "open"]);
     }
+
+    // The Programs app hosts the Packages pages, which look for a tab to open here.
+    property string packagesPendingTab: ""
 }

@@ -26,6 +26,8 @@ ClockSheet {
     readonly property var leftovers: root.plan?.leftovers ?? []
     /// Paths the user decided to keep.
     property var keep: []
+    // Only caches start ticked: settings and data are kept unless asked for.
+    onLeftoversChanged: root.keep = root.leftovers.filter(l => l.kind !== "cache").map(l => l.path)
     readonly property var chosen: root.leftovers.filter(l => !root.keep.includes(l.path))
 
     title: root.program?.name ?? ""

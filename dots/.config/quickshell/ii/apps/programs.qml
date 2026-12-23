@@ -3,7 +3,8 @@
 //@ pragma Env QT_QUICK_CONTROLS_STYLE=Basic
 //@ pragma Env QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
 
-// ii Programs: the installed programs and a clean way to uninstall them. Runs in its own
+// ii Programs: the installed programs and a clean way to uninstall them, with the Packages
+// pages (search, install, update, clean up) beside them on a pacman system. Runs in its own
 // qs -p process so closing it returns 100% of its RAM to the OS.
 //   qs -p ~/.config/quickshell/ii/apps/programs.qml [ipc call programs open|uninstall <desktop id>]
 
@@ -16,6 +17,7 @@ import qs.services
 import qs.clock.components
 import qs.modules.common
 import qs.modules.common.widgets
+import qs.modules.ii.packages
 import qs.programs
 
 ApplicationWindow {
@@ -36,7 +38,13 @@ ApplicationWindow {
     onClosing: close => {
         if (ProgramsService.busy) {
             close.accepted = false;
-            content.notify("hourglass_top", Translation.tr("Wait for the uninstall to finish"));
+            content.selectTab("programs");
+            content.programs.notify("hourglass_top", Translation.tr("Wait for the uninstall to finish"));
+            return;
+        }
+        // Closing would take pacman's output with it, mid-change; the task panel says it is working.
+        if (PackagesService.taskRunning) {
+            close.accepted = false;
             return;
         }
         Qt.quit();
@@ -45,9 +53,25 @@ ApplicationWindow {
     Component.onCompleted: {
         const encoded = String(Quickshell.env("II_PROGRAMS_UNINSTALL") ?? "");
         try {
-            content.openDesktopId(decodeURIComponent(encoded));
+            content.openProgram(decodeURIComponent(encoded));
         } catch (e) {
             console.warn("[Programs] unreadable program id:", encoded);
+        }
+    }
+
+    // One side changed what is installed: the other side's list is out of date.
+    Connections {
+        target: PackagesService
+        function onTaskExitChanged(): void {
+            if (PackagesService.taskExit === 0)
+                ProgramsService.refresh();
+        }
+    }
+    Connections {
+        target: ProgramsService
+        function onFinished(program: var, result: var): void {
+            if (result.ok && PackagesService.installed.length > 0)
+                PackagesService.loadInstalled();
         }
     }
 
@@ -63,7 +87,7 @@ ApplicationWindow {
         /// Opens the program's uninstall sheet; it still has to be confirmed there.
         function uninstall(desktopId: string): void {
             open();
-            content.openDesktopId(desktopId);
+            content.openProgram(desktopId);
         }
 
         function quit(): void {
@@ -76,10 +100,17 @@ ApplicationWindow {
         focus: true
         screen: root.screen
 
-        ProgramsAppContent {
+        PackagesContent {
             id: content
             anchors.fill: parent
             focus: true
+            pacman: ProgramsService.manager === "" || ProgramsService.manager === "pacman"
+            programsPage: Component {
+                ProgramsAppContent {
+                    focus: true
+                    onCloseRequested: root.close()
+                }
+            }
             onCloseRequested: root.close()
         }
     }

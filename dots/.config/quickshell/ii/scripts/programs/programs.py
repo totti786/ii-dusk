@@ -8,6 +8,7 @@ everything the desktop itself runs on, stay out.
     programs.py plan <key>               one JSON object: exactly what removing it would do
     programs.py uninstall <key> --token T [--leftover PATH]...
                                          JSON lines: step / done
+    programs.py preview <package>...     one JSON object: what `pacman -Rs` would take
 
 `plan` simulates the removal with the package manager itself, without root. `uninstall`
 simulates again and refuses when the result differs from the plan the user confirmed (`token`).
@@ -47,7 +48,7 @@ PROTECTED = {
     "kitty", "mpv", "mpvpaper", "dolphin", "pavucontrol", "pavucontrol-qt", "systemsettings",
     "plasma-systemsettings", "plasma-systemmonitor", "plasma-nm", "bluedevil", "kdeconnect",
     "kde-connect", "kdeconnectd", "scrcpy", "kdialog", "swappy", "fish", "songrec", "qalculate",
-    "libqalculate", "qt5ct", "qt6ct", "kvantum", "kde-material-you-colors", "uwsm", "gjs", "fuzzel", "cmake", "cava", "wlogout", "ydotool", "gnome-keyring",
+    "libqalculate", "khal", "qt5ct", "qt6ct", "kvantum", "kde-material-you-colors", "uwsm", "gjs", "fuzzel", "cmake", "cava", "wlogout", "ydotool", "gnome-keyring",
     "polkit-kde", "polkit-kde-agent", "polkit-kde-agent-1", "polkit", "breeze", "darkly", "darkly-bin",
     "networkmanager", "network-manager", "gnome-shell", "plasma-desktop", "plasma-workspace",
     "sddm", "gdm", "gdm3", "lightdm", "greetd", "bash", "zsh", "sudo", "systemd", "systemd-udev",
@@ -255,6 +256,12 @@ def is_visible(entry):
     never = {d for d in entry.get("NotShowIn").split(";") if d}
     if (only and not only & desktops) or never & desktops:
         return False
+    # Wine's own uninstallers and Steam's runtimes are not programs anyone installed.
+    name, command = entry.s.get("Name", ""), entry.s.get("Exec", "")
+    if re.match(r"Uninstall\b", name) and "/wine/Programs/" in entry.path:
+        return False
+    if "steam://rungameid/" in command and re.match(r"(Proton\b|Steam Linux Runtime|Steamworks)", name):
+        return False
     # The shell's own apps are switched off in Settings, not uninstalled.
     return not (re.match(r"ii-", entry.id) or "quickshell/ii" in entry.s.get("Exec", ""))
 
@@ -395,8 +402,9 @@ class Pacman:
     def locked(self, package):
         return ""
 
-    def simulate(self, package):
-        code, out, err = run(["pacman", "-Rns", "--print", "--print-format", "%n", "--", package])
+    def simulate(self, *packages):
+        # pacman refuses -n with --print; it only concerns backup files, not what is removed.
+        code, out, err = run(["pacman", "-Rs", "--print", "--print-format", "%n", "--", *packages])
         if code:
             needed = sorted(set(re.findall(r"required by (\S+)", out + err)))
             return {"blocked": "needed", "detail": needed} if needed else {"blocked": "error", "detail": tail(err)}
@@ -1008,16 +1016,29 @@ def uninstall(catalog, program, token, chosen):
     return {"ok": True, "kept": kept, "freed": program["size"] + sum(r["size"] for r in leftovers)}
 
 
+def preview(names):
+    """What `pacman -Rs` on these packages would take, for the question before it."""
+    result = Pacman().simulate(*names)
+    removes = result.get("removes", [])
+    return {"type": "preview", "names": names, "removes": removes,
+            "protected": [p for p in removes if is_protected(p)],
+            "blocked": result.get("blocked", ""), "detail": result.get("detail", "")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("list")
     sub.add_parser("plan").add_argument("key")
+    sub.add_parser("preview").add_argument("names", nargs="+")
     remove = sub.add_parser("uninstall")
     remove.add_argument("key")
     remove.add_argument("--token", required=True)
     remove.add_argument("--leftover", action="append", default=[])
     args = parser.parse_args()
+    if args.action == "preview":
+        emit(preview(args.names))
+        return
 
     catalog = Catalog(cached=args.action != "uninstall")
     if args.action == "list":

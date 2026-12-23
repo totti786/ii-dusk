@@ -88,12 +88,17 @@ Transaction Summary:
 
 class Managers(Base):
     def test_pacman_plan_and_refusal(self):
-        self.stub("pacman", 'case "$*" in *needed*) echo "error: failed to prepare transaction" >&2; '
+        self.stub("pacman", 'case "$*" in *-Rns*--print*) exit 1;; *needed*) echo "error: failed to prepare transaction" >&2; '
                             'echo ":: removing needed breaks dependency \'needed\' required by other" >&2; exit 1;; '
                             '*) printf "app\\nlibapp\\n";; esac')
         self.assertEqual(self.p.Pacman().simulate("app"), {"removes": ["app", "libapp"]})
         self.assertEqual(self.p.Pacman().simulate("needed"), {"blocked": "needed", "detail": ["other"]})
         self.assertEqual(self.p.Pacman().command("app"), ["pacman", "-Rns", "--noconfirm", "app"])
+
+    def test_preview_names_what_goes_and_what_the_desktop_needs(self):
+        self.stub("pacman", 'printf "app\\nkitty\\n"')
+        answer = self.p.preview(["app"])
+        self.assertEqual((answer["removes"], answer["protected"], answer["blocked"]), (["app", "kitty"], ["kitty"], ""))
 
     def test_pacman_database(self):
         desc = "%NAME%\napp\n\n%VERSION%\n1.2-1\n\n%SIZE%\n2048\n\n%INSTALLDATE%\n99\n"
@@ -142,6 +147,12 @@ class Listing(Base):
         self.desktop("GnomeOnly", "tool", "OnlyShowIn=GNOME;")
         self.desktop("ii-music", "sh -c x")
         self.assertEqual([p["name"] for p in self.catalog().programs.values()], ["Tool"])
+
+    def test_uninstallers_and_steam_tools_are_not_programs(self):
+        self.desktop("Uninstall", "wine x", base=".local/share/applications/wine/Programs/Thing")
+        self.desktop("Proton Experimental", "steam steam://rungameid/1")
+        self.desktop("Terraria", "steam steam://rungameid/2")
+        self.assertEqual([p["name"] for p in self.catalog().programs.values()], ["Terraria"])
 
     def test_shell_packages_are_protected(self):
         for name in ("mpv", "kitty", "hyprland", "media-video/mpv", "quickshell-git", "python3"):
