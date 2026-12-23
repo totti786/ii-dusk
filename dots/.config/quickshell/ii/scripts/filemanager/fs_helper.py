@@ -51,7 +51,10 @@ COD_EXTS = {
     "hs", "ex", "exs", "erl", "scala", "vue", "svelte", "astro", "jl", "pl", "f90", "nim", "ml", "clj", "sol",
     "wat", "wasm", "graphql", "gql", "tf", "tex", "cmake", "nix",
 }
-ARC_EXTS = {"zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "lz4"}
+ARC_EXTS = {
+    "zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst", "lz4",
+    "tbz", "tbz2", "txz", "tzst", "tlz", "lzma", "lz", "z", "cab", "lzh", "lha",
+}
 APP_EXTS = {"deb", "exe", "appimage", "flatpak", "desktop", "apk", "rpm", "msi", "dmg", "pkg"}
 DES_EXTS = {"fig", "sketch", "psd", "blend", "kra", "xcf", "indd", "afdesign", "afphoto"}
 ISO_EXTS = {"iso", "img", "qcow2", "vdi", "vmdk"}
@@ -244,15 +247,155 @@ def read_image_dimensions(path: str) -> tuple[int, int] | None:
     return None
 
 
+# File systems behind a network, where an lstat or opendir can be a round trip.
+# Keep in step with is_network_fstype() in fs_helper.cpp.
+NETWORK_FS = {
+    "nfs", "nfs4", "cifs", "smb3", "smb", "smbfs", "9p", "ceph", "afs", "kafs", "coda", "ncpfs",
+    "davfs", "lustre", "glusterfs", "beegfs", "orangefs", "pvfs2", "fuse",
+}
+LOCAL_FUSE = {
+    "fuse.mergerfs", "fuse.unionfs", "fuse.unionfs-fuse", "fuse.fuse-overlayfs", "fuse.bindfs", "fuse.portal",
+    "fuse.gocryptfs", "fuse.cryfs", "fuse.encfs", "fuse.veracrypt", "fuse.securefs", "fuse.lxcfs",
+    "fuse.ntfs", "fuse.ntfs-3g", "fuse.exfat", "fuse.apfs", "fuse.hfsplus", "fuse.ext2", "fuse.squashfuse",
+    "fuse.squashfuse_ll", "fuse.archivemount", "fuse.fuseiso", "fuse.dwarfs", "fuse.ratarmount", "fuse.zfs-fuse",
+}
+
+
+def is_network_fstype(fstype: str) -> bool:
+    return fstype in NETWORK_FS or (fstype.startswith("fuse.") and fstype not in LOCAL_FUSE)
+
+
+def read_mounts() -> list[tuple[str, str]]:
+    """(mount point, file system type), in mount order. Never asks a server."""
+    out = []
+    try:
+        with open(os.environ.get("II_FM_MOUNTINFO") or "/proc/self/mountinfo",
+                  encoding="utf-8", errors="surrogateescape") as f:
+            for line in f:
+                left, _, right = line.partition(" - ")
+                fields, tail = left.split(), right.split()
+                if len(fields) >= 5 and tail:
+                    mnt = fields[4]
+                    for esc, ch in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+                        mnt = mnt.replace(esc, ch)
+                    out.append((mnt, tail[0]))
+    except OSError:
+        pass
+    return out
+
+
+def real_dir_path(path: str) -> str:
+    try:
+        fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+    except OSError:
+        return path
+    try:
+        return os.readlink(f"/proc/self/fd/{fd}")
+    except OSError:
+        return path
+    finally:
+        os.close(fd)
+
+
+def is_network_path(real: str, mounts: list[tuple[str, str]]) -> bool:
+    best = ("", "")
+    for mnt, fstype in mounts:
+        if (mnt == "/" or real == mnt or real.startswith(mnt + "/")) and len(mnt) >= len(best[0]):
+            best = (mnt, fstype)
+    return is_network_fstype(best[1])
+
+
+def is_network_dir(path: str) -> bool:
+    return is_network_path(real_dir_path(path), read_mounts())
+
+
+def _list_gio(path: str, show_hidden: bool) -> list[dict] | None:
+    """A GVFS folder from one enumeration (see fs_helper.cpp); None when GIO cannot serve it."""
+    try:
+        import gi
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio
+        folder = Gio.File.new_for_path(path)
+        if folder.is_native():
+            return None
+        items = []
+        for info in folder.enumerate_children(
+                "standard::name,standard::type,standard::size,time::modified,time::modified-usec",
+                Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, None):
+            name = info.get_name()
+            if not show_hidden and name.startswith("."):
+                continue
+            full = os.path.join(path, name)
+            if info.get_file_type() == Gio.FileType.SYMBOLIC_LINK:
+                item = _list_item(full, name, show_hidden, False)
+                if item:
+                    items.append(item)
+                continue
+            is_dir = info.get_file_type() == Gio.FileType.DIRECTORY
+            item = {
+                "path": full, "name": name, "isDir": is_dir, "isSymlink": False, "hidden": name.startswith("."),
+                "size": 0 if is_dir else info.get_attribute_uint64("standard::size"),
+                "mtime": info.get_attribute_uint64("time::modified") * 1000
+                + info.get_attribute_uint32("time::modified-usec") // 1000,
+                "kind": kind_from_name(name, is_dir), "ext": "" if is_dir else ext_of(name).upper(),
+            }
+            if is_dir:
+                item.update(childCount=-1, previews=[])
+            items.append(item)
+        return items
+    except Exception:  # no PyGObject, or the backend failed: the plain path says why
+        return None
+
+
+def _list_item(full: str, name: str, show_hidden: bool, peek: bool) -> dict | None:
+    try:
+        lst = os.lstat(full)
+    except OSError:
+        return None
+    is_sym = stat.S_ISLNK(lst.st_mode)
+    try:
+        st = os.stat(full) if is_sym else lst
+    except OSError:
+        st = lst
+    return serialize_item(full, name, lst, st, stat.S_ISDIR(st.st_mode), is_sym, show_hidden, peek)
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     path = expand_path(args.path)
     show_hidden = args.hidden == "1"
-    try:
-        dst = os.stat(path)
-        if not stat.S_ISDIR(dst.st_mode):
+    real = real_dir_path(path)
+    mounts = read_mounts()
+    network = is_network_path(real, mounts)
+
+    items = _list_gio(path, show_hidden) if network and "/gvfs/" in real else None
+    dir_mtime = 0
+    if items is None:
+        try:
+            with os.scandir(path) as it:
+                entries = [(e.path, e.name) for e in it if show_hidden or not e.name.startswith(".")]
+            dir_mtime = int(os.stat(path).st_mtime * 1000)
+        except NotADirectoryError:
             return emit({"ok": False, "error": f"Not a directory: {path}"}, 1)
-    except OSError as exc:
-        return emit({"ok": False, "error": str(exc)}, 1)
+        except OSError as exc:
+            return emit({"ok": False, "error": str(exc)}, 1)
+        # Opening an automount point mounts it, and a dead server's mount never answers.
+        base = "/" if real == "/" else real + "/"
+        remote = {}
+        for mnt, fstype in mounts:
+            if mnt.startswith(base) and mnt != base and "/" not in mnt[len(base):]:
+                remote[mnt[len(base):]] = fstype == "autofs" or is_network_fstype(fstype)
+
+        def load(entry: tuple[str, str]) -> dict | None:
+            full, name = entry
+            return _list_item(full, name, show_hidden, not network and not remote.get(name, False))
+
+        if network and len(entries) > 1:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=24) as pool:
+                found = list(pool.map(load, entries))
+        else:
+            found = [load(e) for e in entries]
+        items = [i for i in found if i is not None]
 
     total_b = free_b = 0
     try:
@@ -262,40 +405,27 @@ def cmd_list(args: argparse.Namespace) -> int:
     except OSError:
         pass
 
-    is_remote = "/gvfs/" in path or "/ii-tools/" in path
-    items = []
-    try:
-        with os.scandir(path) as it:
-            for entry in it:
-                name = entry.name
-                if not show_hidden and name.startswith("."):
-                    continue
-                try:
-                    lst = os.lstat(entry.path)
-                except OSError:
-                    continue
-                is_sym = stat.S_ISLNK(lst.st_mode)
-                try:
-                    st = os.stat(entry.path) if is_sym else lst
-                except OSError:
-                    st = lst
-                is_dir = stat.S_ISDIR(st.st_mode)
-                items.append(serialize_item(entry.path, name, lst, st, is_dir, is_sym, show_hidden, not is_remote))
-    except OSError as exc:
-        return emit({"ok": False, "error": str(exc)}, 1)
-
-    return emit({
+    import hashlib
+    digest = sum(int.from_bytes(hashlib.blake2b(json.dumps(i, sort_keys=True).encode(), digest_size=8).digest(), "big")
+                 for i in items) & 0xFFFFFFFFFFFFFFFF
+    rev = f"p{len(items)}-{digest:016x}"
+    out = {
         "ok": True,
         "backend": "python",
+        "rev": rev,
         "dir": {
             "path": path,
             "name": "/" if path == "/" else os.path.basename(path),
-            "mtime": int(dst.st_mtime * 1000),
+            "mtime": dir_mtime,
+            "network": network,
             "totalBytes": total_b,
             "freeBytes": free_b,
         },
         "items": items,
-    })
+    }
+    if args.rev == rev:
+        out.update(unchanged=True, items=[])
+    return emit(out)
 
 
 def cmd_search(args: argparse.Namespace) -> int:
@@ -1542,7 +1672,7 @@ def _cmd_du_fuse_parallel(path: str, limit: int) -> int:
 def cmd_du(args: argparse.Namespace) -> int:
     path = expand_path(args.path)
     limit = max(1, int(args.limit))
-    if "/ii-tools/" in path or "/gvfs/" in path:
+    if is_network_dir(path):
         return _cmd_du_fuse_parallel(path, limit)
     rows = []
     try:
@@ -1581,6 +1711,7 @@ def cmd_dirsize(args: argparse.Namespace) -> int:
     budget = max(1, int(args.budget))
     deadline = time.monotonic() + max(1, int(args.ms)) / 1000.0
     limit = int(args.limit)
+    network = is_network_dir(path)  # there, one entry can be a round trip
     children = []  # [name, size, is_dir]
     level = [(path, -1)]
     total = files = dirs = seen = depth = 0
@@ -1589,7 +1720,7 @@ def cmd_dirsize(args: argparse.Namespace) -> int:
     while level and complete:
         nxt = []
         for i, (cur, owner0) in enumerate(level):
-            if seen >= budget or (i % 32 == 0 and time.monotonic() >= deadline):
+            if seen >= budget or ((network or i % 32 == 0) and time.monotonic() >= deadline):
                 complete = False
                 break
             try:
@@ -1601,6 +1732,9 @@ def cmd_dirsize(args: argparse.Namespace) -> int:
             with it:
                 for e in it:
                     seen += 1
+                    if network and seen % 16 == 0 and time.monotonic() >= deadline:
+                        complete = False
+                        break
                     try:
                         is_dir = e.is_dir(follow_symlinks=False)
                         is_reg = e.is_file(follow_symlinks=False)
@@ -1677,156 +1811,6 @@ def cmd_compress(args: argparse.Namespace) -> int:
     except (OSError, subprocess.TimeoutExpired) as e:
         return emit({"ok": False, "error": str(e)}, 1)
 
-
-def _strip_archive_ext(filename: str) -> str:
-    lower = filename.lower()
-    for ext in (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz4", ".tar.lzma", ".tar.lz"):
-        if lower.endswith(ext) and len(filename) > len(ext):
-            return filename[:-len(ext)]
-    stem = Path(filename).stem
-    return stem if stem else (filename + "_extracted")
-
-
-def _unique_dest_path(dest_dir: str, name: str) -> str:
-    cand = os.path.join(dest_dir, name)
-    if not os.path.exists(cand):
-        return cand
-    p = Path(name)
-    stem, ext = (p.stem, p.suffix) if p.stem else (name, "")
-    for i in range(2, 10000):
-        nxt = os.path.join(dest_dir, f"{stem} ({i}){ext}")
-        if not os.path.exists(nxt):
-            return nxt
-    return os.path.join(dest_dir, f"{stem}-{int(time.time())}{ext}")
-
-
-def cmd_extract(args: argparse.Namespace) -> int:
-    path = expand_path(args.path)
-    dest = expand_path(args.dest)
-    os.makedirs(dest, exist_ok=True)
-    lower = path.lower()
-
-    tar_exts = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz",
-                ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lz4", ".tar.lzma", ".tar.lz")
-    is_tar = any(lower.endswith(ext) for ext in tar_exts)
-
-    # Single-file compressed streams
-    if not is_tar and lower.endswith((".gz", ".bz2", ".xz", ".zst", ".lz4")):
-        stem = Path(path).stem or (os.path.basename(path) + ".out")
-        out_file = _unique_dest_path(dest, stem)
-        stream_tools = {
-            ".gz": ("gzip", ["gzip", "-dc", path]),
-            ".bz2": ("bzip2", ["bzip2", "-dc", path]),
-            ".xz": ("xz", ["xz", "-dc", path]),
-        }
-        for ext, (tool, cmd) in stream_tools.items():
-            if lower.endswith(ext):
-                try:
-                    with open(out_file, "wb") as f:
-                        r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, timeout=120)
-                    if r.returncode == 0:
-                        return emit({"ok": True, "backend": "python", "dest": dest, "extractedPath": out_file})
-                    try:
-                        os.remove(out_file)
-                    except OSError:
-                        pass
-                    return emit({"ok": False, "error": (r.stderr.decode("utf-8", "replace").strip() or "Extraction failed")}, 1)
-                except FileNotFoundError:
-                    return emit({"ok": False, "error": f"{tool} not found"}, 1)
-                except (OSError, subprocess.TimeoutExpired) as e:
-                    return emit({"ok": False, "error": str(e)}, 1)
-        cmd = ["zstd", "-d", "-f", "-q", path, "-o", out_file] if lower.endswith(".zst") else ["lz4", "-d", "-f", "-q", path, out_file]
-        tool = "zstd" if lower.endswith(".zst") else "lz4"
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-            if r.returncode == 0:
-                return emit({"ok": True, "backend": "python", "dest": dest, "extractedPath": out_file})
-            return emit({"ok": False, "error": (r.stderr or r.stdout or "Extraction failed").strip()}, 1)
-        except FileNotFoundError:
-            return emit({"ok": False, "error": f"{tool} not found"}, 1)
-        except (OSError, subprocess.TimeoutExpired) as e:
-            return emit({"ok": False, "error": str(e)}, 1)
-
-    # Smart Extract via same-filesystem staging dir
-    stage = os.path.join(dest, f".fm-extract-{os.getpid()}-{int(time.time())}")
-    shutil.rmtree(stage, ignore_errors=True)
-    os.makedirs(stage, exist_ok=True)
-
-    def try_cmds(cmds, missing_hint):
-        last_err = ""
-        any_ran = False
-        ok = False
-        for cmd in cmds:
-            try:
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-                if r.returncode == 0:
-                    ok = True
-                    break
-                any_ran = True
-                detail = (r.stderr or r.stdout or "").strip()
-                if detail:
-                    last_err = detail
-            except FileNotFoundError:
-                continue
-            except (OSError, subprocess.TimeoutExpired) as e:
-                any_ran = True
-                last_err = str(e)
-        if not ok:
-            shutil.rmtree(stage, ignore_errors=True)
-            return emit({"ok": False, "error": (last_err or "Extraction failed") if any_ran else missing_hint}, 1)
-        entries = os.listdir(stage)
-        if not entries:
-            shutil.rmtree(stage, ignore_errors=True)
-            return emit({"ok": False, "error": "Archive is empty"}, 1)
-        if len(entries) == 1:
-            final_path = _unique_dest_path(dest, entries[0])
-            os.rename(os.path.join(stage, entries[0]), final_path)
-            shutil.rmtree(stage, ignore_errors=True)
-        else:
-            folder_name = _strip_archive_ext(os.path.basename(path))
-            final_path = _unique_dest_path(dest, folder_name)
-            os.rename(stage, final_path)
-        return emit({"ok": True, "backend": "python", "dest": dest, "extractedPath": final_path})
-
-    if is_tar:
-        cmds = [["tar", "-xf", path, "-C", stage]]
-        if lower.endswith((".tar.zst", ".tzst")):
-            cmds.append(["tar", "--zstd", "-xf", path, "-C", stage])
-        if lower.endswith(".tar.lz4"):
-            cmds.append(["tar", "-I", "lz4", "-xf", path, "-C", stage])
-        cmds.append(["bsdtar", "-xf", path, "-C", stage])
-        return try_cmds(cmds, "tar/bsdtar not found")
-
-    if lower.endswith((".zip", ".jar", ".apk", ".cbz", ".epub")):
-        return try_cmds([
-            ["unzip", "-q", "-o", path, "-d", stage],
-            ["7z", "x", "-y", f"-o{stage}", path],
-            ["7za", "x", "-y", f"-o{stage}", path],
-            ["bsdtar", "-xf", path, "-C", stage],
-        ], "Install unzip or 7z to extract ZIP archives")
-
-    if lower.endswith(".7z"):
-        return try_cmds([
-            ["7z", "x", "-y", f"-o{stage}", path],
-            ["7za", "x", "-y", f"-o{stage}", path],
-            ["7zz", "x", "-y", f"-o{stage}", path],
-            ["bsdtar", "-xf", path, "-C", stage],
-        ], "Install p7zip (7z) to extract .7z archives")
-
-    if lower.endswith((".rar", ".cbr")):
-        stage_slash = stage if stage.endswith("/") else (stage + "/")
-        return try_cmds([
-            ["unrar", "x", "-o+", "-y", path, stage_slash],
-            ["unar", "-f", "-o", stage, path],
-            ["7z", "x", "-y", f"-o{stage}", path],
-            ["bsdtar", "-xf", path, "-C", stage],
-        ], "Install unrar, unar, or 7z to extract .rar archives")
-
-    return try_cmds([
-        ["7z", "x", "-y", f"-o{stage}", path],
-        ["bsdtar", "-xf", path, "-C", stage],
-        ["tar", "-xf", path, "-C", stage],
-    ], "Unsupported archive format")
 
 def cmd_chmod(args: argparse.Namespace) -> int:
     path = expand_path(args.path)
@@ -1962,8 +1946,10 @@ def cmd_watch(args: argparse.Namespace) -> int:
     is_trash = (args.path == "trash")
     path = "trash" if is_trash else expand_path(args.path)
     last_sig = None
+    # Polling: over a network, less often and without listing the folder each time.
+    network = not is_trash and is_network_dir(path)
     while True:
-        r, _, _ = select.select([sys.stdin], [], [], 1.0)
+        r, _, _ = select.select([sys.stdin], [], [], 5.0 if network else 1.0)
         if r:
             line = sys.stdin.readline()
             if not line or "stop" in line or "quit" in line:
@@ -1982,7 +1968,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
         else:
             try:
                 st = os.stat(path)
-                sig = (st.st_mtime_ns, len(os.listdir(path)))
+                sig = (st.st_mtime_ns, 0 if network else len(os.listdir(path)))
             except OSError:
                 sig = None
         if last_sig is not None and sig != last_sig:
@@ -1999,6 +1985,10 @@ def main() -> int:
     p_list = sub.add_parser("list")
     p_list.add_argument("--path", default=str(Path.home()))
     p_list.add_argument("--hidden", default="0")
+    p_list.add_argument("--rev", default="")
+    # Only the C++ helper prints partial listings; here they are accepted and ignored.
+    p_list.add_argument("--stream", default="0")
+    p_list.add_argument("--snapshot", default="0")
 
     p_search = sub.add_parser("search")
     p_search.add_argument("--root", default=str(Path.home()))
@@ -2076,9 +2066,6 @@ def main() -> int:
     p_cp.add_argument("--paths-json", default="[]")
     p_cp.add_argument("--dest", default="")
 
-    p_ex = sub.add_parser("extract")
-    p_ex.add_argument("--path", default="")
-    p_ex.add_argument("--dest", default="")
 
     p_mv = sub.add_parser("move")
     p_mv.add_argument("--paths-json", default="[]")
@@ -2116,7 +2103,6 @@ def main() -> int:
         "mount-device": cmd_mount_device,
         "eject": cmd_eject,
         "compress": cmd_compress,
-        "extract": cmd_extract,
         "move": cmd_move,
         "copy": cmd_copy,
     }
