@@ -198,24 +198,12 @@ Item {
                 Layout.fillWidth: true
                 buttonIcon: "space_bar"
                 text: Translation.tr("Icon spacing")
-                value: root.dock.iconSpacing
-                from: -4
+                value: Appearance.sizes.dockIconSpacing
+                from: Appearance.sizes.dockMinIconSpacing
                 to: 16
                 stepSize: 1
                 usePercentTooltip: false
                 onValueChanged: Config.options.dock.iconSpacing = value
-            }
-
-            ConfigSlider {
-                Layout.fillWidth: true
-                buttonIcon: "rounded_corner"
-                text: Translation.tr("Widget corner radius") + (root.dock.widgetRadius < 0 ? " (" + Translation.tr("Auto") + ")" : "")
-                value: root.dock.widgetRadius < 0 ? 0 : root.dock.widgetRadius
-                from: 0
-                to: 30
-                stepSize: 1
-                usePercentTooltip: false
-                onValueChanged: Config.options.dock.widgetRadius = value === 0 ? -1 : value
             }
         }
 

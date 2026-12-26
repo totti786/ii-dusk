@@ -107,6 +107,7 @@ PREFERENCE_PATHS = {
     "dock.islandSpacing",
     "dock.dockRadius",
     "dock.widgetRadius",
+    "dock.squareWidgetBackgrounds",
     "dock.monochromeIcons",
     "dock.dimInactiveIcons",
     "dock.enableShapeMask",

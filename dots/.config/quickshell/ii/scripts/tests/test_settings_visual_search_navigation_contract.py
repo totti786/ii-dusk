@@ -32,6 +32,7 @@ class VisualSearchContracts(unittest.TestCase):
     def test_only_compact_semantic_controls_are_cloned(self):
         for wanted in (
             "ConfigSwitch",
+            "ConfigModuleTile",
             "ConfigSpinBox",
             "ConfigSelectionArray",
             "ConfigTextField",
@@ -53,6 +54,22 @@ class VisualSearchContracts(unittest.TestCase):
             "ConfigListView",
         ):
             self.assertNotIn(forbidden, search_index.CONTROL_TYPES)
+
+    def test_launcher_tiles_remain_individually_searchable(self):
+        page = next(record for record in ai_settings_index.source_records(ROOT)
+                    if record["subPage"] == "widgets/LauncherModulesConfig.qml")
+        entries = ai_settings_index.extract_entries(page, ROOT, {})
+        tiles = [entry for entry in entries if entry["widget"] == "ConfigModuleTile"]
+        declared = ai_settings_index.extract_blocks(page["path"].read_text(), "ConfigModuleTile")
+        self.assertEqual(len(tiles), len(declared))
+        self.assertEqual(len(tiles), len({tile["key"] for tile in tiles}))
+        for tile in tiles:
+            with self.subTest(key=tile["key"]):
+                self.assertEqual(tile["type"], "bool")
+                self.assertTrue(tile["hasUi"])
+                self.assertTrue(tile["description"])
+                self.assertTrue(tile["sectionTitle"])
+        self.assertIn("search.modules.calendar.enable", {tile["key"] for tile in tiles})
 
     def test_sections_without_renderable_controls_are_rejected(self):
         ranking = between(SEARCH_REGISTRY, "function getDynamicSearchResults", "function getResultsRanked")

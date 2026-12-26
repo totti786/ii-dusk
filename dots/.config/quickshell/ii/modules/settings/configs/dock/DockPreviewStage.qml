@@ -94,7 +94,7 @@ Item {
 
     readonly property real slot: ctx.buttonSlotSize
     readonly property real cross: root.vertical ? ctx.buttonSlotSize : ctx.buttonSlotHeight
-    readonly property real spacing: Config.options.dock.iconSpacing ?? 0
+    readonly property real spacing: Appearance.sizes.dockIconSpacing
     readonly property real shadowPad: Math.round(Appearance.sizes.elevationMargin * 1.2)
     readonly property real edgeGap: root.isAttached ? 0 : root.shadowPad
     readonly property real sepThickness: Math.max(3, Math.round(Appearance.sizes.dockButtonSize * 0.06))
@@ -121,6 +121,7 @@ Item {
         case "media":
             return root.slot * ((Config.options.dock.mediaSquare ?? false) ? 1 : 3);
         case "weather":
+            return root.slot * (Config.options.dock.weatherSquare ? 1 : 3);
         case "tasks":
             return root.slot * 3;
         case "sports":
@@ -128,9 +129,9 @@ Item {
         case "livePreview":
             return root.slot * root.livePreviewSlots;
         case "phone":
-            return root.slot * DockUtilityCatalog.pillSlots;
+            return root.slot * DockUtilityCatalog.buttonSlots(Config.options.dock, "phone", false);
         case "action":
-            return root.slot * (item.actionId === "trash" ? DockUtilityCatalog.pillSlots : 1);
+            return root.slot * (item.actionId === "trash" ? DockUtilityCatalog.buttonSlots(Config.options.dock, "trash", false) : 1);
         case "widgetStack":
             return root.live ? root.live.widgetStackExtent : root.slot * 3;
         case "utility":

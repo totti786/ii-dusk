@@ -50,7 +50,9 @@ Item {
 
     readonly property real dockPadding: 0
     readonly property bool isVertical: dock.isVertical
-    readonly property real dotMargin: ((Config.options && Config.options.dock) ? Config.options.dock.height : 60) * 0.2 - 2
+    // Whole pixels: a fraction here makes the dock a fractional height, and with its base on
+    // the pixel grid the top edge falls between two pixels and reads as a wider margin.
+    readonly property real dotMargin: Math.max(1, Math.round((Config.options?.dock?.height ?? 60) * 0.2) - 2)
     readonly property real dotMarginV: dotMargin
     readonly property real sepThickness: Math.max(3, Math.round(Appearance.sizes.dockButtonSize * 0.06))
     readonly property real buttonSlotSize: Appearance.sizes.dockButtonSize + dotMargin * 2
@@ -78,7 +80,7 @@ Item {
     readonly property bool islandsStyle: effectiveDockStyle === "islands"
     readonly property real islandSpacing: Math.max(0, (Config.options && Config.options.dock && Config.options.dock.islandSpacing !== undefined) ? Config.options.dock.islandSpacing : 8)
     readonly property real islandExtraGap: islandsStyle
-        ? Math.max(0, islandSpacing - ((Config.options && Config.options.dock && Config.options.dock.iconSpacing !== undefined) ? Config.options.dock.iconSpacing : 0))
+        ? Math.max(0, islandSpacing - effectiveIconSpacing)
         : 0
     readonly property bool effectiveShowDividers: ((Config.options && Config.options.dock && Config.options.dock.showDividers !== undefined) ? Config.options.dock.showDividers : true) && !islandsStyle
     readonly property real dockCornerRadius: {
@@ -158,7 +160,9 @@ Item {
         case "phone":
             return true;
         case "utility":
-            return root._utilitySlots(item) <= 1;
+        case "media":
+        case "weather":
+            return root._rawItemMainExtent(item) <= root.buttonSlotSize;
         default:
             return false;
         }
@@ -548,7 +552,7 @@ Item {
     // widths never feed back into the proximity field.
     readonly property var baseMetrics: {
         const items = [];
-        const spacing = Config.options?.dock?.iconSpacing ?? 0;
+        const spacing = root.effectiveIconSpacing;
         let cursor = 0;
         let removedGap = 0;
         const itemCount = root.flattenedItems.length;
@@ -632,7 +636,9 @@ Item {
             return Item.Right;
         return Item.Bottom;
     }
-    readonly property real effectiveIconSpacing: Config.options?.dock?.iconSpacing ?? 0
+    // Every slot carries dotMargin of air on both sides, so a negative spacing closes that
+    // gap; it stops where neighbours would be 2 px apart.
+    readonly property real effectiveIconSpacing: Math.max(2 - root.dotMargin * 2, Config.options?.dock?.iconSpacing ?? 0)
     readonly property bool enableAppGroups: Config.options?.dock?.enableAppGroups ?? true
     readonly property int maxGroupApps: 6
     readonly property int groupAnimationDuration: Appearance.animation.elementMoveFast.duration
@@ -1045,12 +1051,6 @@ Item {
         case "file":
         case "action":
             return { factor: 1.0, fromBody: false };
-        case "phone":
-            // A pill along a horizontal dock, one square slot on a side one.
-            return root.isVertical ? { factor: 1.0, fromBody: false } : { factor: 0.5, fromBody: true };
-        case "media":
-        case "weather":
-            return { factor: 0.5, fromBody: true };
         case "sports":
             return { factor: 0.4, fromBody: true };
         case "livePreview":
@@ -1066,10 +1066,10 @@ Item {
     // A square utility tile is an icon-sized body and takes the icon's share;
     // a wide one is a card like the other widgets.
     function _magnificationProfileForItem(item) {
-        if (item?.type === "utility")
-            return root._utilitySlots(item) > 1 ? { factor: 0.5, fromBody: true } : { factor: 1.0, fromBody: false };
-        if (root._isTrash(item))
-            return root._magnificationProfileForType("phone");
+        if (item?.type === "utility" || item?.type === "phone" || root._isTrash(item)
+                || item?.type === "weather" || item?.type === "media")
+            return root._rawItemMainExtent(item) > root.buttonSlotSize
+                ? { factor: 0.5, fromBody: true } : { factor: 1.0, fromBody: false };
         return root._magnificationProfileForType(item?.type);
     }
 
@@ -1088,20 +1088,23 @@ Item {
         case "media":
             return buttonSlotSize * root.mediaSlots;
         case "weather":
-            return buttonSlotSize * 3;
+            return buttonSlotSize * ((Config.options?.dock?.weatherSquare ?? false) ? 1 : 3);
         case "sports":
             return buttonSlotSize * sportsWidgetSlots;
         case "livePreview":
             return buttonSlotSize * livePreviewWidgetSlots;
         case "phone":
-            return buttonSlotSize * DockUtilityCatalog.pillSlots;
+            return buttonSlotSize * DockUtilityCatalog.buttonSlots(Config.options?.dock, "phone", false);
         case "action":
-            return buttonSlotSize * (root._isTrash(item) ? DockUtilityCatalog.pillSlots : 1);
+            return buttonSlotSize * (root._isTrash(item) ? DockUtilityCatalog.buttonSlots(Config.options?.dock, "trash", false) : 1);
         case "tasks":
             return buttonSlotSize * 3;
         case "widgetStack":
             return root.widgetStackExtent;
         case "utility":
+            // A widget as long as what it shows (the dashboard's icons).
+            if (item.wide && !root.isVertical && root.utilityLengths[item.kind] > 0)
+                return Math.max(buttonSlotSize, root.utilityLengths[item.kind]);
             return buttonSlotSize * root._utilitySlots(item);
         default:
             return buttonSlotSize;
@@ -1435,6 +1438,24 @@ Item {
     }
     function _utilitySlots(item) {
         return DockUtilityCatalog.slotsFor(item, root.isVertical);
+    }
+    // Length asked for by the wide widgets that follow their content, by kind.
+    property var utilityLengths: ({})
+    // A tick later: a tile reports while the model that places it is still being
+    // evaluated, and that model reads these lengths.
+    property var _reportedLengths: ({})
+    function setUtilityLength(kind, length) {
+        root._reportedLengths[kind] = length;
+        utilityLengthTimer.restart();
+    }
+    Timer {
+        id: utilityLengthTimer
+        interval: 0
+        onTriggered: {
+            const reported = root._reportedLengths;
+            if (Object.keys(reported).some(kind => (root.utilityLengths[kind] ?? 0) !== reported[kind]))
+                root.utilityLengths = Object.assign({}, reported);
+        }
     }
     // Utility hosts by kind, for the drag-off export above.
     property var _utilityHosts: ({})
@@ -3000,7 +3021,7 @@ Item {
         const count = items.length;
         if (count === 0)
             return 0;
-        const spacing = Config.options?.dock?.iconSpacing ?? 0;
+        const spacing = root.effectiveIconSpacing;
         const separator = Math.max(root.dotMargin, root.sepThickness * 2);
         const smart = Config.options?.dock?.smartGrouping ?? false;
         let total = spacing * (count - 1);
@@ -3430,7 +3451,7 @@ Item {
         Row {
             id: unifiedRow
             visible: !root.isVertical
-            spacing: (Config.options && Config.options.dock && Config.options.dock.iconSpacing !== undefined) ? Config.options.dock.iconSpacing : 0
+            spacing: root.effectiveIconSpacing
             // The flat styles size the tray to the content, so the row sits at
             // its edge; a full width tray spans the screen and the row is
             // centred on it - which is also the centre the magnification
@@ -3466,7 +3487,7 @@ Item {
         Column {
             id: unifiedColumn
             visible: root.isVertical
-            spacing: (Config.options && Config.options.dock && Config.options.dock.iconSpacing !== undefined) ? Config.options.dock.iconSpacing : 0
+            spacing: root.effectiveIconSpacing
             // A position, not an anchor (see unifiedRow).
             y: root.isFullWidth ? Math.max(0, (parent.height - height) / 2) : 0
 
@@ -3506,32 +3527,7 @@ Item {
             required property int index
             readonly property int delegateIndex: index
             readonly property var itemData: dockItemModel.itemsByKey[entryKey] ?? ({ type: entryType })
-            readonly property real itemWidth: {
-                if (root.isVertical)
-                    return root.buttonSlotSize;
-                switch (itemData.type) {
-                case "media":
-                    return root.buttonSlotSize * root.mediaSlots;
-                case "weather":
-                    return root.buttonSlotSize * 3;
-                case "sports":
-                    return root.buttonSlotSize * root.sportsWidgetSlots;
-                case "livePreview":
-                    return root.buttonSlotSize * root.livePreviewWidgetSlots;
-                case "phone":
-                    return root.buttonSlotSize * DockUtilityCatalog.pillSlots;
-                case "action":
-                    return root.buttonSlotSize * (root._isTrash(itemData) ? DockUtilityCatalog.pillSlots : 1);
-                case "tasks":
-                    return root.buttonSlotSize * 3;
-                case "widgetStack":
-                    return root.widgetStackExtent;
-                case "utility":
-                    return root.buttonSlotSize * root._utilitySlots(itemData);
-                default:
-                    return root.buttonSlotSize;
-                }
-            }
+            readonly property real itemWidth: root._rawItemMainExtent(itemData)
             readonly property real itemHeight: root.isVertical ? root.buttonSlotSize : root.buttonSlotHeight
             readonly property bool magnifiable: root._isMagnifiableItem(delegateWrapper.itemData)
             readonly property var islandMeta: root._islandMetaForIndex(delegateIndex)
@@ -4125,8 +4121,8 @@ Item {
                 customIconSource: isOverview && String(overviewCfg?.iconFile ?? "").length > 0
                     ? ("file://" + Directories.assetsPath + "/icons/" + overviewCfg.iconFile) : ""
                 tintCustomIcon: overviewCfg?.iconTint ?? true
-                shapeName: isOverview ? String(overviewCfg?.shape ?? "SoftBurst") : ""
-                alwaysShowShape: isOverview && (overviewCfg?.alwaysShowShape ?? false)
+                shapeName: isOverview ? String(overviewCfg?.shape ?? "SoftBurst") : (Config.options?.dock?.widgetShapes?.pin ?? "")
+                alwaysShowShape: isOverview ? (overviewCfg?.alwaysShowShape ?? false) : shapeName.length > 0
                 dragActive: false
                 dragOver: false
                 dragSymbol: ""
@@ -4230,7 +4226,7 @@ Item {
             readonly property int _index: parent._index
             Row {
                 id: runningAppsRow
-                spacing: Config.options.dock.iconSpacing
+                spacing: root.effectiveIconSpacing
                 anchors.centerIn: parent
                 Repeater {
                     model: runningAppsRoot._itemData.apps ?? []

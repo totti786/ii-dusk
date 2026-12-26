@@ -33,7 +33,7 @@ import search_landmarks
 # Flow, Row/ColumnLayout, service cards, etc.) either duplicate their descendants or
 # depend on page-local ids and produce empty or broken result cards.
 CONTROL_TYPES = (
-    "ConfigSwitch", "ConfigSpinBox", "ConfigSelectionArray", "ConfigTextField",
+    "ConfigSwitch", "ConfigModuleTile", "ConfigSpinBox", "ConfigSelectionArray", "ConfigTextField",
     "ConfigSlider", "ConfigComboBox", "ConfigLightDarkToggle", "ConfigSubpageRow",
 )
 # What names a control, in order of preference.
