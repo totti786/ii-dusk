@@ -425,7 +425,7 @@ Singleton {
             "icon": "battery_android_full",
             "component": "modules/settings/configs/PowerConfig.qml",
             "subPages": ["power/FanControlConfig.qml", "power/BatteryUsageConfig.qml",
-                "power/IdleTimeoutsConfig.qml", "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml", "power/ChargeLimitConfig.qml"],
+                "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml", "power/ChargeLimitConfig.qml"],
             "aliases": ["Core Services", "Suspend", "Hypridle", "Idle timeouts", "Fan curve", "Fans", "Fan control", "Temperature",
                 "Thermals", "Turbo boost", "TCC offset", "Throttling", "Power mode", "Power profile",
                 "Power saver", "Performance", "Keep awake", "Battery history", "Battery usage by app",

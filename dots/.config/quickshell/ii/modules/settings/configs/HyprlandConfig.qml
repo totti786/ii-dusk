@@ -335,7 +335,6 @@ Item {
         RelatedChip {
             Layout.topMargin: 4
             pageId: "power"
-            subPage: "power/IdleTimeoutsConfig.qml"
             label: Translation.tr("Lock & suspend")
         }
     }
