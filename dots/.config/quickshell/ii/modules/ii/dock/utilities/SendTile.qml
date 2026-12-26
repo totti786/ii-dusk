@@ -95,6 +95,8 @@ UtilityTile {
         : tile.backendName
 
     tooltipText: tile.backendName + " · " + tile.targetName + " · " + tile.stateText
+    // Building the panel scans the network.
+    warmsPanel: false
     panelSubtitle: tile.backendName + " · " + tile.targetName
     panelWidth: 360
 

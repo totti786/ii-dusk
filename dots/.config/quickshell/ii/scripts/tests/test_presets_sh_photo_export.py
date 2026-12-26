@@ -223,6 +223,86 @@ class TestPresetsShPhotoExport(unittest.TestCase):
         # Theme styling did apply
         self.assertEqual(recipient_after["phone"]["scrcpy"]["bitRate"], "12M")
 
+    def presets_path(self, name):
+        return os.path.join(self.cfg_dir, "presets", name)
+
+    def test_identical_assets_are_stored_once_and_stay_independent(self):
+        for name in ("One", "Two"):
+            self.assertEqual(self.run_cmd("save", name).returncode, 0)
+        one, two = self.presets_path("One.png"), self.presets_path("Two.png")
+        self.assertTrue(os.path.samefile(one, two))
+        self.assertFalse(os.path.samefile(one, self.cat_img))
+
+        # Importing over "Two" must not write through the link into "One".
+        archive = os.path.join(self.home, "Two.zip")
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("config.json", json.dumps({"configVersion": 1}))
+            z.writestr("wallpaper.png", b"NEW")
+        self.assertEqual(self.run_cmd("import", archive).returncode, 0)
+        with open(one, "rb") as f:
+            self.assertEqual(f.read(), b"SAMPLE_PHOTO_CONTENT_12345")
+        with open(two, "rb") as f:
+            self.assertEqual(f.read(), b"NEW")
+
+        self.assertEqual(self.run_cmd("delete", "Two").returncode, 0)
+        self.assertTrue(os.path.isfile(one))
+        self.assertEqual([f for f in os.listdir(os.path.dirname(one)) if f.startswith("Two")], [])
+
+    def test_the_calendar_account_never_travels(self):
+        def config(calendar):
+            return {"configVersion": 1, "calendar": {"timetable": {
+                "defaultCalendar": calendar, "subscriptions": [calendar], "upcomingHorizonDays": 7}}}
+
+        def timetable(path):
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)["calendar"]["timetable"]
+
+        def write(path, data):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+
+        # Saved.
+        write(self.config_path, config("author@example.com"))
+        self.assertEqual(self.run_cmd("save", "Saved").returncode, 0)
+        self.assertEqual(timetable(self.presets_path("Saved.json")), {"upcomingHorizonDays": 7})
+        # Imported.
+        archive = os.path.join(self.home, "Imported.zip")
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("config.json", json.dumps(config("author@example.com")))
+        self.assertEqual(self.run_cmd("import", archive).returncode, 0)
+        self.assertEqual(timetable(self.presets_path("Imported.json")), {"upcomingHorizonDays": 7})
+        # Applied from a preset saved before the field was left out.
+        write(self.presets_path("Old.json"), config("author@example.com"))
+        write(self.config_path, config("me@example.com"))
+        self.assertEqual(self.run_cmd("load", "Old").returncode, 0)
+        self.assertEqual(timetable(self.config_path)["defaultCalendar"], "me@example.com")
+        self.assertEqual(timetable(self.config_path)["subscriptions"], ["me@example.com"])
+        # And by someone who never chose a calendar.
+        write(self.config_path, {"configVersion": 1})
+        self.assertEqual(self.run_cmd("load", "Old").returncode, 0)
+        with open(self.config_path, encoding="utf-8") as f:
+            self.assertNotIn("author@example.com", f.read())
+
+    def test_same_size_different_content_is_not_linked(self):
+        os.makedirs(os.path.join(self.cfg_dir, "presets"))
+        for name, data in (("a.png", b"AAAA"), ("b.png", b"BBBB")):
+            with open(self.presets_path(name), "wb") as f:
+                f.write(data)
+        subprocess.run(["python3", os.path.join(SCRIPTS_DIR, "presets_helper.py"), "dedupe",
+                        os.path.join(self.cfg_dir, "presets")], check=True)
+        with open(self.presets_path("b.png"), "rb") as f:
+            self.assertEqual(f.read(), b"BBBB")
+
+    def test_delete_keeps_only_the_photo_the_desktop_shows(self):
+        self.assertEqual(self.run_cmd("save", "Cat").returncode, 0)
+        shown, spare = self.presets_path("Cat_photo0.png"), self.presets_path("Cat_photo1.png")
+        shutil.copy(shown, spare)
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            json.dump({"background": {"activeWidgets": [{"imagePath": shown}]}}, f)
+        self.assertEqual(self.run_cmd("delete", "Cat").returncode, 0)
+        self.assertTrue(os.path.isfile(shown))
+        self.assertFalse(os.path.exists(spare))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -365,7 +365,8 @@ FloatingWindow {
             percent: percent,
             message: root.renderLiveStatus,
             progressText: position,
-            etaText: etaText
+            etaText: etaText,
+            cancel: () => root.cancelExport()
         }, {
             appName: Translation.tr("Video Editor"),
             appIcon: "video-x-generic",

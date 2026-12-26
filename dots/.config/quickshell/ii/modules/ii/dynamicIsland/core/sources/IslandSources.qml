@@ -78,6 +78,8 @@ Item {
     OptionalSourceLoader { id: progressLoader; policyId: "progress"; fileName: "ProgressSource.qml" }
     OptionalSourceLoader { id: earbudsLoader; policyId: "earbuds"; fileName: "EarbudsSource.qml"; deferred: true }
     OptionalSourceLoader { id: btPhoneLoader; policyId: "bluetooth"; fileName: "BluetoothPhoneSource.qml"; deferred: true }
+    OptionalSourceLoader { id: chargingLoader; policyId: "battery"; fileName: "ChargingSource.qml"; deferred: true }
+    OptionalSourceLoader { id: eventLoader; policyId: "event"; fileName: "EventSoonSource.qml"; deferred: true }
     OptionalSourceLoader { id: weatherLoader; policyId: "weather"; fileName: "WeatherSource.qml"; deferred: true }
     OptionalSourceLoader { id: batteryGlanceLoader; policyId: "batteryGlance"; fileName: "BatteryGlanceSource.qml"; deferred: true }
     OptionalSourceLoader { id: dateGlanceLoader; policyId: "date"; fileName: "DateGlanceSource.qml"; deferred: true }
@@ -125,6 +127,8 @@ Item {
     readonly property var progress: progressLoader.item
     readonly property var earbuds: earbudsLoader.item
     readonly property var btPhone: btPhoneLoader.item
+    readonly property var charging: chargingLoader.item
+    readonly property var event: eventLoader.item
     readonly property var weather: weatherLoader.item
     readonly property var batteryGlance: batteryGlanceLoader.item
     readonly property var dateGlance: dateGlanceLoader.item
@@ -156,7 +160,7 @@ Item {
         // Live and ambient.
         ai, companion, media, mediator, timer, focusSession, recording, audioRecording, dictation, localSend, shelf, progress, songRec, teleprompter,
         // Side glances.
-        earbuds, btPhone, weather, batteryGlance, dateGlance, reminderSoon, prayer, privacy, discordVoice, phoneMirror, phoneLink, sports, phoneLive,
+        earbuds, btPhone, charging, event, weather, batteryGlance, dateGlance, reminderSoon, prayer, privacy, discordVoice, phoneMirror, phoneLink, sports, phoneLive,
         // Announcements.
         health, phoneMirrorError, phoneKeyboard, workspaces, clipboard, battery, wifi, bluetooth, keyboard, mode, update, vpn, systemTray,
         easyEffects, gameCenter, soundscapes, quickShare, monitorAlert

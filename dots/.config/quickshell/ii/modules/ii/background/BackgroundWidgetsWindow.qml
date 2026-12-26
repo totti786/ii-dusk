@@ -806,6 +806,7 @@ PanelWindow {
             visible: depthCutoutLoader.item?.copyActive ?? false
             sourceComponent: DepthWallpaperCopy {
                 plane: DepthEffect.planes[bgWidgetsWindow.editScreenName] ?? null
+                screenName: bgWidgetsWindow.editScreenName
                 lockLook: GlobalStates.lockLookFor(bgWidgetsWindow.editScreenName)
                 overviewController: bgWidgetsWindow.overviewController
                 containerEditMatrix: bgWidgetsWindow.editMatrix
@@ -840,9 +841,10 @@ PanelWindow {
                     const p = mapToItem(null, mouse.x, mouse.y);
                     GlobalStates.openDesktopMenu(bgWidgetsWindow.editScreenName, p.x, p.y);
                 }
+                DesktopHoldRing { handler: desktopStripLongPress }
                 TapHandler {
                     id: desktopStripLongPress
-                    gesturePolicy: TapHandler.WithinBounds
+                    gesturePolicy: TapHandler.DragThreshold
                     onLongPressed: {
                         const pos = desktopStripLongPress.point.position;
                         const p = desktopStripLongPress.parent.mapToItem(null, pos.x, pos.y);

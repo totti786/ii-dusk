@@ -282,6 +282,24 @@ Singleton {
             "configPage": "widgets/DesktopTypeClocksConfig.qml"
         },
         {
+            "widgetId": "clock_neural",
+            "name": Translation.tr("Neural Clock (2x1)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/NeuralClockWidget.qml"),
+            "icon": "schedule",
+            "description": Translation.tr("2x1 Neural Expressive Bento clock with a glowing stacked time monolith on the left and giant M3E calendar & status capsule on the right."),
+            "configPage": "widgets/DesktopNeuralClockConfig.qml"
+        },
+        {
+            "widgetId": "clock_neural_tall",
+            "name": Translation.tr("Neural Clock (1x2)"),
+            "category": "Clock",
+            "qmlPath": Qt.resolvedUrl("clock/NeuralTallClockWidget.qml"),
+            "icon": "schedule",
+            "description": Translation.tr("1x2 Neural Expressive clock with a lit date slab, oversized interlocking digits and a glowing status capsule."),
+            "configPage": "widgets/DesktopNeuralTallClockConfig.qml"
+        },
+        {
             "widgetId": "clock_numeral",
             "name": Translation.tr("Numeral Clock (1x1)"),
             "category": "Clock",
@@ -620,6 +638,24 @@ Singleton {
             "configPage": "widgets/DesktopWeatherHourlyConfig.qml"
         },
         {
+            "widgetId": "weather_neural",
+            "name": Translation.tr("Neural Weather (2x1)"),
+            "category": "Weather",
+            "qmlPath": Qt.resolvedUrl("weather/NeuralWeatherWidget.qml"),
+            "icon": "partly_cloudy_day",
+            "description": Translation.tr("2x1 weather right now: big temperature, condition shape and glowing pills with feels-like, humidity and wind."),
+            "configPage": "widgets/DesktopNeuralWeatherConfig.qml"
+        },
+        {
+            "widgetId": "weather_neural_square",
+            "name": Translation.tr("Neural Weather (1x1)"),
+            "category": "Weather",
+            "qmlPath": Qt.resolvedUrl("weather/NeuralSquareWeatherWidget.qml"),
+            "icon": "partly_cloudy_day",
+            "description": Translation.tr("1x1 weather right now: condition and city over a glowing slab with the temperature."),
+            "configPage": "widgets/DesktopNeuralSquareWeatherConfig.qml"
+        },
+        {
             "widgetId": "weather_monolith",
             "family": "weather",
             "size": "1x1",
@@ -783,6 +819,24 @@ Singleton {
             "icon": "calendar_today",
             "description": Translation.tr("A 1x0.5 compact pill calendar widget displaying weekday name and day number in colPrimary circle."),
             "configPage": "widgets/DesktopCalendarPillConfig.qml"
+        },
+        {
+            "widgetId": "calendar_neural",
+            "name": Translation.tr("Neural Calendar (2x1)"),
+            "category": "Date",
+            "qmlPath": Qt.resolvedUrl("DateWidget/NeuralCalendarWidget.qml"),
+            "icon": "calendar_month",
+            "description": Translation.tr("2x1 calendar: weekday title, next event and this week as glowing capsules."),
+            "configPage": "widgets/DesktopNeuralCalendarConfig.qml"
+        },
+        {
+            "widgetId": "calendar_neural_square",
+            "name": Translation.tr("Neural Calendar (1x1)"),
+            "category": "Date",
+            "qmlPath": Qt.resolvedUrl("DateWidget/NeuralSquareCalendarWidget.qml"),
+            "icon": "today",
+            "description": Translation.tr("1x1 calendar: a huge day of the month over a glowing tile with the next event."),
+            "configPage": "widgets/DesktopNeuralSquareCalendarConfig.qml"
         },
         {
             "widgetId": "calendar_date_stack",
@@ -1125,6 +1179,42 @@ Singleton {
             "icon": "queue_music",
             "description": Translation.tr("Tall 1x2 player: the cover cut to a Material shape, a big condensed title and a block of chunky transport controls."),
             "configPage": "widgets/DesktopMediaPlayersConfig.qml"
+        },
+        {
+            "widgetId": "media_neural_fade",
+            "name": Translation.tr("Neural Fade (2x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralFadeMediaWidget.qml"),
+            "icon": "album",
+            "description": Translation.tr("Album artwork fades into the background beside a bold title and glowing playback controls."),
+            "configPage": "widgets/DesktopNeuralFadeConfig.qml"
+        },
+        {
+            "widgetId": "media_neural",
+            "name": Translation.tr("Neural Media (2x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralMediaWidget.qml"),
+            "icon": "graphic_eq",
+            "description": Translation.tr("Circular cover, wavy seek bar and playback controls with Neural Expressive lighting."),
+            "configPage": "widgets/DesktopNeuralMediaConfig.qml"
+        },
+        {
+            "widgetId": "media_neural_tall",
+            "name": Translation.tr("Neural Media (1x2)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralTallMediaWidget.qml"),
+            "icon": "music_note",
+            "description": Translation.tr("Tall 1x2 player with vertical cover fade, wavy seek bar and glowing Neural Expressive controls."),
+            "configPage": "widgets/DesktopNeuralTallConfig.qml"
+        },
+        {
+            "widgetId": "media_neural_square",
+            "name": Translation.tr("Neural Media (1x1)"),
+            "category": "Media",
+            "qmlPath": Qt.resolvedUrl("media/NeuralSquareMediaWidget.qml"),
+            "icon": "grid_view",
+            "description": Translation.tr("Compact 1x1 Neural Expressive tile with rounded-square cover, corner skip pair, wavy seek line and glowing play pill."),
+            "configPage": "widgets/DesktopNeuralSquareConfig.qml"
         },
         {
             "widgetId": "media_deck",

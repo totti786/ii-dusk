@@ -59,7 +59,7 @@ Singleton {
             "component": "modules/settings/configs/BarConfig.qml",
             "searchComponent": false,
             "searchSources": ["sections/BarPlacementSection.qml", "sections/BarAppearanceSection.qml"],
-            "subPages": ["widgets/BarAppearanceConfig.qml", "widgets/BarLayoutConfig.qml", "widgets/BarWidgetsConfig.qml", "widgets/ActiveWindowConfig.qml", "widgets/SearchBarWidgetConfig.qml", "widgets/DateBarWidgetConfig.qml", "widgets/ClockBarWidgetConfig.qml", "widgets/WeatherBarWidgetConfig.qml", "widgets/MediaPlayerConfig.qml", "widgets/UtilButtonsConfig.qml", "widgets/KeyboardLayoutConfig.qml", "widgets/SystemMonitorConfig.qml", "widgets/AiPlanUsageConfig.qml", "widgets/PortWatcherConfig.qml", "widgets/PasswordManagerConfig.qml", "widgets/NetworkSpeedConfig.qml", "widgets/PrivacyPillConfig.qml", "widgets/IndicatorsConfig.qml", "widgets/RecordIndicatorConfig.qml", "widgets/BluetoothConfig.qml", "widgets/SystemTrayConfig.qml", "widgets/BatteryConfig.qml", "widgets/DashboardButtonConfig.qml", "widgets/ClockDateWidgetConfig.qml", "widgets/DockToPanelConfig.qml", "widgets/BarScrollActionsConfig.qml", "widgets/BarTooltipsConfig.qml", "widgets/BarPopupsConfig.qml"],
+            "subPages": ["widgets/BarAppearanceConfig.qml", "widgets/BarLayoutConfig.qml", "widgets/BarWidgetsConfig.qml", "widgets/ActiveWindowConfig.qml", "widgets/SearchBarWidgetConfig.qml", "widgets/DateBarWidgetConfig.qml", "widgets/ClockBarWidgetConfig.qml", "widgets/WeatherBarWidgetConfig.qml", "widgets/MediaPlayerConfig.qml", "widgets/AudioVisualizerConfig.qml", "widgets/UtilButtonsConfig.qml", "widgets/KeyboardLayoutConfig.qml", "widgets/SystemMonitorConfig.qml", "widgets/AiPlanUsageConfig.qml", "widgets/PortWatcherConfig.qml", "widgets/PasswordManagerConfig.qml", "widgets/NetworkSpeedConfig.qml", "widgets/PrivacyPillConfig.qml", "widgets/IndicatorsConfig.qml", "widgets/RecordIndicatorConfig.qml", "widgets/BluetoothConfig.qml", "widgets/SystemTrayConfig.qml", "widgets/BatteryConfig.qml", "widgets/DashboardButtonConfig.qml", "widgets/NotificationsButtonConfig.qml", "widgets/ClockDateWidgetConfig.qml", "widgets/DockToPanelConfig.qml", "widgets/BarScrollActionsConfig.qml", "widgets/BarTooltipsConfig.qml", "widgets/BarPopupsConfig.qml"],
             "aliases": ["Bar & Status Bar", "Status Bar", "Shell mode", "Bar appearance", "Bar layout", "Bar style", "Brand icon", "Bar popups", "Floating popups", "Click bar to open sidebars"]
         },
         {
@@ -317,8 +317,8 @@ Singleton {
             "name": "Hyprland",
             "icon": "instant_mix",
             "component": "modules/settings/configs/HyprlandConfig.qml",
-            "subPages": ["hyprland/HyprInputPage.qml", "hyprland/HyprLayoutPage.qml", "hyprland/HyprShortcutsPage.qml", "hyprland/HyprDefaultAppsPage.qml", "hyprland/HyprRulesPage.qml", "hyprland/HyprCursorIconsPage.qml", "hyprland/HyprAllOptionsPage.qml"],
-            "aliases": ["Compositor", "Keyboard layout", "Key repeat", "Mouse", "Touchpad", "Cursor", "Dwindle", "Master layout", "Keybinds", "Default apps", "Default applications", "XDG", "MIME types", "File associations", "Window rules", "Layer rules", "Environment variables", "hyprland.conf", "custom lua"]
+            "subPages": ["hyprland/HyprInputPage.qml", "hyprland/HyprLayoutPage.qml", "hyprland/HyprShortcutsPage.qml", "hyprland/HyprDefaultAppsPage.qml", "hyprland/HyprRulesPage.qml", "hyprland/HyprCursorIconsPage.qml", "hyprland/HyprExtensionsPage.qml", "hyprland/HyprAllOptionsPage.qml"],
+            "aliases": ["Compositor", "Keyboard layout", "Key repeat", "Mouse", "Touchpad", "Cursor", "Dwindle", "Master layout", "Keybinds", "Default apps", "Default applications", "XDG", "MIME types", "File associations", "Window rules", "Layer rules", "Environment variables", "hyprland.conf", "custom lua", "Extensions", "Plugins", "Add-ons", "Third-party"]
         },
         {
             "id": "startup",
@@ -425,8 +425,8 @@ Singleton {
             "icon": "battery_android_full",
             "component": "modules/settings/configs/PowerConfig.qml",
             "subPages": ["power/FanControlConfig.qml", "power/BatteryUsageConfig.qml",
-                "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml", "power/ChargeLimitConfig.qml"],
-            "aliases": ["Core Services", "Suspend", "Fan curve", "Fans", "Fan control", "Temperature",
+                "power/IdleTimeoutsConfig.qml", "power/BatteryAlertsConfig.qml", "power/KeepAwakeConfig.qml", "power/ChargeLimitConfig.qml"],
+            "aliases": ["Core Services", "Suspend", "Hypridle", "Idle timeouts", "Fan curve", "Fans", "Fan control", "Temperature",
                 "Thermals", "Turbo boost", "TCC offset", "Throttling", "Power mode", "Power profile",
                 "Power saver", "Performance", "Keep awake", "Battery history", "Battery usage by app",
                 "Keyboard backlight", "Low battery", "Critical battery", "Battery warning", "Automatic suspend",

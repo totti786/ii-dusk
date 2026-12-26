@@ -4,6 +4,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import qs.modules.common
+// Loaded by URL, the faces below are not followed by the scanner: what they share from a
+// folder of its own has to be imported by a file that is.
+import qs.modules.ii.dynamicIsland.activities.parts
 
 /**
  * The single description of every activity the island can show.
@@ -247,26 +250,32 @@ Singleton {
             preferredSide: "right",
             canDetach: true,
             settleMs: 1800,
-            compact: { width: 230, height: -1 },
+            compact: { width: 268, height: -1 },
+            strip: { width: 448, height: 72 },     // asking, or just finished: see compactBox
             orb: { size: -1 },
-            expanded: { width: 360, height: 200 },
-            content: {}
+            expanded: { width: 400, height: 200 },   // the card; it measures its own height
+            content: {
+                expanded: "activities/ai/AgentExpanded.qml"
+            }
         },
         {
             id: "clipboard",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchClipboard.qml",
             tier: "transient",
             icon: "content_paste",
             label: "Clipboard",
             preferredSide: "left",
-            canDetach: false,          // it says one thing and leaves
+            canDetach: true,           // a bubble while they are on; the centre's "Copied" otherwise
             settleMs: 0,
             ttlMs: 2500,
             // Room for the teleprompter's send button beside the label.
             compact: { width: 218, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },   // no expanded face: expanding opens the dashboard
-            content: {}
+            expanded: { width: 400, height: 190 },
+            content: {
+                expanded: "activities/clipboard/ClipboardExpanded.qml"
+            }
         },
         {
             id: "timer",
@@ -280,8 +289,10 @@ Singleton {
             settleMs: 1500,
             compact: { width: 160, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 260, height: 160 },
-            content: {}
+            expanded: { width: 400, height: 236 },
+            content: {
+                expanded: "activities/timer/TimerExpanded.qml"
+            }
         },
         {
             id: "recording",
@@ -295,7 +306,7 @@ Singleton {
             settleMs: 1500,
             compact: { width: 172, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 388, height: 68 },
+            expanded: { width: 400, height: 188 },
             content: {
                 expanded: "activities/recording/RecordingExpanded.qml"
             }
@@ -360,7 +371,7 @@ Singleton {
             // A connected headset: a bubble while bubbles are on - the device glyph in a
             // battery ring, opening into a card with each bud's battery and the noise
             // control - and the battery beside the clock while they are off. See
-            // EarbudsSource and EarbudsExpanded.
+            // EarbudsSource and BluetoothDeviceExpanded.
             id: "earbuds",
             hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             tier: "live",
@@ -371,7 +382,7 @@ Singleton {
             settleMs: 0,
             compact: { width: 120, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 288, height: 172 },   // the card; it measures its own height
+            expanded: { width: 400, height: 272 },   // the card; it measures its own height
             content: {
                 expanded: "activities/bluetooth/BluetoothDeviceExpanded.qml"
             }
@@ -389,9 +400,44 @@ Singleton {
             settleMs: 0,
             compact: { width: -1, height: -1 },   // the glance is a circle
             orb: { size: -1 },
-            expanded: { width: 288, height: 124 },   // the card; it measures its own height
+            expanded: { width: 400, height: 200 },   // the card; it measures its own height
             content: {
                 expanded: "activities/bluetooth/BluetoothDeviceExpanded.qml"
+            }
+        },
+        {
+            // The laptop charging: a bubble and nothing else, like btPhone. See ChargingSource.
+            id: "charging",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
+            tier: "live",
+            icon: "battery_charging_full",
+            label: "Battery charging",
+            preferredSide: "left",
+            canDetach: true,
+            settleMs: 0,
+            compact: { width: -1, height: -1 },
+            orb: { size: -1 },
+            expanded: { width: 400, height: 200 },
+            content: {
+                expanded: "activities/battery/ChargingExpanded.qml"
+            }
+        },
+        {
+            // The next calendar event, while it is near: a bubble and nothing else. See
+            // EventSoonSource.
+            id: "event",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
+            tier: "live",
+            icon: "event",
+            label: "Next event",
+            preferredSide: "right",
+            canDetach: true,
+            settleMs: 0,
+            compact: { width: -1, height: -1 },
+            orb: { size: -1 },
+            expanded: { width: 400, height: 214 },
+            content: {
+                expanded: "activities/calendar/EventExpanded.qml"
             }
         },
         {
@@ -434,8 +480,8 @@ Singleton {
             content: {}
         },
         {
-            // Ringing takes the centre ahead of every other interrupt; a call in progress
-            // sits beside the clock; a missed call is said once. See PhoneCallSource.
+            // Ringing takes the centre ahead of every other interrupt; a call in progress is
+            // a bubble; a missed call is said once. See PhoneCallSource.
             id: "phoneCall",
             legacyContent: "FloatingNotchPhoneCall.qml",
             tier: "interrupt",
@@ -444,28 +490,33 @@ Singleton {
             icon: "call",
             label: "Phone calls",
             preferredSide: "left",
-            canDetach: false,
+            canDetach: true,           // in progress, or silenced: a bubble; beside the clock without them
             settleMs: 0,
-            compact: { width: 420, height: 76 },
+            compact: { width: 420, height: 84 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },
-            content: {}
+            expanded: { width: 400, height: 272 },
+            content: {
+                expanded: "activities/phone/PhoneCallExpanded.qml"
+            }
         },
         {
             // A followed team's game in play, beside the clock; a score change takes the
             // centre for a moment (see SportsSource).
             id: "sports",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchSports.qml",
             tier: "live",
             icon: "sports_soccer",
             label: "Live sports",
             preferredSide: "right",
-            canDetach: false,          // a side glance; bubbles never take it
+            canDetach: true,           // a bubble while they are on; beside the clock otherwise
             settleMs: 0,
             compact: { width: 380, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },
-            content: {}
+            expanded: { width: 400, height: 214 },
+            content: {
+                expanded: "activities/sports/SportsExpanded.qml"
+            }
         },
         {
             // A live notification on the phone (an order, a ride), relayed by the optional
@@ -478,12 +529,14 @@ Singleton {
             icon: "electric_moped",
             label: "Phone live updates",
             preferredSide: "right",
-            canDetach: false,
+            canDetach: true,           // a bubble while it lasts; beside the clock without them
             settleMs: 0,
             compact: { width: 420, height: 84 },
             orb: { size: -1 },
-            expanded: { width: 0, height: 0 },
-            content: {}
+            expanded: { width: 400, height: 280 },
+            content: {
+                expanded: "activities/phone/PhoneLiveExpanded.qml"
+            }
         },
         {
             // Listening for a song, then what it was (see SongRecSource). Holds the centre
@@ -629,6 +682,7 @@ Singleton {
             // then folds into an auxiliary bubble for as long as it is held (beside the
             // clock when bubbles are off). See PrivacySource.
             id: "privacy",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchPrivacy.qml",
             tier: "live",
             icon: "privacy_tip",
@@ -638,8 +692,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 300, height: 120 },   // the bubble's card: every sensor and who holds it
-            content: {}
+            expanded: { width: 400, height: 400 },   // grows with the apps (preferredExpandedHeight)
+            content: {
+                expanded: "activities/privacy/PrivacyExpanded.qml"
+            }
         },
         {
             // In a Discord voice channel: the channel is named once in the centre on
@@ -673,8 +729,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 340, height: 164 },   // the bubble's card: Material 3 Expressive phone controls
-            content: {}
+            expanded: { width: 400, height: 252 },
+            content: {
+                expanded: "activities/phone/PhoneMirrorExpanded.qml"
+            }
         },
         {
             // The phone's camera or microphone streaming into this computer, which
@@ -691,8 +749,10 @@ Singleton {
             settleMs: 0,
             compact: { width: 300, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 280, height: 120 },   // the bubble's card: each stream, with Stop
-            content: {}
+            expanded: { width: 400, height: 200 },
+            content: {
+                expanded: "activities/phone/PhoneLinkExpanded.qml"
+            }
         },
         {
             id: "wifi",
@@ -720,7 +780,7 @@ Singleton {
             interactive: true,         // Reconnect, on a disconnect: hovering must not open the dashboard
             settleMs: 0,
             ttlMs: 3000,
-            compact: { width: 340, height: 60 },   // one strip; the controls are in the earbuds bubble
+            compact: { width: 392, height: 72 },   // one strip; the controls are in the earbuds bubble
             orb: { size: -1 },
             expanded: { width: 0, height: 0 },   // no expanded face: expanding opens the dashboard
             content: {}
@@ -846,6 +906,7 @@ Singleton {
             // and a card that lists them, each stoppable if the shell started it. Without,
             // the legacy compact face below draws the first one. See ProgressExpanded.
             id: "progress",
+            hasButtons: true,          // buttons on its card: no hold to reveal (see skipsHoldReveal)
             legacyContent: "FloatingNotchProgress.qml",
             tier: "live",
             icon: "downloading",
@@ -887,8 +948,10 @@ Singleton {
             settleMs: 1500,
             compact: { width: 290, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 330, height: 160 },
-            content: {}
+            expanded: { width: 400, height: 340 },
+            content: {
+                expanded: "activities/mode/ModeExpanded.qml"
+            }
         },
         {
             // Days-long, so ambient: it announces itself once (see UpdateSource) and
@@ -904,8 +967,10 @@ Singleton {
             settleMs: 1500,
             compact: { width: 250, height: -1 },
             orb: { size: -1 },
-            expanded: { width: 300, height: 108 },
-            content: {}
+            expanded: { width: 400, height: 320 },
+            content: {
+                expanded: "activities/update/UpdateExpanded.qml"
+            }
         },
         {
             // The tray's programs as a bubble of their own: the first icon contracted,
@@ -1075,6 +1140,11 @@ Singleton {
         return null;
     }
 
+    /** A centre face's box: an agent with something to say needs more than its line in the bar. */
+    function compactBox(descriptor) {
+        return descriptor.strip && IslandPolicy.agentSpeaking ? descriptor.strip : descriptor.compact;
+    }
+
     /** Resolved width for a presentation, with `-1` meaning the island's own metric. */
     function widthFor(id, presentation) {
         const descriptor = root.byId(id);
@@ -1084,7 +1154,7 @@ Singleton {
             const size = descriptor.orb ? descriptor.orb.size : -1;
             return size > 0 ? size : IslandMotion.orbSize;
         }
-        const box = presentation === "expanded" ? descriptor.expanded : descriptor.compact;
+        const box = presentation === "expanded" ? descriptor.expanded : root.compactBox(descriptor);
         if (!box)
             return 0;
         return box.width > 0 ? box.width : IslandMotion.pillHeight;
@@ -1096,7 +1166,7 @@ Singleton {
             return 0;
         if (presentation === "orb")
             return root.widthFor(id, "orb");
-        const box = presentation === "expanded" ? descriptor.expanded : descriptor.compact;
+        const box = presentation === "expanded" ? descriptor.expanded : root.compactBox(descriptor);
         if (!box)
             return 0;
         return box.height > 0 ? box.height : IslandMotion.pillHeight;
@@ -1118,7 +1188,7 @@ Singleton {
      */
     function isInteractive(id) {
         const descriptor = root.byId(id);
-        return !!(descriptor && descriptor.interactive === true);
+        return !!(descriptor && (descriptor.interactive === true || (descriptor.strip && IslandPolicy.agentSpeaking)));
     }
 
     /**

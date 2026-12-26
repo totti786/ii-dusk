@@ -58,15 +58,15 @@ Singleton {
     property var options: ({})
     property bool ready: false
 
-    // Kept so code written for the shell's Config still runs; nothing is written.
-    property bool blockWrites: true
-    property int readWriteDelay: 0
-
-    /** Themed icon the user chose for a shell app; "" when unset or missing from the theme. */
-    function appIconUrl(appId) {
+    /** Themed icon the user chose for an app; "" when unset or missing from the theme (as in the shell's Config). */
+    function appIconUrl(appId: string): string {
         const name = root.options?.appIcons?.[appId] ?? "";
         return name ? Quickshell.iconPath(name, true) : "";
     }
+
+    // Kept so code written for the shell's Config still runs; nothing is written.
+    property bool blockWrites: true
+    property int readWriteDelay: 0
 
     function load(content: string): void {
         let parsed;

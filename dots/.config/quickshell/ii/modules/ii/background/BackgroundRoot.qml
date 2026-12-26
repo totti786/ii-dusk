@@ -864,6 +864,7 @@ PanelWindow {
         WallpaperImage {
             id: wallpaperImage
             visible: !bgRoot.celestialWallpaperActive
+            desktopGroupOpen: DesktopShortcuts.openGroupScreens.includes(bgRoot.editScreenName)
             overviewController: overviewController
             screen: bgRoot.screen
             wallpaperPath: bgRoot.wallpaperPath
@@ -926,9 +927,10 @@ PanelWindow {
             }
 
             // A long press on the wallpaper: opens the desktop menu at the touch position.
+            DesktopHoldRing { handler: bgRootLongPress }
             TapHandler {
                 id: bgRootLongPress
-                gesturePolicy: TapHandler.WithinBounds
+                gesturePolicy: TapHandler.DragThreshold
                 onLongPressed: {
                     GlobalStates.openDesktopMenu(bgRoot.editScreenName, bgRootLongPress.point.position.x, bgRootLongPress.point.position.y);
                 }
@@ -978,6 +980,18 @@ PanelWindow {
         BarGradientOverlay {
             sourceItem: wallpaperImage
             lockLook: GlobalStates.lockLookFor(bgRoot.editScreenName)
+            shellVideo: wallpaperImage.plainShellVideo
+            shellVideoMotion: wallpaperImage.planeMotion
+            screenWidth: bgRoot.screen.width
+            screenHeight: bgRoot.screen.height
+        }
+
+        DockGradientOverlay {
+            sourceItem: wallpaperImage
+            screenName: bgRoot.editScreenName
+            lockLook: GlobalStates.lockLookFor(bgRoot.editScreenName)
+            shellVideo: wallpaperImage.plainShellVideo
+            shellVideoMotion: wallpaperImage.planeMotion
             screenWidth: bgRoot.screen.width
             screenHeight: bgRoot.screen.height
         }

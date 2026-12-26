@@ -521,18 +521,18 @@ AbstractWidget {
         "android_search_bar": true, "at_a_glance": true,
         "todo_focus": true, "todo_board": true, "todo_column": true, "timer_pomodoro": true, "timer_stopwatch": true, "timer_countdown": true, "translator_widget": true, "water_glass": true, "phone_key": true, "phone_deck": true, "phone_tower": true, "send_drop": true, "session_grid": true,
         "wellbeing_screen_ring": true, "wellbeing_limits": true, "wellbeing_bedtime": true, "wellbeing_vitals": true, "wellbeing_break": true, "wellbeing_day": true, "people_birthday": true, "people_birthdays": true, "people_holiday": true, "people_countdowns": true, "people_favorites": true, "home_devices": true, "github_contributions_2x1": true, "github_contributions_1x2": true,
-        "weather_pattern": true, "weather_silhouette": true, "weather_strip": true, "weather_dial": true, "weather_monolith": true, "weather_daylight": true, "weather_ranges": true, "weather_ribbon": true, "weather_collage": true,
+        "weather_neural": true, "weather_neural_square": true, "weather_pattern": true, "weather_silhouette": true, "weather_strip": true, "weather_dial": true, "weather_monolith": true, "weather_daylight": true, "weather_ranges": true, "weather_ribbon": true, "weather_collage": true,
         "converter_2x1": true, "shelf_1x1": true, "shelf_2x1": true, "shelf_1x2": true, "favorites_1x1": true, "favorites_row": true, "search_pixel": true, "search_shortcuts": true,
-        "calendar_date_banner": true, "calendar_date_shapes": true, "calendar_date_stack": true,
+        "calendar_neural": true, "calendar_neural_square": true, "calendar_date_banner": true, "calendar_date_shapes": true, "calendar_date_stack": true,
         "calendar_date_type": true,
         "calendar_month_tall": true, "calendar_week_agenda": true, "calendar_week_strip": true,
         "circle_pointer_clock": true, "circular_media": true,
         "clock_expressive_card": true, "clock_flex": true,
-        "clock_duo": true, "clock_hori": true, "clock_numeral": true, "clock_type_stack": true, "clock_type_weight": true,
+        "clock_duo": true, "clock_hori": true, "clock_neural": true, "clock_neural_tall": true, "clock_numeral": true, "clock_type_stack": true, "clock_type_weight": true,
         "clock_hour_shape": true, "clock_bloom": true, "clock_capsule": true, "clock_dome": true, "clock_totem": true,
         "clock_type_width": true, "compact_media": true, "concentric_clock": true,
         "grid_card_clock": true, "media_cd": true, "media_cover": true, "media_deck": true,
-        "media_halo": true, "media_lyrics": true, "media_poster": true, "month_clock": true,
+        "media_halo": true, "media_neural": true, "media_neural_fade": true, "media_neural_tall": true, "media_neural_square": true, "media_lyrics": true, "media_poster": true, "month_clock": true,
         "photo_1x1": true, "photo_plain_1x1": true, "photo_plain_1x2": true,
         "photo_plain_2x1": true, "resource_cpu_pill": true, "resource_disk_pill": true,
         "resource_columns": true, "resource_fill_cards": true, "resource_tiles": true, "resource_nothing_cpu": true,
@@ -749,6 +749,8 @@ AbstractWidget {
             _resizeGroup = [];
         }
         isDraggingOrSettling = true;
+        landing.stop();
+        landingScale.factor = 1;
         settleTimer.stop();
         staggerTimer.stop();
         _pendingPosition = false;
@@ -940,6 +942,8 @@ AbstractWidget {
         if (!canvas)
             return;
 
+        landing.stop();
+        landingScale.factor = 1;
         settleTimer.stop();
         staggerTimer.stop();
         _pendingPosition = false;
@@ -1527,6 +1531,9 @@ AbstractWidget {
                 canvas.widgetDragEnded(root, finalX, finalY);
         }
         commitPlacement(finalX, finalY);
+        if (!Appearance.reducedMotion && !_ctrlHeld && canvas?.selectionEnabled
+            && (Config.options.background.widgets.enableGrid || _snapLockX || _snapLockY))
+            landing.restart();
 
         _pointerGestureReady = false;
         _dragMovementActive = false;
@@ -1725,6 +1732,27 @@ AbstractWidget {
         }
     }
 
+    // A render transform only: the snap math and registered size stay settled.
+    transform: Scale {
+        id: landingScale
+        origin.x: root.width / 2
+        origin.y: root.height / 2
+        xScale: root.isDragging ? 1 : landingScale.factor
+        yScale: xScale
+        property real factor: 1
+    }
+    SequentialAnimation {
+        id: landing
+        NumberAnimation {
+            target: landingScale; property: "factor"; to: 0.985
+            duration: 65 * Appearance.animMultiplier; easing.type: Easing.OutQuad
+        }
+        NumberAnimation {
+            target: landingScale; property: "factor"; to: 1
+            duration: 215 * Appearance.animMultiplier; easing.type: Easing.OutBack
+        }
+    }
+
     // ── Selection halo ───────────────────────────────────────────────────────
     // Selected-but-not-dragging feedback (WidgetCanvas marquee), distinct from
     // the drag lift. Lives on the widget so it rides a group move with no
@@ -1733,7 +1761,10 @@ AbstractWidget {
         id: selectionHalo
         z: 97
         visible: opacity > 0.001
-        opacity: root.selected ? 1 : 0
+        readonly property bool highlighted: root.ownerCanvas?.previewingSelection
+            ? root.ownerCanvas.picksWidget(root, root.ownerCanvas.selectionBand) : root.selected
+        opacity: highlighted ? 1 : 0
+        scale: Appearance.reducedMotion ? 1 : 0.975 + 0.025 * opacity
         anchors.fill: parent
         anchors.margins: -8
         radius: Appearance.rounding.large
@@ -1741,7 +1772,8 @@ AbstractWidget {
         border.color: Appearance.colors.colPrimary
         border.width: 2
         Behavior on opacity {
-            animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(selectionHalo)
+            enabled: !Appearance.reducedMotion
+            NumberAnimation { duration: 120 * Appearance.animMultiplier; easing.type: Easing.OutCubic }
         }
     }
 

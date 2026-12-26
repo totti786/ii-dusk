@@ -622,6 +622,18 @@ Singleton {
         ]);
     }
 
+    function openVideoApp(path = ""): void {
+        if (!(Config.options?.videoApp?.enable ?? true))
+            return;
+        const launcher = Quickshell.shellPath("scripts/video/launch.sh");
+        const cleanPath = String(path ?? "").trim();
+        const floating = Config.options?.videoApp?.openFloating ?? true;
+        const args = [launcher, floating ? "--floating" : "--tiling"];
+        if (cleanPath.length > 0)
+            args.push("--", cleanPath);
+        Quickshell.execDetached(args);
+    }
+
     /// The Music app (apps/music.qml), in its own process. Every way into it comes through here.
     readonly property bool musicAppEnabled: Config.options?.musicApp?.enable ?? true
 
@@ -882,6 +894,42 @@ Singleton {
             "bash", "-c",
             "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call programs quit >/dev/null 2>&1 || qs -c ii ipc call programsApp page \"$2\" >/dev/null 2>&1",
             "--", entry, page
+        ]);
+    }
+
+    /// Standalone ii System Monitor (apps/monitor.qml). Runs in its own qs -p process so closing it
+    /// returns 100% of its memory to the OS and stops its readings. `page` is one of its pages:
+    /// home, proc, cpu, mem, gpu, npu, disk, net, bat, hw, sys.
+    function openSystemMonitor(page = ""): void {
+        if (!(Config.options?.monitorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/monitor.qml");
+        const id = /^[a-z]+$/.test(String(page ?? "")) ? String(page) : "";
+        const floating = Config.options?.monitorApp?.openFloating ?? true;
+        const plain = "II_MONITOR_PAGE=\"$2\" setsid -f qs -p \"$ENTRY\" >/dev/null 2>&1 </dev/null";
+        const launchScript = floating
+            ? "hyprctl dispatch \"hl.dsp.exec_cmd(\\\"[float; center] env II_MONITOR_PAGE=$2 qs -p $ENTRY\\\")\" 2>/dev/null | grep -qi '^ok' || hyprctl dispatch exec \"[float; center] env II_MONITOR_PAGE=$2 qs -p $ENTRY\" 2>/dev/null | grep -qi '^ok' || " + plain
+            : plain;
+        const reuse = id.length > 0 ? "ipc call monitor page \"$2\"" : "ipc call monitor open";
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" " + reuse + " >/dev/null 2>&1 || { " + launchScript + "; }",
+            "--", entry, id
+        ]);
+    }
+
+    function closeSystemMonitor(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/monitor.qml"), "ipc", "call", "monitor", "quit"]);
+    }
+
+    function toggleSystemMonitor(): void {
+        if (!(Config.options?.monitorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/monitor.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call monitor quit >/dev/null 2>&1 || qs -c ii ipc call monitorApp open >/dev/null 2>&1",
+            "--", entry
         ]);
     }
 
@@ -1713,14 +1761,22 @@ Singleton {
     // or not: the top layer paints that tray as part of the wrapped frame.
     // `concave` is the radius of the full-width rounded style's inward corners, which the
     // top layer draws at the ends of that tray.
-    function setDockInset(screenName, side, thickness, reserved, shown, concave) {
+    function setDockInset(screenName, side, thickness, reserved, shown, concave, revealed, blurExtent) {
         if (!screenName)
             return;
         const next = Object.assign({}, root.dockInsets);
         if (!side || !(thickness > 0))
             delete next[screenName];
         else
-            next[screenName] = { "side": side, "thickness": thickness, "reserved": reserved > 0 ? reserved : 0, "shown": shown > 0 ? shown : 0, "concave": concave > 0 ? concave : 0 };
+            next[screenName] = {
+                "side": side,
+                "thickness": thickness,
+                "reserved": reserved > 0 ? reserved : 0,
+                "shown": shown > 0 ? shown : 0,
+                "concave": concave > 0 ? concave : 0,
+                "revealed": !!revealed,
+                "blurExtent": blurExtent > 0 ? blurExtent : thickness
+            };
         root.dockInsets = next;
     }
 
@@ -2605,7 +2661,18 @@ Singleton {
 
     /// The mirror session the dock widget drives: scrcpy running either as a
     /// normal window or launched through KDE Connect's lifecycle.
-    readonly property bool phoneMirrorRunning: PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning
+    // Read only once the shell exists. Qt gives up on creating a component 10 levels
+    // deep ("Component creation is recursing") and leaves that singleton without its
+    // functions; read here at creation, the phone services sat at the end of
+    // Config > Appearance > BarInteraction > GlobalStates and used the rest of it up.
+    readonly property bool phoneMirrorRunning: root._phoneServicesWanted
+        && (PhoneScrcpyService.mirrorRunning || KdeConnectService.scrcpyRunning)
+    property bool _phoneServicesWanted: false
+    Timer {
+        interval: 0
+        running: true
+        onTriggered: root._phoneServicesWanted = true
+    }
 
     IpcHandler {
         target: "pickColor"
@@ -3427,6 +3494,42 @@ Singleton {
     }
 
     IpcHandler {
+        target: "monitorApp"
+
+        function open(): void {
+            root.openSystemMonitor("");
+        }
+
+        function openPage(page: string): void {
+            root.openSystemMonitor(page);
+        }
+
+        function close(): void {
+            root.closeSystemMonitor();
+        }
+
+        function quit(): void {
+            root.closeSystemMonitor();
+        }
+
+        function toggle(): void {
+            root.toggleSystemMonitor();
+        }
+    }
+
+    GlobalShortcut {
+        name: "monitorAppOpen"
+        description: "Opens the standalone ii System Monitor app"
+        onPressed: root.openSystemMonitor("")
+    }
+
+    GlobalShortcut {
+        name: "monitorAppToggle"
+        description: "Toggles the standalone ii System Monitor app"
+        onPressed: root.toggleSystemMonitor()
+    }
+
+    IpcHandler {
         target: "weatherApp"
 
         function open(): void {
@@ -3647,6 +3750,28 @@ Singleton {
         name: "galleryOpen"
         description: "Opens the standalone Gallery app"
         onPressed: root.openGalleryApp("")
+    }
+
+    IpcHandler {
+        target: "video"
+
+        function open(): void {
+            root.openVideoApp("");
+        }
+
+        function openPath(path: string): void {
+            root.openVideoApp(path);
+        }
+
+        function quit(): void {
+            Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/video.qml"), "ipc", "call", "video", "quit"]);
+        }
+    }
+
+    GlobalShortcut {
+        name: "videoOpen"
+        description: "Opens the standalone Video app"
+        onPressed: root.openVideoApp("")
     }
 
     IpcHandler {

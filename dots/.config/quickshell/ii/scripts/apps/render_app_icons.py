@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates adaptive Material 3 Expressive icons for dedicated shell apps
-(Calculator, Calendar, Email, Notes, Programs, Text Editor).
+(Calculator, Calendar, Clock, Email, Notes, Programs, Text Editor, Weather).
 
 Mirrors `scripts/gallery/render_icon.py` and uses the shell's own Material You
 icon recolor engine (`scripts/colors/recolor_icons.py`) to render each app into:
@@ -42,7 +42,7 @@ ASSETS_ICONS_DIR = REPO_ROOT / "assets" / "icons"
 GENERATED_DIR = Path.home() / ".local" / "state" / "quickshell" / "user" / "generated" / "apps"
 OUT_META_JSON = GENERATED_DIR / "shell-apps-branding.json"
 
-APPS = ("calculator", "calendar", "camera", "music", "email", "notes", "programs", "texteditor")
+APPS = ("calculator", "calendar", "camera", "clock", "music", "email", "monitor", "notes", "programs", "texteditor", "weather")
 
 DEFAULT_PURPLE_COLORS = {
     "primary": "#ccbdff",
@@ -125,6 +125,8 @@ def _shades(palette, tertiary: TertiaryRamp) -> dict[str, str]:
         "deepest": _hex(_rgb(palette, 20, 0.95)),  # #362362-like deepest ink/eyelets
         "dark":    _hex(_rgb(palette, 30, 0.92)),  # #50388c-like deep container/header
         "mid":     _hex(_rgb(palette, 42, 0.88)),  # #664ea3-like mid primary
+        "vivid":   _hex(_rgb(palette, 54, 0.95)),  # saturated rim of a radial face
+        "glow":    _hex(_rgb(palette, 74, 0.90)),  # lit centre of a radial face
         "main":    _hex(_rgb(palette, 80, 0.94)),  # #d1beff-like primary surface
         "line":    _hex(_rgb(palette, 76, 0.72)),  # soft secondary-tinted accent line
         "muted":   _hex(_rgb(palette, 84, 0.35)),  # subtle secondary-tinted line/tile
@@ -134,6 +136,7 @@ def _shades(palette, tertiary: TertiaryRamp) -> dict[str, str]:
         "s_light": _hex(_rgb(palette, 90, 0.15)),  # secondary highlight fold
         "s_mid":   _hex(_rgb(palette, 58, 0.18)),  # secondary muted line
         "t_mid":   tertiary.tone(58),              # rich tertiary accent pill/bar
+        "t_glow":  tertiary.tone(80),              # soft tertiary blush
         "t_pale":  tertiary.tone(92),              # crisp light-on-tertiary accent
     }
 
@@ -157,6 +160,20 @@ def _build_calculator_svg(s: dict[str, str]) -> str:
     <path stroke="{s["t_mid"]}" d="M149 183h26 M149 199h26"/>
   </g>
 </svg>
+'''
+
+
+def _build_monitor_svg(s: dict[str, str]) -> str:
+    """A chip whose cores are the capsules of the app's processor chart."""
+    pins = "".join(f'  <rect x="{x}" y="16" width="16" height="224" rx="8" fill="{s["mid"]}"/>\n'
+                   f'  <rect x="16" y="{x}" width="224" height="16" rx="8" fill="{s["mid"]}"/>\n'
+                   for x in (80, 120, 160))
+    bars = "".join(f'  <rect x="{x}" y="{188 - h}" width="28" height="{h}" rx="14" fill="{c}"/>\n'
+                   for x, h, c in ((68, 56, s["main"]), (114, 120, s["t_pale"]), (160, 84, s["paper1"])))
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+{pins}  <rect x="36" y="36" width="184" height="184" rx="52" fill="{s["dark"]}"/>
+{bars}</svg>
 '''
 
 
@@ -329,21 +346,72 @@ def _build_camera_svg(s: dict[str, str]) -> str:
     )
 
 
+def _build_clock_svg(s: dict[str, str]) -> str:
+    """Analog face at 10:10 with capsule hands and a dot at six."""
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="clock-face" gradientUnits="userSpaceOnUse" cx="128" cy="128" r="108">
+      <stop offset="0" stop-color="{s["glow"]}"/>
+      <stop offset="1" stop-color="{s["vivid"]}"/>
+    </radialGradient>
+    <radialGradient id="clock-minute" gradientUnits="userSpaceOnUse" cx="128" cy="128" r="26">
+      <stop offset="0.3" stop-color="{s["t_glow"]}"/>
+      <stop offset="1" stop-color="{s["paper1"]}"/>
+    </radialGradient>
+  </defs>
+  <circle cx="128" cy="128" r="108" fill="url(#clock-face)"/>
+  <path fill="none" stroke="{s["deepest"]}" stroke-width="42" stroke-linecap="round" d="M128 128L82.97 102"/>
+  <path fill="none" stroke="url(#clock-minute)" stroke-width="21" stroke-linecap="round" d="M128 128L199.62 86.65"/>
+  <circle cx="128" cy="210.4" r="10.5" fill="{s["pale"]}"/>
+</svg>
+'''
+
+
 def _build_music_svg(s: dict[str, str]) -> str:
     svg = (ASSETS_ICONS_DIR / "ii-music-symbolic.svg").read_text(encoding="utf-8")
     backing = f'  <circle cx="128" cy="128" r="100" fill="{s["main"]}"/>\n'
     return _recolor_mono_svg(svg, s["dark"]).replace("  <path", backing + "  <path", 1)
 
 
+def _build_weather_svg(s: dict[str, str]) -> str:
+    """Scalloped sun with two inner discs, blushing at the bottom, behind a cloud."""
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="weather-sun" gradientUnits="userSpaceOnUse" x1="128" y1="16" x2="128" y2="240">
+      <stop offset="0.45" stop-color="{s["vivid"]}"/>
+      <stop offset="1" stop-color="{s["t_glow"]}"/>
+    </linearGradient>
+    <linearGradient id="weather-disc" gradientUnits="userSpaceOnUse" x1="128" y1="46" x2="128" y2="210">
+      <stop offset="0" stop-color="{s["main"]}" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="{s["main"]}" stop-opacity="0.15"/>
+    </linearGradient>
+    <radialGradient id="weather-cloud" gradientUnits="userSpaceOnUse" cx="199" cy="156" r="44">
+      <stop offset="0" stop-color="{s["t_pale"]}"/>
+      <stop offset="1" stop-color="{s["paper1"]}"/>
+    </radialGradient>
+  </defs>
+  <path fill="url(#weather-sun)" d="M116.5 24.8Q128.0 15.0 139.5 24.8L145.2 29.7Q156.7 39.6 171.8 38.4L179.3 37.8Q194.4 36.6 197.9 51.3L199.7 58.6Q203.2 73.3 216.1 81.2L222.6 85.2Q235.5 93.1 229.7 107.0L226.8 114.0Q221.0 128.0 226.8 142.0L229.7 149.0Q235.5 162.9 222.6 170.8L216.1 174.8Q203.2 182.7 199.7 197.4L197.9 204.7Q194.4 219.4 179.3 218.2L171.8 217.6Q156.7 216.4 145.2 226.3L139.5 231.2Q128.0 241.0 116.5 231.2L110.8 226.3Q99.3 216.4 84.2 217.6L76.7 218.2Q61.6 219.4 58.1 204.7L56.3 197.4Q52.8 182.7 39.9 174.8L33.4 170.8Q20.5 162.9 26.3 149.0L29.2 142.0Q35.0 128.0 29.2 114.0L26.3 107.0Q20.5 93.1 33.4 85.2L39.9 81.2Q52.8 73.3 56.3 58.6L58.1 51.3Q61.6 36.6 76.7 37.8L84.2 38.4Q99.3 39.6 110.8 29.7Z"/>
+  <circle cx="128" cy="128" r="82" fill="url(#weather-disc)"/>
+  <circle cx="128" cy="128" r="48" fill="url(#weather-disc)"/>
+  <path fill="url(#weather-cloud)" d="M148.6 184.8A23.7 23.7 0 0 1 148.6 137.4C153 137.4 156.4 136 157.6 132A42.7 42.7 0 1 1 199.1 184.8Z"/>
+</svg>
+'''
+
+
 BUILDERS = {
     "calculator": _build_calculator_svg,
     "calendar": _build_calendar_svg,
     "camera": _build_camera_svg,
+    "clock": _build_clock_svg,
     "music": _build_music_svg,
     "email": _build_email_svg,
+    "monitor": _build_monitor_svg,
     "notes": _build_notes_svg,
     "programs": _build_programs_svg,
     "texteditor": _build_texteditor_svg,
+    "weather": _build_weather_svg,
 }
 
 

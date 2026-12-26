@@ -29,8 +29,12 @@ Item {
     readonly property string fmFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-filemanager.svg")}`
     readonly property string galleryGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
     readonly property string galleryFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-gallery.svg")}`
+    readonly property string videoGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-video.png`
+    readonly property string videoFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-video.svg")}`
     readonly property string notesGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
     readonly property string notesFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-notes.svg")}`
+    readonly property string clockGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`
+    readonly property string clockFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-clock.svg")}`
     readonly property string emailGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`
     readonly property string emailFallbackLogo: `file://${Quickshell.shellPath("assets/icons/ii-email.svg")}`
     readonly property string calendarGeneratedLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
@@ -69,8 +73,8 @@ Item {
                 title: Translation.tr("Clock"),
                 summary: Translation.tr("Alarms, world clock, timers & pomodoro"),
                 symbol: "alarm",
-                customLogo: "",
-                customLogoFallback: "",
+                customLogo: root.clockGeneratedLogo,
+                customLogoFallback: root.clockFallbackLogo,
                 shape: MaterialShape.Shape.Cookie7Sided,
                 enabled: Config.options.clockApp?.enable ?? true,
                 canOpen: true
@@ -84,6 +88,17 @@ Item {
                 customLogoFallback: root.galleryFallbackLogo,
                 shape: MaterialShape.Shape.Clover4Leaf,
                 enabled: Config.options.galleryApp?.enable ?? true,
+                canOpen: true
+            },
+            {
+                id: "video",
+                title: Translation.tr("Video"),
+                summary: Translation.tr("Standalone video player with subtitles, tracks & hardware decoding"),
+                symbol: "movie",
+                customLogo: root.videoGeneratedLogo,
+                customLogoFallback: root.videoFallbackLogo,
+                shape: MaterialShape.Shape.Cookie7Sided,
+                enabled: Config.options.videoApp?.enable ?? true,
                 canOpen: true
             },
             {
@@ -199,6 +214,8 @@ Item {
             Config.options.clockApp.enable = value;
         } else if (id === "gallery" && Config.options.galleryApp) {
             Config.options.galleryApp.enable = value;
+        } else if (id === "video" && Config.options.videoApp) {
+            Config.options.videoApp.enable = value;
         } else if (id === "music" && Config.options.musicApp) {
             Config.options.musicApp.enable = value;
         } else if (id === "camera" && Config.options.cameraApp) {
@@ -237,6 +254,8 @@ Item {
             GlobalStates.openClockApp("");
         else if (id === "gallery")
             GlobalStates.openGalleryApp("");
+        else if (id === "video")
+            GlobalStates.openVideoApp("");
         else if (id === "music")
             GlobalStates.openMusicApp();
         else if (id === "camera")

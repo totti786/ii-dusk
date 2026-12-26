@@ -62,10 +62,12 @@ Singleton {
             liveDraw: ["draw", "desenhar", "desenho", "sketch", "pen", "caneta", "stylus", "annotate", "anotar"],
             email: ["email", "e-mail", "gmail", "mail", "inbox", "correio"],
             calendar: ["calendar", "calendario", "calendário", "timetable", "agenda", "schedule", "events", "eventos", "horario", "horário"],
+            video: ["video", "videos", "vídeo", "player", "filme", "filmes", "movie", "movies", "mpv", "watch", "assistir", "série", "reprodutor"],
+            sysmon: ["system monitor", "monitor do sistema", "task manager", "gerenciador de tarefas", "processes", "processos", "cpu", "processor", "processador", "memory", "memória", "ram", "gpu", "npu", "disk", "disco", "network usage", "uso de rede", "battery", "bateria", "resources", "recursos", "hardware", "fastfetch", "neofetch", "services", "serviços", "startup", "inicialização", "htop", "btop"],
             gamecenter: ["game center", "games", "gaming", "steam", "proton", "wine", "dxvk", "emulators", "launcher", "jogos", "juegos"],
             gallery: ["gallery", "image viewer", "pictures", "viewer", "galeria", "photos", "fotos", "images", "imagens", "videos", "vídeos", "albums", "álbuns", "media", "midia", "mídia"],
             fileManager: ["file manager", "files", "arquivos", "gerenciador de arquivos", "explorer", "explorador", "folders", "pastas", "directories", "diretorios"],
-            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes", "package manager", "software", "updates", "update", "upgrade", "pacman", "yay", "aur", "install", "apps", "store"]
+            programs: ["programs", "programas", "installed apps", "apps instalados", "uninstall", "desinstalar", "remove app", "remover", "packages", "pacotes", "package manager", "software", "updates", "update", "upgrade", "pacman", "yay", "aur", "install", "apps", "store"],
         };
         return base.concat(extras[action.id] ?? []);
     }
@@ -84,7 +86,19 @@ Singleton {
             searchable: true,
             enabled: () => true
         },
-        { id: "clock", name: "Clock", icon: "alarm", category: "shell", searchable: true, enabled: () => Config.options.clockApp?.enable ?? true },
+        {
+            id: "clock",
+            name: "Clock",
+            icon: "alarm",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-clock.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-clock-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.clockApp?.enable ?? true
+        },
         { id: "panadoro", name: "Panadoro", icon: "local_fire_department", category: "shell", searchable: true, enabled: () => true },
         { id: "weather", name: "Weather", icon: "cloud", category: "shell", searchable: true, enabled: () => Config.options.weatherApp?.enable ?? true },
         { id: "soundscapes", name: "Soundscapes", icon: "waves", category: "shell", searchable: true, enabled: () => Config.options.soundscapes?.enable ?? true },
@@ -166,6 +180,19 @@ Singleton {
             enabled: () => Config.options.galleryApp?.enable ?? true
         },
         {
+            id: "video",
+            name: "Video",
+            icon: "movie",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-video.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-video.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-video-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-video-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-video-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.videoApp?.enable ?? true
+        },
+        {
             id: "fileManager",
             name: "File Manager",
             icon: "folder_open",
@@ -206,11 +233,24 @@ Singleton {
             searchable: true,
             enabled: () => Config.options.programsApp?.enable ?? true
         },
-        { id: "disks", name: "Disks", icon: "hard_drive", category: "shell", searchable: true, enabled: () => true }
+        { id: "disks", name: "Disks", icon: "hard_drive", category: "shell", searchable: true, enabled: () => true },
+        {
+            id: "sysmon",
+            name: "System Monitor",
+            icon: "monitoring",
+            customLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor.png`,
+            customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-monitor.svg")}`,
+            customMonoLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor-mono.png`,
+            customMonoLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-monitor-symbolic.svg")}`,
+            customIiPackLogo: `file://${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor-iipack.png`,
+            category: "shell",
+            searchable: true,
+            enabled: () => Config.options.monitorApp?.enable ?? true
+        }
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "vitals", "disks", "texteditor", "programs"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "video", "vitals", "disks", "texteditor", "programs", "sysmon"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -384,6 +424,10 @@ Singleton {
             GlobalStates.openGalleryApp("");
             return;
         }
+        if (actionId === "video") {
+            GlobalStates.openVideoApp("");
+            return;
+        }
         if (actionId === "filemanager") {
             GlobalStates.openStandaloneFileManagerApp("");
             return;
@@ -400,6 +444,11 @@ Singleton {
             GlobalStates.openProgramsApp("");
             return;
         }
+        if (actionId === "sysmon") {
+            GlobalStates.openSystemMonitor("");
+            return;
+        }
+
         // Opening from search must not close an app that is already open behind it; the
         // gesture registry toggles, which is right for a swipe and wrong here.
         if (actionId === "usage" && !PanelFamily.nativeAppWindows) {

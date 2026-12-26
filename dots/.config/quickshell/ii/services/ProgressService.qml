@@ -43,20 +43,20 @@ Singleton {
     }
 
     function canCancel(job) {
-        return job && job.state === "running" && job.source === "shell"
-            && (String(job.id).startsWith("ytdl:") || String(job.id).startsWith("qb:") || job.id === "mediaDownloader");
+        return job && job.state === "running" && (typeof job.cancel === "function"
+            || (job.source === "shell" && (String(job.id).startsWith("ytdl:") || String(job.id).startsWith("qb:"))));
     }
 
     function cancelJob(job) {
         if (!root.canCancel(job))
             return;
         const id = String(job.id);
-        if (id.startsWith("ytdl:"))
+        if (typeof job.cancel === "function")
+            job.cancel();
+        else if (id.startsWith("ytdl:"))
             DownloadsService.cancel(id.slice(5));
         else if (id.startsWith("qb:"))
             TorrentsService.act("stop", [id.slice(3)]);
-        else if (id === "mediaDownloader")
-            MediaDownloaderService.cancelDownload();
     }
 
     // Central formatting helpers
@@ -76,15 +76,15 @@ Singleton {
 
     function formatEta(seconds) {
         if (seconds <= 0 || !isFinite(seconds)) return "";
-        if (seconds < 60) return Math.ceil(seconds) + "s restantes";
+        if (seconds < 60) return Translation.tr("%1 left").arg(Math.ceil(seconds) + "s");
         let mins = Math.floor(seconds / 60);
         let secs = Math.ceil(seconds % 60);
         if (mins < 60) {
-            return mins + "m " + secs + "s restantes";
+            return Translation.tr("%1 left").arg(mins + "m " + secs + "s");
         }
         let hours = Math.floor(mins / 60);
         let remMins = mins % 60;
-        return hours + "h " + remMins + "m restantes";
+        return Translation.tr("%1 left").arg(hours + "h " + remMins + "m");
     }
 
     /// "3m 12s", "1h 04m": a short time left, for a job's second line.
@@ -241,8 +241,8 @@ Singleton {
      * A long job the shell runs itself - a media download, a speed test - by a stable id.
      *
      * `job` carries what the island draws: `percent`, `message`, `appName`, and optionally
-     * `icon` (a Material Symbol for the face), `speedText` and `etaText`. Called again
-     * with the same id, it updates the job in place.
+     * `icon` (a Material Symbol for the face), `speedText`, `etaText` and `cancel` (what the
+     * card's Cancel does). Called again with the same id, it updates the job in place.
      */
     function reportShellJob(id, job) {
         // Same slot when the job is already listed: moving it to the end on every update
@@ -259,7 +259,8 @@ Singleton {
             unit: "",
             speedText: "",
             progressText: "",
-            etaText: ""
+            etaText: "",
+            cancel: null
         }, job, { id: id, source: "shell", state: "running" });
         if (at === -1)
             next.push(entry);
@@ -526,6 +527,7 @@ Singleton {
                 Notifications.publishInternalNotification({
                     appName: "File Manager",
                     appIcon: "system-file-manager",
+                    category: state === "failed" ? "transfer.error" : "transfer.complete",
                     summary: String(data.summary ?? doneText ?? Translation.tr("Transfer complete")),
                     body: String(data.body ?? ""),
                     urgency: state === "failed" ? "critical" : "normal",

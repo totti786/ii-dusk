@@ -20,6 +20,7 @@ Rectangle {
     property string title: ""
     property string summary: ""
     property bool checked: false
+    property bool showSwitch: true
     property bool configurable: false
     /// Many footer chips: the Configure action shrinks to its icon and the gaps tighten.
     property bool compactFooter: false
@@ -131,6 +132,7 @@ Rectangle {
             }
 
             StyledSwitch {
+                visible: root.showSwitch
                 Layout.alignment: Qt.AlignVCenter
                 sizeScale: 0.85
                 checked: root.checked && root.selectable

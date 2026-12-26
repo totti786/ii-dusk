@@ -514,6 +514,7 @@ Item {
     visible: root.opacity > 0.01
     enabled: !root.iconsHidden
     Behavior on opacity {
+        enabled: !Appearance.reducedMotion
         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
     }
     onIconsHiddenChanged: {
@@ -658,18 +659,22 @@ Item {
 
     Connections {
         target: root.canvas
-        enabled: root.canvas !== null
+        enabled: root.canvas !== null && !root.iconsHidden
         function onMarqueeFinished(band) {
             const picked = [];
             for (let i = 0; i < iconModel.count; ++i) {
                 const entry = iconModel.get(i).entry;
-                const s = root.positionAt(entry.x, entry.y);
-                if (s.x < band.x + band.width && s.x + root.cellWidth > band.x
-                    && s.y < band.y + band.height && s.y + root.cellHeight > band.y)
+                if (root.bandPicks(entry, band))
                     picked.push(entry.id);
             }
             root.selectedIds = picked;
         }
+    }
+
+    function bandPicks(entry, band) {
+        const span = DesktopShortcuts.spanOf(entry);
+        const s = root.positionAt(entry.x, entry.y, span);
+        return root.canvas.intersectsBand(Qt.rect(s.x, s.y, root.cellWidth * span, root.cellHeight * span), band);
     }
 
     // The keys ride the window's OnDemand keyboard (the host holds it while
@@ -775,18 +780,41 @@ Item {
     // A folder's contents on left-click (DesktopShortcutGroupPopup); the
     // context menu keeps right-click. Mutually exclusive with the menu,
     // and closed by the layer itself when the group is gone.
+    // The loader outlives the exit. Start returning the wallpaper on dismiss,
+    // and reverse immediately if the same group reopens mid-flight.
+    readonly property bool groupOpen: groupPopup.active && !!groupPopup.item && !groupPopup.item.closing
+    onGroupOpenChanged: DesktopShortcuts.setGroupOpen(root.screenName, root.groupOpen)
     property string popupId: ""
-    property rect popupRect: Qt.rect(0, 0, 0, 0)
     readonly property var popupEntry: root.items.find(item => item.id === root.popupId && item.type === "group") ?? null
     onPopupEntryChanged: {
         if (!popupEntry)
             closePopup();
     }
-    function openPopup(itemId, x, y, w, h) {
+    function openPopup(itemId) {
         root.closeContext();
+        if (groupPopup.active && root.popupId === itemId) {
+            groupPopup.item.reopen();
+            return;
+        }
+        root.closePopup();
         root.popupId = itemId;
-        root.popupRect = Qt.rect(x, y, w, h);
         groupPopup.active = root.popupEntry !== null;
+    }
+    // What the popup grows out of: the group's face, an extended group's mini
+    // group, or its whole plate when all its members fit on it.
+    function popupOrigin() {
+        const tile = root.tileFor(root.popupId);
+        const view = tile?.groupView ?? null;
+        if (!view)
+            return null;
+        const face = tile.largeView?.miniGroup() ?? view;
+        return {
+            "item": face,
+            "pictures": face.pictures(),
+            "radius": face.plateRadius,
+            "color": face.fill,
+            "shape": face === tile.largeView ? "rounded" : face.shape
+        };
     }
     function closePopup() {
         groupPopup.active = false;
@@ -1049,6 +1077,7 @@ Item {
     }
     onPlateEntriesChanged: DesktopShortcuts.setPlates(root.screenName, root.plateEntries)
     Component.onDestruction: {
+        DesktopShortcuts.setGroupOpen(root.screenName, false);
         DesktopShortcuts.setPlates(root.screenName, []);
         Appearance.setDesktopGlass(root.screenName, false);
         // A rename cut short by the layer going away gives its count back.
@@ -1106,17 +1135,8 @@ Item {
         }
     }
     function openEntry(entry) {
-        const tile = root.tileFor(entry.id);
-        const view = tile ? tile.largeView : null;
-        if (entry.type === "group" && view) {
-            // From the mini group: the popup holds the members it gathers.
-            const r = view.spotRect(3);
-            const p = view.mapToItem(root, r.x, r.y);
-            root.openPopup(entry.id, p.x, p.y, r.width, r.height);
-        } else if (entry.type === "group" && tile && tile.span > 1)
-            root.openPopup(entry.id, tile.x + tile.width / 2, tile.y + tile.height / 2, tile.width / 2, tile.height / 2);
-        else if (entry.type === "group" && tile)
-            root.openPopup(entry.id, tile.x, tile.y, tile.width, tile.height);
+        if (entry.type === "group" && root.tileFor(entry.id))
+            root.openPopup(entry.id);
         else
             DesktopShortcuts.launch(entry);
     }
@@ -1676,6 +1696,9 @@ Item {
             readonly property int span: DesktopShortcuts.spanOf(entry)
             // An extended group's plate, for its spots' geometry.
             readonly property var largeView: tile.span > 1 ? glyphLoader.item : null
+            readonly property var groupView: tile.entry.type === "group" ? glyphLoader.item : null
+            // Its popup is drawing it, on the way out of here or back.
+            readonly property bool covered: root.popupId === tile.entry.id && (groupPopup.item?.covering ?? false)
             readonly property point settled: root.positionAt(entry.x, entry.y, tile.span)
             property bool dragging: false
             property bool suppressClick: false
@@ -1687,7 +1710,9 @@ Item {
             // and mergeData carries the commit.
             property bool merging: false
             property var mergeData: null
-            readonly property bool selected: root.isSelected(entry.id)
+            readonly property bool selected: root.canvas?.previewingSelection && !root.iconsHidden
+                ? root.bandPicks(entry, root.canvas.selectionBand) : root.isSelected(entry.id)
+            readonly property bool receiving: root.dropTargetId === tile.entry.id
             readonly property bool groupMember: groupDrag.active && !tile.dragging
                 && entry.id !== groupDrag.leaderId && groupDrag.ids.indexOf(entry.id) !== -1
             readonly property bool hovered: tileHover.hovered
@@ -1700,6 +1725,8 @@ Item {
             readonly property bool art: DesktopShortcuts.hasFolderArt(tile.entry)
             // Folder art shows hover and selection itself.
             readonly property bool pointed: tile.hovered && !tile.dragging
+            // An extended group keeps its plate: only the mini group left it.
+            readonly property bool faceOut: tile.covered && !tile.largeView?.overflow
             readonly property bool lit: tile.pointed || tile.selected
             // A tile over its card counts as the card for the grip.
             onHoveredChanged: {
@@ -1800,7 +1827,9 @@ Item {
                 // At shell start the same wave runs at 30 % (≤ 210 ms): the folders are
                 // what a login waits for, and the full one held the last back ~0.5 s.
                 const pace = PanelSchedule.bootSettled ? 1 : 0.3;
-                introDelay.duration = !root.introWave ? 0 : pace * Math.min(700, 30 * (tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight));
+                const distance = tile.settled.x / root.cellWidth + tile.settled.y / root.cellHeight;
+                introDelay.duration = !root.introWave ? 0 : root.introEpoch > 0
+                    ? Math.min(160, 9 * distance) : pace * Math.min(700, 30 * distance);
                 introMotion.start();
             }
             Component.onCompleted: {
@@ -1832,7 +1861,7 @@ Item {
             // run and resumes the instant they stop, so hover/press and the
             // merge cannot fight over the property.
             onMergePulseChanged: {
-                if (mergePulse > 0)
+                if (mergePulse > 0 && !Appearance.reducedMotion)
                     targetPop.restart();
             }
             SequentialAnimation {
@@ -1848,6 +1877,16 @@ Item {
             }
             ParallelAnimation {
                 id: mergeMotion
+                NumberAnimation {
+                    id: absorbX
+                    target: tile; property: "offX"
+                    duration: 150; easing.type: Easing.OutQuad
+                }
+                NumberAnimation {
+                    id: absorbY
+                    target: tile; property: "offY"
+                    duration: 150; easing.type: Easing.OutQuad
+                }
                 NumberAnimation {
                     target: tileContent; property: "opacity"; to: 0
                     duration: 150
@@ -1980,7 +2019,16 @@ Item {
                     // Play the swallow first, commit on its last frame:
                     // the store write destroying an invisible delegate
                     // is what made the old merge read as a teleport.
-                    tile.holdAt(p.x, p.y);
+                    const receiver = root.tileFor(targetId);
+                    if (!receiver || Appearance.reducedMotion) {
+                        Qt.callLater(() => DesktopShortcuts.move(root.screenName, itemId, p.x, p.y, targetId));
+                        return;
+                    }
+                    glideMotion.stop();
+                    tile.offX = p.x - tile.settled.x;
+                    tile.offY = p.y - tile.settled.y;
+                    absorbX.to = receiver.x + (receiver.width - tile.width) / 2 - tile.settled.x;
+                    absorbY.to = receiver.y + (receiver.height - tile.height) / 2 - tile.settled.y;
                     tile.merging = true;
                     tile.mergeData = { id: itemId, x: p.x, y: p.y, target: targetId };
                     mergeMotion.start();
@@ -2047,22 +2095,32 @@ Item {
                 // while held, spring back on release), but at 0.9: a 100px
                 // tile at 0.96 moves the icon barely 2px. Suppressed during a
                 // drag (the Translate already moves the tile).
-                scale: (gesture.pressedButtons & Qt.LeftButton) !== 0
-                    && !tile.dragging ? (tile.span > 1 ? 0.97 : 0.9) : 1.0
+                scale: tile.receiving && !Appearance.reducedMotion ? 1.06
+                    : (gesture.pressedButtons & Qt.LeftButton) !== 0
+                        && !tile.dragging ? (tile.span > 1 ? 0.97 : 0.9) : 1.0
                 Behavior on scale {
+                    enabled: !Appearance.reducedMotion
                     NumberAnimation {
                         duration: Appearance.dur(150)
                         easing.type: Easing.OutQuad
                     }
                 }
+                // Keep stored positions and the drag hitboxes fixed during hide/show.
+                readonly property real reveal: Appearance.reducedMotion ? 1 : Math.min(tile.intro, root.opacity)
                 transform: [
+                    Scale {
+                        origin.x: tile.width / 2
+                        origin.y: tile.height / 2
+                        xScale: 0.98 + 0.02 * tileContent.reveal
+                        yScale: xScale
+                    },
                     Translate {
                         x: root.systemDragging ? 0 : tile.dragging ? tile.pending.x - tile.x : (tile.groupMember ? groupDrag.dx : 0)
                         y: root.systemDragging ? 0 : tile.dragging ? tile.pending.y - tile.y : (tile.groupMember ? groupDrag.dy : 0)
                     },
                     // The entrance's rise, and the hover's lift.
                     Translate {
-                        y: (1 - tile.intro) * 14 - tile.lift
+                        y: (1 - tileContent.reveal) * 6 - tile.lift
                     }
                 ]
                 // Selection: a filled tonal plate, no outline. On a card it is
@@ -2077,7 +2135,9 @@ Item {
                             ? root.focusedAlpha : root.selectedAlpha)
                     opacity: tile.selected && (tile.inCard || !root.platesOnWallpaper) ? 1 : 0
                     visible: opacity > 0.001
+                    scale: Appearance.reducedMotion ? 1 : 0.94 + 0.06 * opacity
                     Behavior on opacity {
+                        enabled: !Appearance.reducedMotion
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
                 }
@@ -2086,9 +2146,10 @@ Item {
                     anchors.fill: parent
                     radius: root.plateRadius
                     color: Appearance.colors.colPrimaryContainer
-                    opacity: root.dropTargetId === tile.entry.id ? 1 : 0
+                    opacity: tile.receiving ? 1 : 0
                     visible: opacity > 0.001
                     Behavior on opacity {
+                        enabled: !Appearance.reducedMotion
                         animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                     }
                 }
@@ -2130,10 +2191,11 @@ Item {
                                 : plate.style === "translucent" ? root.iconSize * 0.78 : root.iconSize
                             width: glyph
                             height: glyph
+                            opacity: tile.faceOut ? 0 : 1
                             // Hover: a tint over the icon's own pixels, no
                             // plate behind it. The layer lives only while
                             // the tint shows.
-                            property real tint: tile.hovered && !tile.dragging && !tile.selected && !tile.art ? 1 : 0
+                            property real tint: tile.hovered && !tile.dragging && !tile.selected && !tile.art && !tile.covered ? 1 : 0
                             Behavior on tint {
                                 animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(this)
                             }
@@ -2429,6 +2491,7 @@ Item {
                     id: largeGroupIcon
                     DesktopGroupLarge {
                         id: largeView
+                        miniHidden: tile.covered
                         entry: tile.entry
                         shape: root.groupShapeOf(tile.entry)
                         fill: root.groupFillOf(tile.entry)
@@ -2525,8 +2588,7 @@ Item {
     }
 
     // The two modal cards counter-scale the mode's shrink (see
-    // `counterScale`): the dialog undoes it inside its own cards, the
-    // popup on the popup itself.
+    // `counterScale`), each inside itself.
     Loader {
         id: contextDialog
         PointerBoundsEscape {}
@@ -2581,32 +2643,27 @@ Item {
         active: false
         sourceComponent: DesktopShortcutGroupPopup {
             entry: root.popupEntry ?? ({ apps: [] })
-            tileRect: root.popupRect
-            onCloseRequested: root.closePopup()
+            originOf: root.popupOrigin
+            mask: root.popupEntry ? root.groupMaskOf(root.popupEntry) : "none"
+            iconSize: root.iconSize
             counterScale: root.counterScale
             insets: root.counterScale === 1 ? DesktopShortcuts.panelInsets(root.screenName) : ({ left: 8, top: 8, right: 8, bottom: 8 })
-            // The header's two operations: rename retargets the context
-            // menu onto the same tile's rename page, ungroup dissolves the
-            // members back onto the desktop. Both close the popup first —
-            // it is the one surface that must not survive its own subject.
-            onRenameRequested: {
-                const id = root.popupId;
-                const r = root.popupRect;
-                root.closePopup();
-                root.openContext(id, r.x + r.width / 2, r.y + r.height / 2, "rename");
-            }
-            onExtendRequested: {
+            // The header's operations wait for the folder to be back in its
+            // tile: rename then opens the context menu's rename page there.
+            onCloseRequested: {
+                const action = pendingAction;
                 const id = root.popupId;
                 const screenName = root.screenName;
                 const large = !(root.popupEntry?.large ?? false);
                 root.closePopup();
-                Qt.callLater(() => DesktopShortcuts.setGroupLarge(screenName, id, large));
-            }
-            onUngroupRequested: {
-                const id = root.popupId;
-                const screenName = root.screenName;
-                root.closePopup();
-                Qt.callLater(() => DesktopShortcuts.ungroup(screenName, id));
+                if (action === "rename") {
+                    const tile = root.tileFor(id);
+                    if (tile)
+                        root.openContext(id, tile.x + tile.width / 2, tile.y + tile.height / 2, "rename");
+                } else if (action === "extend")
+                    Qt.callLater(() => DesktopShortcuts.setGroupLarge(screenName, id, large));
+                else if (action === "ungroup")
+                    Qt.callLater(() => DesktopShortcuts.ungroup(screenName, id));
             }
         }
     }

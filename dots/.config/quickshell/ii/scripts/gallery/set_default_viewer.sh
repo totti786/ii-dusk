@@ -1,23 +1,16 @@
 #!/usr/bin/env bash
-# One-click installer/uninstaller to set or remove ii Gallery as the default
-# Linux photo viewer (XDG MIME + NoDisplay=true .desktop entry).
-#
-# Usage:
-#   set_default_viewer.sh status
-#   set_default_viewer.sh enable
-#   set_default_viewer.sh disable
-#   set_default_viewer.sh toggle
+# set_default_viewer.sh {status|enable|disable|toggle} [image|video]
+# Keep image as the default for existing callers and their saved associations.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OPEN_SCRIPT="$(realpath "$SCRIPT_DIR/open_in_gallery.sh")"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 DESKTOP_ID="ii-gallery.desktop"
-DESKTOP_FILE="$APPS_DIR/$DESKTOP_ID"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/quickshell/user/generated/apps"
-BACKUP_FILE="$STATE_DIR/gallery-prev-mime.json"
+IMAGE_BACKUP="$STATE_DIR/gallery-prev-mime.json"
 # The viewer the shell had before Gallery. It is gone, so nothing may point at it.
 RETIRED_ID="ii-image-viewer.desktop"
+DEFAULT_PLAYER="$(realpath "$SCRIPT_DIR/../video/default_player.py")"
 
 IMAGE_MIMES=(
     "image/jpeg"
@@ -80,21 +73,38 @@ IMAGE_MIMES=(
     "image/x-xcf"
 )
 
+IMAGE_CHECK=(image/png image/jpeg)
+
+case "${2:-image}" in
+    image) KIND=image; BACKUP_FILE="$IMAGE_BACKUP"; MIMES=("${IMAGE_MIMES[@]}"); CHECK=("${IMAGE_CHECK[@]}") ;;
+    video) KIND=video ;;
+    *) echo "Expected image or video" >&2; exit 1 ;;
+esac
+
 is_default() {
-    local png_def jpg_def
-    png_def="$(xdg-mime query default image/png 2>/dev/null || true)"
-    jpg_def="$(xdg-mime query default image/jpeg 2>/dev/null || true)"
-    [ "$png_def" = "$DESKTOP_ID" ] && [ "$jpg_def" = "$DESKTOP_ID" ]
+    local mime
+    for mime in "$@"; do
+        [[ "$(xdg-mime query default "$mime" 2>/dev/null)" == "$DESKTOP_ID" ]] || return 1
+    done
+}
+
+gallery_video_enabled() {
+    python3 "$DEFAULT_PLAYER" status 2>/dev/null | jq -e '.gallery.isDefault == true' >/dev/null 2>&1
 }
 
 cmd_status() {
-    local def="false"
-    if is_default; then
-        def="true"
+    local image=false video=false current
+    current="$(xdg-mime query default image/png 2>/dev/null || true)"
+    [[ "$current" == "$DESKTOP_ID" ]] && is_default image/jpeg && image=true
+    if gallery_video_enabled; then
+        video=true
     fi
-    local png_def
-    png_def="$(xdg-mime query default image/png 2>/dev/null || true)"
-    printf '{"ok":true,"isDefault":%s,"current":"%s"}\n' "$def" "${png_def//\"/}"
+    printf '{"ok":true,"isDefault":%s,"isDefaultVideo":%s,"current":"%s"}\n' "$image" "$video" "${current//\"/}"
+}
+
+# Delegate ii-gallery.desktop generation to default_player.py so MIME lists stay in one place.
+sync_desktop() {
+    python3 "$DEFAULT_PLAYER" refresh >/dev/null
 }
 
 # Takes one desktop id out of every line of mimeapps.list
@@ -134,7 +144,7 @@ cmd_enable() {
 
     # Save previous default handlers once (so 1-click remove restores them cleanly)
     if [ ! -f "$BACKUP_FILE" ]; then
-        python3 - "$BACKUP_FILE" "$DESKTOP_ID" "${IMAGE_MIMES[@]}" <<'PY'
+        python3 - "$BACKUP_FILE" "$DESKTOP_ID" "${MIMES[@]}" <<'PY'
 import json, subprocess, sys
 out_file, self_id = sys.argv[1], sys.argv[2]
 mimes = sys.argv[3:]
@@ -152,36 +162,14 @@ with open(out_file, "w", encoding="utf-8") as f:
 PY
     fi
 
-    # Write NoDisplay=true .desktop so it never duplicates Gallery in app launchers,
-    # while still working as default photo viewer and in file-manager "Open with..."
-    ICON_NAME="$(jq -r '.appIcons.gallery // empty' "${XDG_CONFIG_HOME:-$HOME/.config}/illogical-impulse/config.json" 2>/dev/null || true)"
-    cat > "$DESKTOP_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Gallery
-GenericName=Photo Viewer
-Comment=View photos and videos in ii Gallery
-Exec=$OPEN_SCRIPT %f
-Icon=${ICON_NAME:-ii-gallery}
-Terminal=false
-NoDisplay=true
-StartupNotify=false
-Categories=Graphics;Viewer;
-MimeType=$(IFS=';'; echo "${IMAGE_MIMES[*]}");
-EOF
-    chmod 644 "$DESKTOP_FILE"
-
-    if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
-    fi
-
-    xdg-mime default "$DESKTOP_ID" "${IMAGE_MIMES[@]}"
-    printf '{"ok":true,"isDefault":true}\n'
+    sync_desktop
+    xdg-mime default "$DESKTOP_ID" "${MIMES[@]}"
+    cmd_status
 }
 
 cmd_disable() {
     # Restore previous defaults if we saved them, and strip ii-gallery.desktop from mimeapps.list
-    python3 - "$BACKUP_FILE" "$DESKTOP_ID" "${IMAGE_MIMES[@]}" <<'PY'
+    python3 - "$BACKUP_FILE" "$DESKTOP_ID" "${MIMES[@]}" <<'PY'
 import json, os, subprocess, sys
 backup_file, self_id = sys.argv[1], sys.argv[2]
 mimes = sys.argv[3:]
@@ -194,37 +182,64 @@ if os.path.isfile(backup_file):
     except Exception:
         prev = {}
 
-for m, handler in prev.items():
+for m in mimes:
+    handler = prev.get(m)
     if handler and handler != self_id:
         try:
-            subprocess.run(["xdg-mime", "default", handler, m], capture_output=True, timeout=3)
+            current = subprocess.check_output(["xdg-mime", "query", "default", m], text=True, timeout=3).strip()
+            if current == self_id:
+                subprocess.run(["xdg-mime", "default", handler, m], capture_output=True, timeout=3)
         except Exception:
             pass
 PY
     forget_handler "$DESKTOP_ID"
 
-    rm -f "$DESKTOP_FILE" "$BACKUP_FILE"
-    if command -v update-desktop-database >/dev/null 2>&1; then
-        update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
-    fi
-
-    printf '{"ok":true,"isDefault":false}\n'
+    rm -f "$BACKUP_FILE"
+    sync_desktop
+    cmd_status
 }
 
 ACTION="${1:-status}"
+if [[ "$KIND" == video ]]; then
+    case "$ACTION" in
+        status) cmd_status ;;
+        enable)
+            python3 "$DEFAULT_PLAYER" enable gallery >/dev/null
+            cmd_status
+            ;;
+        disable)
+            python3 "$DEFAULT_PLAYER" disable gallery >/dev/null
+            cmd_status
+            ;;
+        toggle)
+            if gallery_video_enabled; then
+                python3 "$DEFAULT_PLAYER" disable gallery >/dev/null
+            else
+                python3 "$DEFAULT_PLAYER" enable gallery >/dev/null
+            fi
+            cmd_status
+            ;;
+        *)
+            echo "Usage: $0 {status|enable|disable|toggle} [image|video]" >&2
+            exit 1
+            ;;
+    esac
+    exit 0
+fi
+
 case "$ACTION" in
     status)  cmd_status ;;
     enable)  cmd_enable ;;
     disable) cmd_disable ;;
     toggle)
-        if is_default; then
+        if is_default "${CHECK[@]}"; then
             cmd_disable
         else
             cmd_enable
         fi
         ;;
     *)
-        echo "Usage: $0 {status|enable|disable|toggle}" >&2
+        echo "Usage: $0 {status|enable|disable|toggle} [image|video]" >&2
         exit 1
         ;;
 esac

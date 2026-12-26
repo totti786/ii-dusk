@@ -19,7 +19,9 @@ import qs.modules.common.widgets
 Item {
     id: root
 
-    readonly property var jobs: ProgressService.jobs
+    /** Example data from the Settings preview (IslandPreviewStage); null on the island. */
+    property var sample: null
+    readonly property var jobs: (root.sample ? root.sample.jobs : ProgressService.jobs) ?? []
     readonly property var running: ProgressService.runningJobs
     readonly property int maxRows: 5
     readonly property bool onlyPaused: root.running.length === 0 && ProgressService.pausedJobs.length > 0 && ProgressService.pausedJobs.length === root.jobs.length

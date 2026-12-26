@@ -115,6 +115,8 @@ Singleton {
         "sidebar.dashboardHeader.profileImagePath",
         "background.thumbnailPath",
         "bluetoothDeviceImages",
+        "calendar.timetable.defaultCalendar",
+        "calendar.timetable.subscriptions",
         "soundcore.macAddress",
         // Phone & LocalSend services and toggles (Devices & Phone / Phone settings)
         "phone.service",
@@ -170,6 +172,7 @@ Singleton {
         "dock.monitor",
         "dock.ignoredAppRegexes",
         "dock.livePreviewAppId",
+        "dock.livePreviewFrames",
         "dock.enableMediaWidget",
         "dock.enableWeatherWidget",
         "dock.enableSportsWidget",

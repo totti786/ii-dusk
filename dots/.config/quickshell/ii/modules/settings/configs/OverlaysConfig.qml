@@ -32,26 +32,35 @@ Item {
     // Super + Alt + Y is bound in the Hyprland config, which the shell's update never touches
     property bool modesKeybindFound: true
     property bool galleryIsDefaultViewer: false
-    property bool galleryDefaultBusy: false
+    property bool galleryIsDefaultVideo: false
+    property bool videoIsDefaultPlayer: false
+    property bool _galleryDefaultMutated: false
     property bool textEditorIsDefaultMarkdown: false
     property bool textEditorShowInLauncher: false
     property bool textEditorDefaultBusy: false
     property int fmBrandingRev: 0
     property int galleryBrandingRev: 0
+    property int videoBrandingRev: 0
     property int shellAppsBrandingRev: 0
     readonly property string fmBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/filemanager/render_branding.py`
     readonly property string fmGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-filemanager.png`
     readonly property string galleryBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/render_icon.py`
     readonly property string galleryGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-gallery.png`
+    readonly property string videoBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/video/render_icon.py`
+    readonly property string videoGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-video.png`
     readonly property string shellAppsBrandingScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/apps/render_app_icons.py`
+    readonly property string clockGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-clock.png`
     readonly property string calendarGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calendar.png`
     readonly property string emailGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-email.png`
     readonly property string notesGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-notes.png`
     readonly property string textEditorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-texteditor.png`
     readonly property string calculatorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-calculator.png`
     readonly property string programsGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-programs.png`
+    readonly property string monitorGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-monitor.png`
+    readonly property string weatherGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-weather.png`
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
+    readonly property string videoDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/video/default_player.py`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
     function refreshFileManagerBranding() {
@@ -59,6 +68,8 @@ Item {
             fmBrandingProc.running = true;
         if (!galleryBrandingProc.running)
             galleryBrandingProc.running = true;
+        if (!videoBrandingProc.running)
+            videoBrandingProc.running = true;
         if (!shellAppsBrandingProc.running)
             shellAppsBrandingProc.running = true;
     }
@@ -96,6 +107,16 @@ Item {
     }
 
     Process {
+        id: videoBrandingProc
+        running: true
+        command: ["python3", overlaysConfigRoot.videoBrandingScript]
+        onExited: (code, status) => {
+            if (code === 0)
+                overlaysConfigRoot.videoBrandingRev += 1;
+        }
+    }
+
+    Process {
         id: shellAppsBrandingProc
         running: true
         command: ["python3", overlaysConfigRoot.shellAppsBrandingScript]
@@ -105,13 +126,30 @@ Item {
         }
     }
 
-    function toggleGalleryDefaultViewer() {
-        if (galleryDefaultProc.running)
+    function refreshVideoDefaultStatus() {
+        if (videoDefaultProc.running)
             return;
-        overlaysConfigRoot.galleryDefaultBusy = true;
+        videoDefaultProc.command = ["python3", overlaysConfigRoot.videoDefaultScript, "status"];
+        videoDefaultProc.running = true;
+    }
+
+    function toggleGalleryDefaultViewer(video) {
+        if (galleryDefaultProc.running || videoDefaultProc.running)
+            return;
+        const current = video ? galleryIsDefaultVideo : galleryIsDefaultViewer;
+        overlaysConfigRoot._galleryDefaultMutated = true;
         galleryDefaultProc.command = ["bash", overlaysConfigRoot.galleryDefaultScript,
-            overlaysConfigRoot.galleryIsDefaultViewer ? "disable" : "enable"];
+            current ? "disable" : "enable", video ? "video" : "image"];
         galleryDefaultProc.running = true;
+    }
+
+    function toggleVideoDefaultPlayer() {
+        if (videoDefaultProc.running || galleryDefaultProc.running)
+            return;
+        const current = overlaysConfigRoot.videoIsDefaultPlayer;
+        videoDefaultProc.command = ["python3", overlaysConfigRoot.videoDefaultScript,
+            current ? "disable" : "enable", "video"];
+        videoDefaultProc.running = true;
     }
 
     Process {
@@ -120,15 +158,38 @@ Item {
         command: ["bash", overlaysConfigRoot.galleryDefaultScript, "status"]
         stdout: StdioCollector {
             onStreamFinished: {
-                overlaysConfigRoot.galleryDefaultBusy = false;
                 try {
                     const res = JSON.parse(this.text || "{}");
                     if (typeof res.isDefault === "boolean")
                         overlaysConfigRoot.galleryIsDefaultViewer = res.isDefault;
+                    if (typeof res.isDefaultVideo === "boolean")
+                        overlaysConfigRoot.galleryIsDefaultVideo = res.isDefaultVideo;
+                } catch (e) {}
+                if (overlaysConfigRoot._galleryDefaultMutated) {
+                    overlaysConfigRoot._galleryDefaultMutated = false;
+                    overlaysConfigRoot.refreshVideoDefaultStatus();
+                }
+            }
+        }
+    }
+
+    Process {
+        id: videoDefaultProc
+        running: true
+        command: ["python3", overlaysConfigRoot.videoDefaultScript, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(this.text || "{}");
+                    if (res.ok !== false) {
+                        if (typeof res.video?.isDefault === "boolean")
+                            overlaysConfigRoot.videoIsDefaultPlayer = res.video.isDefault;
+                        if (typeof res.gallery?.isDefault === "boolean")
+                            overlaysConfigRoot.galleryIsDefaultVideo = res.gallery.isDefault;
+                    }
                 } catch (e) {}
             }
         }
-        onExited: overlaysConfigRoot.galleryDefaultBusy = false
     }
 
     function toggleTextEditorDefaultMarkdown() {
@@ -195,7 +256,7 @@ Item {
             readonly property var allCards: [
                 shelf.notes, shelf.clock, shelf.easyEffects, shelf.liveDraw,
                 shelf.usage, shelf.modes, shelf.email, shelf.calendar,
-                shelf.gallery, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
+                shelf.gallery, shelf.video, shelf.fileManager, shelf.health, shelf.vitals, shelf.weather, shelf.calculator
             ]
             readonly property int loaded: allCards.filter(card => card && card.visible && card.checked).length
             readonly property int total: allCards.filter(card => card && card.visible).length
@@ -236,11 +297,13 @@ Item {
             property alias email: emailCard
             property alias calendar: calendarCard
             property alias gallery: galleryCard
+            property alias video: videoCard
             property alias fileManager: fileManagerCard
             property alias health: healthCard
             property alias vitals: vitalsCard
             property alias calculator: calculatorCard
             property alias programs: programsCard
+            property alias monitor: monitorCard
             property alias weather: weatherCard
 
             AppCard {
@@ -308,7 +371,8 @@ Item {
                 height: shelf.cardHeight
                 accent: "secondary"
                 symbol: "alarm"
-                customLogoSource: Config.appIconUrl("clock")
+                customLogoSource: Config.appIconUrl("clock") || `file://${overlaysConfigRoot.clockGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-clock.svg")}`
                 shape: MaterialShape.Shape.Sunny
                 title: Translation.tr("Clock")
                 summary: Translation.tr("Alarms, world clock, timers, stopwatch and pomodoro. Runs in its own process and frees all RAM on close; services stay active in the shell.")
@@ -675,21 +739,111 @@ Item {
                 }
 
                 ColorsChip {
-                    symbol: overlaysConfigRoot.galleryIsDefaultViewer ? "verified" : "photo_library"
-                    label: overlaysConfigRoot.galleryDefaultBusy
-                        ? Translation.tr("Updating…")
-                        : (overlaysConfigRoot.galleryIsDefaultViewer
-                            ? Translation.tr("Default viewer")
-                            : Translation.tr("Set as default"))
+                    enabled: !galleryDefaultProc.running
+                    symbol: "photo_library"
+                    label: galleryCard.width < 360 ? Translation.tr("Photos") : Translation.tr("Default for photos")
                     chosen: overlaysConfigRoot.galleryIsDefaultViewer
                     colContent: galleryCard.colOnPlate
                     colChosen: galleryCard.colStrong
                     colOnChosen: galleryCard.colOnStrong
-                    onClicked: overlaysConfigRoot.toggleGalleryDefaultViewer()
+                    onClicked: overlaysConfigRoot.toggleGalleryDefaultViewer(false)
                     StyledToolTip {
                         text: overlaysConfigRoot.galleryIsDefaultViewer
                             ? Translation.tr("Gallery is your default Linux photo viewer. Click to restore your previous viewer.")
                             : Translation.tr("One-click setup to make Gallery your default Linux photo viewer in file managers.")
+                    }
+                }
+
+                ColorsChip {
+                    enabled: !galleryDefaultProc.running && !videoDefaultProc.running
+                    symbol: "movie"
+                    label: galleryCard.width < 360 ? Translation.tr("Videos") : Translation.tr("Default for videos")
+                    chosen: overlaysConfigRoot.galleryIsDefaultVideo
+                    colContent: galleryCard.colOnPlate
+                    colChosen: galleryCard.colStrong
+                    colOnChosen: galleryCard.colOnStrong
+                    onClicked: overlaysConfigRoot.toggleGalleryDefaultViewer(true)
+                    StyledToolTip {
+                        text: overlaysConfigRoot.galleryIsDefaultVideo
+                            ? Translation.tr("Restore your previous video player")
+                            : Translation.tr("Set Gallery as your default video player")
+                    }
+                }
+            }
+
+            AppCard {
+                id: videoCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "secondary"
+                symbol: "movie"
+                customLogoSource: Config.appIconUrl("video") || `file://${overlaysConfigRoot.videoGeneratedLogoPath}?r=${overlaysConfigRoot.videoBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-video.svg")}`
+                shape: MaterialShape.Shape.Cookie7Sided
+                title: Translation.tr("Video")
+                summary: Translation.tr("Standalone video player with subtitles, tracks & hardware decoding. Runs in its own process and frees all RAM on close.")
+                keys: {
+                    const bind = HyprlandBinds.effective.find(row => row.kind === "bind"
+                        && String(row.action ?? "").includes("quickshell:videoOpen"));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.videoApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.videoApp)
+                        Config.options.videoApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openVideoApp("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.videoApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: videoCard.colOnPlate
+                    colChosen: videoCard.colStrong
+                    colOnChosen: videoCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.videoApp)
+                            Config.options.videoApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether Video opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: videoCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: videoCard.colOnPlate
+                    colChosen: videoCard.colStrong
+                    colOnChosen: videoCard.colOnStrong
+                    onClicked: {
+                        HyprlandGui.openTab("shortcuts");
+                        GlobalStates.openSettingsPage("hyprland");
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Open Hyprland Shortcuts to enable or edit the Video keybind.")
+                    }
+                }
+
+                ColorsChip {
+                    enabled: !videoDefaultProc.running && !galleryDefaultProc.running
+                    symbol: "movie"
+                    label: videoCard.width < 360 ? Translation.tr("Default") : Translation.tr("Default player")
+                    chosen: overlaysConfigRoot.videoIsDefaultPlayer
+                    colContent: videoCard.colOnPlate
+                    colChosen: videoCard.colStrong
+                    colOnChosen: videoCard.colOnStrong
+                    onClicked: overlaysConfigRoot.toggleVideoDefaultPlayer()
+                    StyledToolTip {
+                        text: overlaysConfigRoot.videoIsDefaultPlayer
+                            ? Translation.tr("Video is your default Linux video player. Click to restore your previous player.")
+                            : Translation.tr("Set Video as your default Linux video player in file managers.")
                     }
                 }
             }
@@ -1173,12 +1327,100 @@ Item {
             }
 
             AppCard {
+                id: monitorCard
+                width: shelf.cardWidth
+                height: shelf.cardHeight
+                accent: "tertiary"
+                symbol: "monitoring"
+                customLogoSource: Config.appIconUrl("monitor") || `file://${overlaysConfigRoot.monitorGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-monitor.svg")}`
+                shape: MaterialShape.Shape.Cookie7Sided
+                title: Translation.tr("System Monitor")
+                summary: Translation.tr("Every part of the computer live, what uses it most, its services and what starts with it.")
+                keys: {
+                    const binds = HyprlandBinds.effective ?? [];
+                    const bind = binds.find(row => row.kind === "bind"
+                        && (String(row.action ?? "").includes("quickshell:monitorAppToggle")
+                            || String(row.action ?? "").includes("quickshell:monitorAppOpen")));
+                    if (!bind)
+                        return [];
+                    const mods = Array.from(bind.mods ?? []).map(m => m.charAt(0) + m.slice(1).toLowerCase());
+                    return mods.concat([String(bind.key ?? "").toUpperCase()]).filter(Boolean);
+                }
+                checked: Config.options.monitorApp?.enable ?? true
+                onToggled: value => {
+                    if (Config.ready && Config.options.monitorApp)
+                        Config.options.monitorApp.enable = value;
+                }
+                onOpenRequested: GlobalStates.openSystemMonitor("")
+
+                ColorsChip {
+                    readonly property bool isFloating: Config.options.monitorApp?.openFloating ?? true
+                    symbol: isFloating ? "picture_in_picture_alt" : "grid_view"
+                    label: isFloating ? Translation.tr("Floating") : Translation.tr("Tiling")
+                    chosen: isFloating
+                    colContent: monitorCard.colOnPlate
+                    colChosen: monitorCard.colStrong
+                    colOnChosen: monitorCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.monitorApp)
+                            Config.options.monitorApp.openFloating = !isFloating;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Toggle whether System Monitor opens as a centered floating window or tiled.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool keeps: Config.options.monitorApp?.history ?? true
+                    symbol: "history"
+                    label: Translation.tr("History")
+                    chosen: keeps
+                    colContent: monitorCard.colOnPlate
+                    colChosen: monitorCard.colStrong
+                    colOnChosen: monitorCard.colOnStrong
+                    onClicked: {
+                        if (Config.ready && Config.options.monitorApp)
+                            Config.options.monitorApp.history = !keeps;
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Take one reading a minute while the app is closed, for its 1 hour and 24 hour charts and its warnings.")
+                    }
+                }
+
+                ColorsChip {
+                    readonly property bool hasShortcut: monitorCard.keys.length > 0
+                    symbol: "keyboard"
+                    label: hasShortcut ? Translation.tr("Shortcut") : Translation.tr("Set shortcut")
+                    chosen: hasShortcut
+                    colContent: monitorCard.colOnPlate
+                    colChosen: monitorCard.colStrong
+                    colOnChosen: monitorCard.colOnStrong
+                    // No key ships for this app, so the list of shortcuts has nothing to edit:
+                    // go straight to the editor, with the action already filled in.
+                    onClicked: {
+                        const bound = HyprlandBinds.boundToGlobal("quickshell:monitorAppToggle")
+                            ?? HyprlandBinds.boundToGlobal("quickshell:monitorAppOpen");
+                        if (bound)
+                            HyprlandBinds.requestEditBind(bound);
+                        else
+                            HyprlandBinds.requestNewBind("global", "quickshell:monitorAppToggle",
+                                Translation.tr("Toggle System Monitor"));
+                    }
+                    StyledToolTip {
+                        text: Translation.tr("Choose the keys that open and close System Monitor.")
+                    }
+                }
+            }
+
+            AppCard {
                 id: weatherCard
                 width: shelf.cardWidth
                 height: shelf.cardHeight
                 accent: "primary"
                 symbol: "partly_cloudy_day"
-                customLogoSource: Config.appIconUrl("weather")
+                customLogoSource: Config.appIconUrl("weather") || `file://${overlaysConfigRoot.weatherGeneratedLogoPath}?r=${overlaysConfigRoot.shellAppsBrandingRev}`
+                customLogoFallback: `file://${Quickshell.shellPath("assets/icons/ii-weather.svg")}`
                 shape: MaterialShape.Shape.Cookie12Sided
                 title: Translation.tr("Weather")
                 summary: Translation.tr("Live conditions, 5-day 3-hour forecast, air quality and weather maps. Runs in its own process and frees all RAM on close.")
