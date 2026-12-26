@@ -133,15 +133,7 @@ AbstractBackgroundWidget {
 
                 // Days of week header (M T W T F S S)
                 Repeater {
-                    model: [
-                        Translation.tr("M"),
-                        Translation.tr("T"),
-                        Translation.tr("W"),
-                        Translation.tr("T"),
-                        Translation.tr("F"),
-                        Translation.tr("S"),
-                        Translation.tr("S")
-                    ]
+                    model: [1, 2, 3, 4, 5, 6, 0].map(day => Translation.dayName(day, Locale.NarrowFormat))
                     delegate: Item {
                         required property int index
                         required property string modelData

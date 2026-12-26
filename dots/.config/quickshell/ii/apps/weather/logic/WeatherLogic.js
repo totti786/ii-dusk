@@ -369,7 +369,7 @@ function visibilityWord(meters) {
     if (lvl === 1) return "Foggy";
     if (lvl === 2) return "Hazy";
     if (lvl === 3) return "Good";
-    if (lvl === 4) return "Clear";
+    if (lvl === 4) return "Very clear";
     return "—";
 }
 
