@@ -10,7 +10,26 @@ import unittest
 SCRIPTS = Path(__file__).resolve().parents[1]
 
 
+# Stands in for the built program. A copy of /bin/echo will not do: where coreutils is one
+# multi-call binary it refuses to run under the name "sysmon", and the installer only
+# accepts a download that the dynamic loader can load, so a script will not do either.
+FAKE_SYSMON = r"""
+#include <stdio.h>
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) printf("%s%s", argv[i], i + 1 < argc ? " " : "\n");
+    return 0;
+}
+"""
+
+
 class SetupTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.fake = Path(temp.name) / "fake-sysmon"
+        subprocess.run(["cc", "-x", "c", "-", "-o", cls.fake], input=FAKE_SYSMON, text=True, check=True)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -21,13 +40,14 @@ class SetupTest(unittest.TestCase):
         for name in ("run.sh", "sysmon.cpp"):
             shutil.copy(SCRIPTS / "sysmon" / name, self.monitor)
         self.env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
-                        CXX="test-cxx", PKG_CONFIG="test-pkg-config")
+                        CXX="test-cxx", PKG_CONFIG="test-pkg-config",
+                        FAKE_SYSMON=str(self.fake))
         self.tool("uname", "echo x86_64")
         self.tool("test-pkg-config", "exit 0")
         self.tool("curl", "exit 22")
         self.tool("test-cxx", """
             while [[ $1 != -o ]]; do shift; done
-            cp /bin/echo "$2"
+            cp "$FAKE_SYSMON" "$2"
         """)
 
     def tool(self, name, body):
@@ -46,8 +66,8 @@ class SetupTest(unittest.TestCase):
         self.tool("curl", """
             while [[ $1 != -o ]]; do shift; done
             case "$3" in
-              */sysmon-x86_64) cp /bin/echo "$2" ;;
-              */SHA256SUMS) sha256sum /bin/echo | sed 's|/bin/echo|sysmon-x86_64|' > "$2" ;;
+              */sysmon-x86_64) cp "$FAKE_SYSMON" "$2" ;;
+              */SHA256SUMS) sha256sum "$FAKE_SYSMON" | sed "s|$FAKE_SYSMON|sysmon-x86_64|" > "$2" ;;
               *) exit 1 ;;
             esac
         """)
