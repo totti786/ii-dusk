@@ -185,7 +185,7 @@ Item {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: root.selected ? `${root.selected.author} · ${Fmt.fmtDate(root.selected.time * 1000)} · ${root.selected.short}` : ""
+                        text: root.selected ? `${root.selected.author} · ${Fmt.fmtDate(root.selected.time * 1000, Translation.formatDate)} · ${root.selected.short}` : ""
                         font.pixelSize: 11
                         color: FileManagerStyle.colSubtext
                     }

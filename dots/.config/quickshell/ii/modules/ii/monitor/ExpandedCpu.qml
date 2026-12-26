@@ -37,7 +37,7 @@ Item {
             StatTile { label: Translation.tr("Temperature"); value: MonitorService.temps.cpu > 0 ? `${Math.round(MonitorService.temps.cpu)} °C` : "-" }
             StatTile { label: Translation.tr("Load average"); value: `${MonitorService.load[0]}  ${MonitorService.load[1]}  ${MonitorService.load[2]}` }
             StatTile { label: Translation.tr("Tasks"); value: Translation.tr("%1 · %2 threads").arg(MonitorService.tasks).arg(MonitorService.threads) }
-            StatTile { label: Translation.tr("Uptime"); value: Fmt.duration(MonitorService.uptime) }
+            StatTile { label: Translation.tr("Uptime"); value: Fmt.duration(MonitorService.uptime, Translation.tr) }
         }
 
         MonitorGraph {

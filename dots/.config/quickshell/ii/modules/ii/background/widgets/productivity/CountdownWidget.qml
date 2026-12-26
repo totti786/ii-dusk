@@ -37,10 +37,10 @@ ExpressiveCardWidget {
 
     function presetLabel(seconds) {
         if (seconds >= 3600 && seconds % 3600 === 0)
-            return (seconds / 3600) + "h";
+            return Translation.tr("%1h").arg(seconds / 3600);
         if (seconds % 60 === 0)
-            return (seconds / 60) + "m";
-        return seconds + "s";
+            return Translation.tr("%1m").arg(seconds / 60);
+        return Translation.tr("%1s").arg(seconds);
     }
 
     readonly property var countdowns: Array.from(TimerService.countdowns ?? [])

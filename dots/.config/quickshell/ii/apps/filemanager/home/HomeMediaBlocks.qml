@@ -268,7 +268,7 @@ Item {
                                     StyledText {
                                         width: parent.width
                                         elide: Text.ElideRight
-                                        text: Fmt.fmtAgo(galTile.modelData?.mtime ?? 0)
+                                        text: Fmt.fmtAgo(galTile.modelData?.mtime ?? 0, Translation.tr)
                                         font.pixelSize: 12
                                         color: Qt.rgba(1, 1, 1, 0.82)
                                     }
@@ -585,7 +585,7 @@ Item {
                                             StyledText {
                                                 Layout.fillWidth: true
                                                 elide: Text.ElideRight
-                                                text: `${Fmt.fmtAgo(pfRow.modelData?.mtime ?? 0)} · ${Fmt.fmtSize(pfRow.modelData?.size ?? 0, 0)}`
+                                                text: `${Fmt.fmtAgo(pfRow.modelData?.mtime ?? 0, Translation.tr)} · ${Fmt.fmtSize(pfRow.modelData?.size ?? 0, 0)}`
                                                 font.pixelSize: 11
                                                 color: FileManagerStyle.colSubtext
                                             }

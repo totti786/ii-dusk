@@ -23,12 +23,12 @@ ClockPane {
 
     function lengthLabel(minutes) {
         if (minutes < 60)
-            return `${minutes} min`;
+            return Translation.tr("%1 min").arg(minutes);
         const rest = minutes % 60;
-        return rest === 0 ? `${minutes / 60} h` : `${Math.floor(minutes / 60)} h ${rest}`;
+        return rest === 0 ? Translation.tr("%1 h").arg(minutes / 60) : Translation.tr("%1 h %2").arg(Math.floor(minutes / 60)).arg(rest);
     }
     function fadeLabel(seconds) {
-        return seconds >= 60 ? `${seconds / 60} min` : `${seconds} s`;
+        return seconds >= 60 ? Translation.tr("%1 min").arg(seconds / 60) : Translation.tr("%1 s").arg(seconds);
     }
 
     // The countdown, when one is running

@@ -82,7 +82,7 @@ WeatherTile {
                     height: width
                     deg: root.deg
                     speedText: root.cur ? WL.fmtWind(root.speedMs, root.windUnit, false) : "—"
-                    unitText: WL.windUnitLabel(root.windUnit)
+                    unitText: WL.windUnitLabel(root.windUnit, Translation.tr)
                 }
             }
 
@@ -96,13 +96,13 @@ WeatherTile {
                     model: [
                         {
                             caption: Translation.tr("From"),
-                            value: root.cur ? (WL.compassLabel(root.deg) + " · " + Math.round(root.deg) + "°") : "—",
+                            value: root.cur ? (WL.compassLabel(root.deg, Translation.tr) + " · " + Math.round(root.deg) + "°") : "—",
                             isFirst: true,
                             isLast: false
                         },
                         {
                             caption: Translation.tr("Gusts"),
-                            value: root.cur ? WL.fmtWind(root.gustMs, root.windUnit, true) : "—",
+                            value: root.cur ? WL.fmtWind(root.gustMs, root.windUnit, true, Translation.tr) : "—",
                             isFirst: false,
                             isLast: false
                         },
@@ -195,8 +195,8 @@ WeatherTile {
                 Item { Layout.fillWidth: true }
 
                 StyledText {
-                    text: root.windUnit === "mph" ? "0–37 mph"
-                        : (root.windUnit === "ms" ? "0–17 m/s" : "0–60 km/h")
+                    text: (root.windUnit === "mph" ? "0–37 " : root.windUnit === "ms" ? "0–17 " : "0–60 ")
+                        + WL.windUnitLabel(root.windUnit, Translation.tr)
                     font.family: WeatherStyle.fontMain
                     font.pixelSize: 12
                     font.weight: Font.Bold

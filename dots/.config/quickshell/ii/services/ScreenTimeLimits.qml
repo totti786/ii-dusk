@@ -453,10 +453,10 @@ Singleton {
     function formatCompact(seconds: real): string {
         const s = Math.max(0, Math.round(seconds));
         if (s < 60)
-            return s + "s";
+            return Translation.tr("%1s").arg(s);
         const m = Math.floor(s / 60);
         const h = Math.floor(m / 60);
-        return h === 0 ? m + "m" : (m % 60 === 0 ? h + "h" : h + "h " + (m % 60) + "m");
+        return h === 0 ? Translation.tr("%1m").arg(m) : (m % 60 === 0 ? Translation.tr("%1h").arg(h) : Translation.tr("%1h %2m").arg(h).arg(m % 60));
     }
 
     function formatSeconds(seconds: real): string {

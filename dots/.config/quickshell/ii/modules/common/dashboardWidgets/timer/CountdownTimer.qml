@@ -397,7 +397,7 @@ Item {
 
                             contentItem: StyledText {
                                 anchors.centerIn: parent
-                                text: `${modelData}m`
+                                text: Translation.tr("%1m").arg(modelData)
                                 font.pixelSize: Appearance.font.pixelSize.smallest
                                 color: Appearance.colors.colOnLayer2
                                 font.weight: Font.Medium
@@ -514,7 +514,7 @@ Item {
 
                     contentItem: StyledText {
                         anchors.centerIn: parent
-                        text: `${modelData}m`
+                        text: Translation.tr("%1m").arg(modelData)
                         font.pixelSize: Appearance.font.pixelSize.smallest * 0.9
                         color: Appearance.colors.colOnLayer2
                         font.weight: Font.Medium

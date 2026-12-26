@@ -404,7 +404,7 @@ VitalsPage {
                 labels: root.isDay
                     ? Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"))
                     : root.dates.map(d => root.granularity === "week"
-                        ? Qt.locale().toString(new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))), "ddd")
+                        ? Translation.formatDate(new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))), "ddd")
                         : String(Number(d.slice(8, 10))))
                 tooltipLabels: root.isDay ? Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0") + ":00")
                     : root.dates.map(d => VitalsFormat.dayLabel(d, root.now))

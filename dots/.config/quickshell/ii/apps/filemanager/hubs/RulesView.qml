@@ -42,6 +42,11 @@ Item {
     property string customFolderDraft: ""
     property var _customFolderCb: null
 
+    // Rules store the English day code; only what is shown follows the language.
+    function dayLabel(code: string): string {
+        return Translation.dayName(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(code), Locale.ShortFormat);
+    }
+
     readonly property var eventsMeta: ({
         added: { label: "A file is added to", icon: "add_circle" },
         modified: { label: "A file changes in", icon: "edit_document" },
@@ -822,7 +827,7 @@ Item {
                                     const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
                                     root.menuHost.openAtItem(dayBtn, [days.map(d => ({
                                         icon: "calendar_today",
-                                        label: d,
+                                        label: root.dayLabel(d),
                                         checked: cur.day === d,
                                         onClick: () => root.store.patchRule(editorCol.r.id, { schedule: Object.assign({}, cur, { day: d }) })
                                     }))], 150, "left");
@@ -833,7 +838,7 @@ Item {
                                         id: dyRow
                                         anchors.centerIn: parent
                                         spacing: 4
-                                        StyledText { anchors.verticalCenter: parent.verticalCenter; text: String(editorCol.r?.schedule?.day || "Mon"); font.pixelSize: 12; font.weight: Font.Bold; color: FileManagerStyle.colOnTertiaryContainer }
+                                        StyledText { anchors.verticalCenter: parent.verticalCenter; text: root.dayLabel(String(editorCol.r?.schedule?.day || "Mon")); font.pixelSize: 12; font.weight: Font.Bold; color: FileManagerStyle.colOnTertiaryContainer }
                                         MaterialSymbol { anchors.verticalCenter: parent.verticalCenter; text: "arrow_drop_down"; iconSize: 16; color: FileManagerStyle.colOnTertiaryContainer }
                                     }
                                 }

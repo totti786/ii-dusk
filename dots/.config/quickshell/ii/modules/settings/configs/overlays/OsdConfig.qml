@@ -251,7 +251,7 @@ Item {
                 buttonIcon: "schedule"
                 text: Translation.tr("OSD Timeout")
                 usePercentTooltip: false
-                tooltipContent: `${(value / 1000).toFixed(1)}s`
+                tooltipContent: Translation.tr("%1s").arg((value / 1000).toFixed(1))
                 from: 1000
                 to: 5000
                 stepSize: 500

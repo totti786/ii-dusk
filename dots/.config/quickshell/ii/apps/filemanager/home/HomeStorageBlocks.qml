@@ -359,7 +359,7 @@ Item {
                                     id: dayLabel
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     anchors.bottom: parent.bottom
-                                    text: ["M", "T", "W", "T", "F", "S", "S"][dayCol.index]
+                                    text: Translation.dayName((dayCol.index + 1) % 7, Locale.NarrowFormat)
                                     font.pixelSize: 11
                                     font.weight: Font.Bold
                                     color: dayCol.index === card.today ? FileManagerStyle.colPrimary : FileManagerStyle.colSubtext
@@ -494,7 +494,7 @@ Item {
                                         elide: Text.ElideRight
                                         text: String(row.modelData.label ?? "").length > 0
                                             ? String(row.modelData.label)
-                                            : Fmt.fmtAgo(Number(row.modelData.mtime ?? 0))
+                                            : Fmt.fmtAgo(Number(row.modelData.mtime ?? 0), Translation.tr)
                                         font.pixelSize: 11
                                         font.variableAxes: FileManagerStyle.axesCondensed
                                         color: FileManagerStyle.colSubtext

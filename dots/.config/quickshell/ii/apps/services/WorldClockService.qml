@@ -228,7 +228,7 @@ Singleton {
         const sign = minutes > 0 ? "+" : "-";
         const hours = Math.floor(Math.abs(minutes) / 60);
         const rest = Math.abs(minutes) % 60;
-        return rest === 0 ? `${sign}${hours}h` : `${sign}${hours}h ${rest}m`;
+        return rest === 0 ? sign + Translation.tr("%1h").arg(hours) : sign + Translation.tr("%1h %2m").arg(hours).arg(rest);
     }
 
     /** The difference to local time, "" when there is none. */

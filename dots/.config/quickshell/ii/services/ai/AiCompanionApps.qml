@@ -1669,7 +1669,7 @@ Singleton {
             return "";
         const start = new Date(String(result.event.start).replace(" ", "T"));
         const when = isNaN(start.getTime()) ? String(result.event.start ?? "")
-            : Qt.formatDateTime(start, "ddd HH:mm");
+            : Translation.formatDate(start, "ddd HH:mm");
         const minutes = isNaN(start.getTime()) ? -1 : Math.round((start.getTime() - Date.now()) / 60000);
         const soon = minutes >= 0 && minutes <= 90 ? " (in " + minutes + " min)" : "";
         return "next event: " + (result.event.state === "inProgress" ? "now: " : "") + (result.event.title || "untitled")

@@ -77,11 +77,11 @@ StyledFlickable {
     function fmtAgoMin(mins: int): string {
         const m = Math.max(0, Number(mins || 0));
         if (m < 1) return Translation.tr("just now");
-        if (m < 60) return `${m}m`;
+        if (m < 60) return Translation.tr("%1m").arg(m);
         const h = Math.floor(m / 60);
-        if (h < 24) return `${h}h`;
+        if (h < 24) return Translation.tr("%1h").arg(h);
         const d = Math.floor(h / 24);
-        return `${d}d`;
+        return Translation.tr("%1d").arg(d);
     }
 
     ColumnLayout {

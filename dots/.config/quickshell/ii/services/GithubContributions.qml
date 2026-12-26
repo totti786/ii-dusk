@@ -128,9 +128,7 @@ Singleton {
     function prettyDate(d: var): string {
         if (!d)
             return "";
-        const daysNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        return `${daysNames[d.getDay()]}, ${months[d.getMonth()]} ${d.getDate()}`;
+        return Translation.formatDate(d, "ddd, MMM d");
     }
 
     Timer {

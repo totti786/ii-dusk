@@ -24,7 +24,7 @@ Item {
     implicitHeight: 676
 
     function short(seconds: real): string {
-        return seconds < 60 ? "" : seconds < 3600 ? Math.round(seconds / 60) + "m" : (seconds < 36000 ? MonitorFormat.f1(seconds / 3600) : MonitorFormat.f0(seconds / 3600)) + "h";
+        return seconds < 60 ? "" : seconds < 3600 ? Translation.tr("%1m").arg(Math.round(seconds / 60)) : Translation.tr("%1h").arg(seconds < 36000 ? MonitorFormat.f1(seconds / 3600) : MonitorFormat.f0(seconds / 3600));
     }
 
     ColumnLayout {
@@ -48,7 +48,7 @@ Item {
                     id: sum
                     x: 4
                     text: root.total < 60 ? MonitorFormat.dash : root.total < 3600 ? String(Math.round(root.total / 60)) : root.total < 36000 ? MonitorFormat.f1(root.total / 3600) : MonitorFormat.f0(root.total / 3600)
-                    unit: root.total < 60 ? "" : root.total < 3600 ? "min" : "h"
+                    unit: root.total < 60 ? "" : root.total < 3600 ? Translation.tr("min") : Translation.tr("h")
                     size: 72
                     unitSize: 28
                     unitGap: 6

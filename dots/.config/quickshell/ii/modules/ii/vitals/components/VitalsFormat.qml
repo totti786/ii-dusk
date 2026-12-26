@@ -41,8 +41,8 @@ Singleton {
             return Translation.tr("Yesterday");
         const d = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
         if (age > 1 && age < 7)
-            return Qt.locale().toString(d, "dddd");
-        return Qt.locale().toString(d, date.slice(0, 4) === today.slice(0, 4) ? "d MMM" : "d MMM yyyy");
+            return Translation.formatDate(d, "dddd");
+        return Translation.formatDate(d, date.slice(0, 4) === today.slice(0, 4) ? "d MMM" : "d MMM yyyy");
     }
 
     /**

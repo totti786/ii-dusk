@@ -32,7 +32,7 @@ RowLayout {
     readonly property string headNumber: root.isSvc ? String(MonitorSystem.active)
         : root.isBoot ? MonitorFormat.f1(MonitorSystem.bootSeconds)
         : String(MonitorSystem.users.length)
-    readonly property string headUnit: root.isBoot ? "s" : ""
+    readonly property string headUnit: root.isBoot ? Translation.tr("s") : ""
     readonly property string headTitle: root.isSvc ? Translation.tr("active services")
         : root.isBoot ? Translation.tr("to boot")
         : Translation.tr("accounts in use")

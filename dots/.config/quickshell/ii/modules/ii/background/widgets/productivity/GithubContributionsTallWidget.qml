@@ -83,7 +83,6 @@ ExpressiveCardWidget {
 
     function _monthLabelsForRange(startWeek: int, count: int): var {
         const out = [];
-        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         for (let r = 0; r < count; r++) {
             const w = startWeek + r;
             const d = root.dayAt(w, 0);
@@ -94,7 +93,7 @@ ExpressiveCardWidget {
             if ((r === 0 || m !== prev) && r < count - 1) {
                 if (out.length && out[out.length - 1].row > r - 3)
                     out.pop();
-                out.push({ row: r, label: months[m] });
+                out.push({ row: r, label: Translation.formatDate(d.date, "MMM") });
             }
         }
         return out;
@@ -182,8 +181,8 @@ ExpressiveCardWidget {
 
         Repeater {
             model: [
-                { label: Translation.tr("Streak"), value: `${GithubContributions.currentStreak}d` },
-                { label: Translation.tr("Longest"), value: `${GithubContributions.longestStreak}d` }
+                { label: Translation.tr("Streak"), value: Translation.tr("%1d").arg(GithubContributions.currentStreak) },
+                { label: Translation.tr("Longest"), value: Translation.tr("%1d").arg(GithubContributions.longestStreak) }
             ]
 
             delegate: Rectangle {

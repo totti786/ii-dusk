@@ -1,5 +1,10 @@
 .pragma library
 
+// tr: Translation.tr, which a library script cannot reach itself
+function say(tr, key, a, b) {
+    return (tr ? tr(key) : key).replace("%1", a).replace("%2", b);
+}
+
 function bytes(n) {
     n = Number(n) || 0;
     const units = ["B", "KiB", "MiB", "GiB", "TiB"];
@@ -15,16 +20,16 @@ function speed(n) {
     return bytes(n) + "/s";
 }
 
-function eta(seconds) {
+function eta(seconds, tr) {
     if (seconds === undefined || seconds < 0 || seconds >= 8640000)
         return "";
     if (seconds < 60)
-        return seconds + " s";
+        return say(tr, "%1 s", seconds);
     if (seconds < 3600)
-        return Math.floor(seconds / 60) + " min";
+        return say(tr, "%1 min", Math.floor(seconds / 60));
     if (seconds < 86400)
-        return Math.floor(seconds / 3600) + " h " + Math.floor((seconds % 3600) / 60) + " min";
-    return Math.floor(seconds / 86400) + " d";
+        return say(tr, "%1 h %2 min", Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
+    return say(tr, "%1 d", Math.floor(seconds / 86400));
 }
 
 function percent(p) {
@@ -74,15 +79,15 @@ function date(ts, format) {
     return format(d, "d MMM yyyy, hh:mm");
 }
 
-function duration(seconds) {
+function duration(seconds, tr) {
     seconds = Math.max(0, Number(seconds) || 0);
     if (seconds < 60)
-        return seconds + " s";
+        return say(tr, "%1 s", seconds);
     if (seconds < 3600)
-        return Math.floor(seconds / 60) + " min";
+        return say(tr, "%1 min", Math.floor(seconds / 60));
     if (seconds < 86400)
-        return Math.floor(seconds / 3600) + " h " + Math.floor((seconds % 3600) / 60) + " min";
-    return Math.floor(seconds / 86400) + " d " + Math.floor((seconds % 86400) / 3600) + " h";
+        return say(tr, "%1 h %2 min", Math.floor(seconds / 3600), Math.floor((seconds % 3600) / 60));
+    return say(tr, "%1 d %2 h", Math.floor(seconds / 86400), Math.floor((seconds % 86400) / 3600));
 }
 
 function priorityLabel(p) {

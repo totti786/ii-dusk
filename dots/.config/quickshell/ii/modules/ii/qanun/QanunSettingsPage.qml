@@ -173,7 +173,7 @@ FocusScope {
                         from: 5
                         to: 30
                         stepSize: 1
-                        format: value => String(value) + " s"
+                        format: value => Translation.tr("%1 s").arg(value)
                         onMoved: value => root.setTuner("historySeconds", value)
                     }
                 }
@@ -231,7 +231,7 @@ FocusScope {
                         from: 1
                         to: 5
                         stepSize: 1
-                        format: value => String(value) + " s"
+                        format: value => Translation.tr("%1 s").arg(value)
                         onMoved: value => QanunStore.setMetronome({ tapResetMs: Math.round(value * 1000) })
                     }
                 }

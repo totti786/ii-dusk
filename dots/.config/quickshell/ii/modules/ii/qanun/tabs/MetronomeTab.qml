@@ -764,7 +764,7 @@ Item {
                     model: [0, 5, 10, 30]
                     ClockChip {
                         required property int modelData
-                        label: modelData === 0 ? Translation.tr("Off") : String(modelData) + "m"
+                        label: modelData === 0 ? Translation.tr("Off") : Translation.tr("%1m").arg(modelData)
                         selected: root.stopAfter === modelData
                         height_: 28
                         onClicked: root.stopAfter = modelData

@@ -113,8 +113,8 @@ Rectangle {
                             parts.push("↓ " + Fmt.speed(root.torrent.dlspeed));
                         if (root.torrent.upspeed > 0)
                             parts.push("↑ " + Fmt.speed(root.torrent.upspeed));
-                        if (!root.done && Fmt.eta(root.torrent.eta) !== "" && root.torrent.dlspeed > 0)
-                            parts.push(Fmt.eta(root.torrent.eta) + " left");
+                        if (!root.done && Fmt.eta(root.torrent.eta, Translation.tr) !== "" && root.torrent.dlspeed > 0)
+                            parts.push(Translation.tr("%1 left").arg(Fmt.eta(root.torrent.eta, Translation.tr)));
                         if (root.torrent.category)
                             parts.push(root.torrent.category);
                         if (root.torrent.ratio > 0)

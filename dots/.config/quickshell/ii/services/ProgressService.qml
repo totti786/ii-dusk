@@ -76,15 +76,15 @@ Singleton {
 
     function formatEta(seconds) {
         if (seconds <= 0 || !isFinite(seconds)) return "";
-        if (seconds < 60) return Translation.tr("%1 left").arg(Math.ceil(seconds) + "s");
+        if (seconds < 60) return Translation.tr("%1 left").arg(Translation.tr("%1s").arg(Math.ceil(seconds)));
         let mins = Math.floor(seconds / 60);
         let secs = Math.ceil(seconds % 60);
         if (mins < 60) {
-            return Translation.tr("%1 left").arg(mins + "m " + secs + "s");
+            return Translation.tr("%1 left").arg(Translation.tr("%1m %2s").arg(mins).arg(secs));
         }
         let hours = Math.floor(mins / 60);
         let remMins = mins % 60;
-        return Translation.tr("%1 left").arg(hours + "h " + remMins + "m");
+        return Translation.tr("%1 left").arg(Translation.tr("%1h %2m").arg(hours).arg(remMins));
     }
 
     /// "3m 12s", "1h 04m": a short time left, for a job's second line.
@@ -93,11 +93,11 @@ Singleton {
             return "";
         const total = Math.ceil(seconds);
         if (total < 60)
-            return total + "s";
+            return Translation.tr("%1s").arg(total);
         const mins = Math.floor(total / 60);
         if (mins < 60)
-            return mins + "m " + String(total % 60).padStart(2, "0") + "s";
-        return Math.floor(mins / 60) + "h " + String(mins % 60).padStart(2, "0") + "m";
+            return Translation.tr("%1m %2s").arg(mins).arg(String(total % 60).padStart(2, "0"));
+        return Translation.tr("%1h %2m").arg(Math.floor(mins / 60)).arg(String(mins % 60).padStart(2, "0"));
     }
 
     // Monitor for the org.kde.JobViewServer session DBus process

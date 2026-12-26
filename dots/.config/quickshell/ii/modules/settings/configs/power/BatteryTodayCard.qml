@@ -53,7 +53,7 @@ Rectangle {
     function fmtHours(secs) {
         const h = Math.floor(secs / 3600);
         const m = Math.round((secs % 3600) / 60);
-        return h > 0 ? `${h} h ${String(m).padStart(2, "0")}` : `${m} min`;
+        return h > 0 ? Translation.tr("%1 h %2").arg(h).arg(String(m).padStart(2, "0")) : Translation.tr("%1 min").arg(m);
     }
 
     ColumnLayout {

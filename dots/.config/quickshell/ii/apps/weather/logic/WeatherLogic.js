@@ -27,8 +27,8 @@ var POLLUTANT_META = [
 
 var AQI_LABELS = ["Unknown", "Good", "Fair", "Moderate", "Poor", "Very poor"];
 var COMPASS_8 = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+var COMPASS_NAMES = ["North", "North-east", "East", "South-east", "South", "South-west", "West", "North-west"];
 var WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-var MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 function clamp(v, lo, hi) {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -69,9 +69,10 @@ function fmtHour(dtSec, tzSec) {
     return pad2(p.hh) + ":" + pad2(p.mm);
 }
 
-function fmtShortDate(dtSec, tzSec) {
+// The place's calendar date, for the interface language to name.
+function localDate(dtSec, tzSec) {
     var p = localParts(dtSec, tzSec);
-    return p.d + " " + MONTHS_SHORT[p.m - 1];
+    return new Date(p.y, p.m - 1, p.d, 12);
 }
 
 function weekdayShort(dtSec, tzSec) {
@@ -79,12 +80,17 @@ function weekdayShort(dtSec, tzSec) {
     return WEEKDAYS_SHORT[p.weekday];
 }
 
-function fmtDuration(minutes) {
+// tr: Translation.tr, which a library script cannot reach itself
+function say(tr, key, a, b) {
+    return (tr ? tr(key) : key).replace("%1", a).replace("%2", b);
+}
+
+function fmtDuration(minutes, tr) {
     var m = Math.max(0, Math.round(Number(minutes || 0)));
     var h = Math.floor(m / 60);
     var rem = m % 60;
-    if (h <= 0) return rem + " m";
-    return h + " h " + pad2(rem);
+    if (h <= 0) return say(tr, "%1 min", rem);
+    return say(tr, "%1 h %2", h, pad2(rem));
 }
 
 function isNight(dtSec, sunriseSec, sunsetSec) {
@@ -284,9 +290,12 @@ function beaufort(speedMs) {
     return { force: 8, label: "Gale" };
 }
 
-function compassLabel(deg) {
+function compassLabel(deg, tr) {
     var d = ((Number(deg || 0) % 360) + 360) % 360;
-    return COMPASS_8[Math.round(d / 45) % 8];
+    var i = Math.round(d / 45) % 8;
+    // Languages with their own direction names show them in full; English keeps "SE".
+    if (tr && tr(COMPASS_NAMES[0]) !== COMPASS_NAMES[0]) return tr(COMPASS_NAMES[i]);
+    return COMPASS_8[i];
 }
 
 function windArrowRotation(deg) {
@@ -408,10 +417,10 @@ function fmtTemp(c, unit, withUnit) {
     return v + "°" + (withUnit ? (unit === "F" ? "F" : "C") : "");
 }
 
-function windUnitLabel(unit) {
-    if (unit === "ms") return "m/s";
-    if (unit === "mph") return "mph";
-    return "km/h";
+function windUnitLabel(unit, tr) {
+    if (unit === "ms") return say(tr, "m/s");
+    if (unit === "mph") return say(tr, "mph");
+    return say(tr, "km/h");
 }
 
 function pressureUnitLabel(unit) {
@@ -420,12 +429,12 @@ function pressureUnitLabel(unit) {
     return "hPa";
 }
 
-function fmtWind(ms, unit, withUnit) {
+function fmtWind(ms, unit, withUnit, tr) {
     if (ms === null || ms === undefined || isNaN(Number(ms))) return "—";
     var v = convertWind(ms, unit);
     var num = (unit === "ms") ? v.toFixed(1) : String(Math.round(v));
     if (withUnit === false) return num;
-    return num + " " + windUnitLabel(unit);
+    return num + " " + windUnitLabel(unit, tr);
 }
 
 function fmtPressure(hpa, unit, withUnit) {
@@ -436,15 +445,16 @@ function fmtPressure(hpa, unit, withUnit) {
     return num + " " + pressureUnitLabel(unit);
 }
 
-function fmtVisibility(meters, windUnit) {
+function fmtVisibility(meters, windUnit, tr) {
     if (meters === null || meters === undefined || isNaN(Number(meters))) return "—";
     var m = Number(meters);
     if (windUnit === "mph") {
         var mi = m / 1609.344;
-        return (mi >= 6 ? String(Math.round(mi)) : mi.toFixed(1)) + " mi";
+        return say(tr, "%1 mi", mi >= 6 ? String(Math.round(mi)) : mi.toFixed(1));
     }
     var km = m / 1000.0;
-    return (km >= 10 ? "10" : (km >= 1 ? km.toFixed(1) : String(Math.round(m)) + " m")).replace(/\.0$/, "") + (km >= 1 ? " km" : "");
+    if (km < 1) return say(tr, "%1 m", Math.round(m));
+    return say(tr, "%1 km", km >= 10 ? "10" : km.toFixed(1).replace(/\.0$/, ""));
 }
 
 // ── Daily aggregation ───────────────────────────────────────────────────────

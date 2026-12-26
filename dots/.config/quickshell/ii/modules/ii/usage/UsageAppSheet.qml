@@ -51,12 +51,12 @@ ClockSheet {
         const rec = root.record;
         const energy = rec ? (rec.mjFg ?? 0) + (rec.mjBg ?? 0) : 0;
         const list = [
-            { key: "fg", symbol: "schedule", label: Translation.tr("Screen time"), value: Format.duration(rec?.fg) },
-            { key: "bg", symbol: "visibility_off", label: Translation.tr("Background"), value: Format.duration(rec?.bg) },
-            { key: "focus", symbol: "point_scan", label: Translation.tr("Focused"), value: Format.duration(rec?.focus) },
+            { key: "fg", symbol: "schedule", label: Translation.tr("Screen time"), value: Format.duration(rec?.fg, Translation.tr) },
+            { key: "bg", symbol: "visibility_off", label: Translation.tr("Background"), value: Format.duration(rec?.bg, Translation.tr) },
+            { key: "focus", symbol: "point_scan", label: Translation.tr("Focused"), value: Format.duration(rec?.focus, Translation.tr) },
             { key: "energy", symbol: "bolt", label: Translation.tr("Energy"), value: Format.energyFromMj(energy) },
-            { key: "cpu", symbol: "memory", label: Translation.tr("CPU time"), value: Format.duration(rec?.cpu) },
-            { key: "gpu", symbol: "stadia_controller", label: Translation.tr("GPU time"), value: Format.duration(rec?.gpu) },
+            { key: "cpu", symbol: "memory", label: Translation.tr("CPU time"), value: Format.duration(rec?.cpu, Translation.tr) },
+            { key: "gpu", symbol: "stadia_controller", label: Translation.tr("GPU time"), value: Format.duration(rec?.gpu, Translation.tr) },
             { key: "ramAvg", symbol: "memory_alt", label: Translation.tr("Memory avg"), value: Format.memory(rec?.ramAvg) },
             { key: "ramPeak", symbol: "vertical_align_top", label: Translation.tr("Memory peak"), value: Format.memory(rec?.ramPeak) },
             { key: "launches", symbol: "rocket_launch", label: Translation.tr("Launches"), value: Format.count(rec?.launches) },

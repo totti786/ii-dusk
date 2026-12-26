@@ -16,9 +16,9 @@ StyledPopup {
         const h = Math.floor((seconds % 86400) / 3600);
         const m = Math.floor((seconds % 3600) / 60);
         const parts = [];
-        if (d > 0) parts.push(`${d}d`);
-        if (h > 0) parts.push(`${h}h`);
-        if (m > 0 || parts.length === 0) parts.push(`${m}m`);
+        if (d > 0) parts.push(Translation.tr("%1d").arg(d));
+        if (h > 0) parts.push(Translation.tr("%1h").arg(h));
+        if (m > 0 || parts.length === 0) parts.push(Translation.tr("%1m").arg(m));
         return parts.join(" ");
     }
 

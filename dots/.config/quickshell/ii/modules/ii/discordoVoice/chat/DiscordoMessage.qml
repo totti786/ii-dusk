@@ -77,7 +77,7 @@ Item {
             spacing: 10
             Rectangle { Layout.fillWidth: true; height: 1; color: ClockStyle.colOutline }
             StyledText {
-                text: Md.dayLabel(root.model.timestamp)
+                text: Md.dayLabel(root.model.timestamp, { tr: Translation.tr, date: Translation.formatDate })
                 color: ClockStyle.colSubtext
                 font.pixelSize: ClockStyle.textSmall
             }
@@ -167,7 +167,7 @@ Item {
                         }
                     }
                     StyledText {
-                        text: Md.formatTime(root.model.timestamp)
+                        text: Md.formatTime(root.model.timestamp, { tr: Translation.tr, date: Translation.formatDate })
                         color: ClockStyle.colSubtext
                         font.pixelSize: ClockStyle.textSmall
                     }
@@ -197,6 +197,7 @@ Item {
                     font.pixelSize: ClockStyle.textNormal + (root.jumbo ? 0 : 0)
                     lineHeight: 1.1
                     text: Md.render(root.model.content, {
+                        "say": { tr: Translation.tr, date: Translation.formatDate },
                         "link": String(ClockStyle.colPrimary), "mention": String(ClockStyle.colPrimary), "channel": String(ClockStyle.colPrimary),
                         "codeBg": String(ClockStyle.colSurfaceHighest), "quote": String(ClockStyle.colSubtext),
                         "spoilerBg": String(ClockStyle.colSurfaceHighest), "reveal": root.revealSpoilers

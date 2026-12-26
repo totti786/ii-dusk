@@ -777,13 +777,13 @@ Item {
         const now = Math.floor(Date.now() / 1000);
         const delta = now - epoch;
         if (delta < 60)
-            return "just now";
+            return Translation.tr("just now");
         if (delta < 3600)
-            return `${Math.floor(delta / 60)}m ago`;
+            return Translation.tr("%1m ago").arg(Math.floor(delta / 60));
         if (delta < 86400)
-            return `${Math.floor(delta / 3600)}h ago`;
+            return Translation.tr("%1h ago").arg(Math.floor(delta / 3600));
         if (delta < 86400 * 7)
-            return `${Math.floor(delta / 86400)}d ago`;
+            return Translation.tr("%1d ago").arg(Math.floor(delta / 86400));
         return _dateString(epoch);
     }
 }

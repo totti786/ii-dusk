@@ -608,7 +608,7 @@ Item {
             return Translation.tr("Yesterday");
         if (days < 7)
             return Translation.tr("%1 days ago").arg(days);
-        return d.toLocaleDateString(Qt.locale(), d.getFullYear() === now.getFullYear() ? "d MMM" : "d MMM yyyy");
+        return Translation.formatDate(d, d.getFullYear() === now.getFullYear() ? "d MMM" : "d MMM yyyy");
     }
 
     function sizeText(bytes: real): string {

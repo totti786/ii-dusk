@@ -65,7 +65,7 @@ Item {
         let t = `${root.sizeLabel(ack)} / ${root.sizeLabel(total)}`;
         if (root.rate > 1024) {
             const eta = Math.ceil((total - ack) / root.rate);
-            t += ` · ${root.sizeLabel(root.rate)}/s · ${eta >= 60 ? Math.floor(eta / 60) + "m " : ""}${eta % 60}s`;
+            t += ` · ${root.sizeLabel(root.rate)}/s · ${eta >= 60 ? Translation.tr("%1m %2s").arg(Math.floor(eta / 60)).arg(eta % 60) : Translation.tr("%1s").arg(eta)}`;
         }
         return t;
     }

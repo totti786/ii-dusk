@@ -92,8 +92,8 @@ Item {
     function fmtPlaytime(mins: int): string {
         const m = Math.max(0, Math.round(Number(mins || 0)));
         if (m >= 60)
-            return `${Math.round(m / 60)} h`;
-        return `${m} min`;
+            return Translation.tr("%1 h").arg(Math.round(m / 60));
+        return Translation.tr("%1 min").arg(m);
     }
 
     function openAddMenu(anchorItem: Item): void {
@@ -410,7 +410,7 @@ Item {
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                             text: cov.hasPlaytime
-                                ? `${Translation.tr("played")} ${Fmt.fmtAgo(cov.game?.last || 0)}`
+                                ? `${Translation.tr("played")} ${Fmt.fmtAgo(cov.game?.last || 0, Translation.tr)}`
                                 : String(cov.game?.runner || "")
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
@@ -630,7 +630,7 @@ Item {
                                         const pt = Number(g.playtime || 0) > 0
                                             ? `${root.fmtPlaytime(g.playtime)} ${Translation.tr("total")}`
                                             : Fmt.fmtSize(g.size || 0, 0);
-                                        return `${g.genre || g.platform} · ${Translation.tr("last played")} ${Fmt.fmtAgo(g.last || 0)} · ${pt}`;
+                                        return `${g.genre || g.platform} · ${Translation.tr("last played")} ${Fmt.fmtAgo(g.last || 0, Translation.tr)} · ${pt}`;
                                     }
                                     font.pixelSize: 13
                                     color: FileManagerStyle.colSubtext
@@ -725,7 +725,7 @@ Item {
                                                 Layout.fillWidth: true
                                                 spacing: 0
                                                 StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: String(recBtn.modelData.title || ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface }
-                                                StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${recBtn.modelData.platform} · ${Fmt.fmtAgo(recBtn.modelData.last || 0)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
+                                                StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${recBtn.modelData.platform} · ${Fmt.fmtAgo(recBtn.modelData.last || 0, Translation.tr)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
                                             }
 
                                             StyledText {

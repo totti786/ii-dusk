@@ -276,10 +276,10 @@ Singleton {
     function durationShort(minutes) {
         const value = Math.max(0, Math.round(Number(minutes ?? 0)));
         if (value < 60)
-            return String(value) + "m";
+            return Translation.tr("%1m").arg(value);
         const hours = Math.floor(value / 60);
         const rest = value % 60;
-        return rest === 0 ? String(hours) + "h" : String(hours) + "h " + String(rest) + "m";
+        return rest === 0 ? Translation.tr("%1h").arg(hours) : Translation.tr("%1h %2m").arg(hours).arg(rest);
     }
 
     function durationClock(seconds) {

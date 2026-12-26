@@ -108,7 +108,7 @@ ColumnLayout {
                         color: Appearance.colors.colOnSurfaceVariant
                     }
                     StyledText {
-                        text: Number(root.payload.durationMinutes || 0) + " min"
+                        text: Translation.tr("%1 min").arg(Number(root.payload.durationMinutes || 0))
                         font.pixelSize: Appearance.font.pixelSize.small
                         color: Appearance.colors.colOnSurfaceVariant
                     }

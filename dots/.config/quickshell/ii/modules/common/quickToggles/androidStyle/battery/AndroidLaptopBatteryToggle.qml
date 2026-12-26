@@ -77,7 +77,7 @@ AndroidWidgetTileBase {
             return "";
         const hours = Math.floor(root.remainingSeconds / 3600);
         const minutes = Math.floor((root.remainingSeconds % 3600) / 60);
-        return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+        return hours > 0 ? Translation.tr("%1h %2m").arg(hours).arg(minutes) : Translation.tr("%1m").arg(minutes);
     }
     /** The sentence where it fits, the duration alone where it does not. */
     readonly property string remainingText: {

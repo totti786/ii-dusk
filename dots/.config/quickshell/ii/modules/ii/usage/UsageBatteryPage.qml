@@ -334,27 +334,27 @@ Item {
             label: Translation.tr("Average draw"),
             value: isNaN(root.averageWatts) ? "—" : `${root.averageWatts.toFixed(1)} W`,
             caption: isNaN(root.runtimeHours) ? ""
-                : Translation.tr("about %1 from full").arg(Format.duration(root.runtimeHours * 3600)),
+                : Translation.tr("about %1 from full").arg(Format.duration(root.runtimeHours * 3600, Translation.tr)),
             shown: true
         },
         {
             symbol: "battery_horiz_050",
             label: Translation.tr("On battery"),
-            value: Format.duration(root.rollup.offAc),
+            value: Format.duration(root.rollup.offAc, Translation.tr),
             caption: "",
             shown: true
         },
         {
             symbol: "battery_charging_full",
             label: Translation.tr("Charging"),
-            value: Format.duration(root.rollup.charging),
+            value: Format.duration(root.rollup.charging, Translation.tr),
             caption: root.rollup.inMwh > 0 ? Translation.tr("%1 in").arg(Format.energy(root.rollup.inMwh / 1000)) : "",
             shown: true
         },
         {
             symbol: "power",
             label: Translation.tr("Plugged in, idle"),
-            value: Format.duration(root.rollup.onAc),
+            value: Format.duration(root.rollup.onAc, Translation.tr),
             caption: "",
             shown: true
         },
@@ -396,12 +396,12 @@ Item {
             if (toFull <= 0)
                 return "";
             return Battery.chargeLimitActive
-                ? Translation.tr("%1 to %2 %").arg(Format.duration(toFull)).arg(Battery.chargeLimit)
-                : Translation.tr("Full in %1").arg(Format.duration(toFull));
+                ? Translation.tr("%1 to %2 %").arg(Format.duration(toFull, Translation.tr)).arg(Battery.chargeLimit)
+                : Translation.tr("Full in %1").arg(Format.duration(toFull, Translation.tr));
         }
         if (Battery.isPluggedIn || Battery.timeToEmpty <= 0)
             return "";
-        return Translation.tr("%1 left").arg(Format.duration(Battery.timeToEmpty));
+        return Translation.tr("%1 left").arg(Format.duration(Battery.timeToEmpty, Translation.tr));
     }
 
     onDatesChanged: AppStats.ensureDates(root.dates)

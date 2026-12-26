@@ -45,8 +45,8 @@ Rectangle {
                 const b = root.b;
                 if (!b || b.seconds === null || b.seconds === undefined)
                     return b && b.status === "Full" ? Translation.tr("Full") : "";
-                return b.status === "Charging" ? Translation.tr("%1 until full").arg(Fmt.duration(b.seconds))
-                    : Translation.tr("%1 left").arg(Fmt.duration(b.seconds));
+                return b.status === "Charging" ? Translation.tr("%1 until full").arg(Fmt.duration(b.seconds, Translation.tr))
+                    : Translation.tr("%1 left").arg(Fmt.duration(b.seconds, Translation.tr));
             }
         }
         StyledText {

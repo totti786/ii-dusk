@@ -3603,7 +3603,7 @@ Singleton {
         case "settings_apply_changes":
             return String(args.previewId ?? "");
         case "reminder_create":
-            return String(args.label ?? "") + " · " + (args.whenAbsolute ?? `${args.whenRelative ?? ""} min`);
+            return String(args.label ?? "") + " · " + (args.whenAbsolute ?? Translation.tr("%1 min").arg(args.whenRelative ?? ""));
         case "alarm_create":
             return String(args.label ?? "") + " · " + String(args.time ?? "");
         case "timer_start":

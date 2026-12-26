@@ -244,7 +244,7 @@ ExpressiveCardWidget {
                     StyledText {
                         // Today's reading by its time; an older one with its day too.
                         text: !root.heart?.time ? ""
-                            : Translation.tr("as of %1").arg(Qt.locale().toString(new Date(root.heart.time),
+                            : Translation.tr("as of %1").arg(Translation.formatDate(new Date(root.heart.time),
                                 root.heart.date === root.today ? (Config.options?.time?.format ?? "hh:mm")
                                     : "ddd " + (Config.options?.time?.format ?? "hh:mm")))
                         color: WidgetColorScheme.subtextColorOnBg

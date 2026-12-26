@@ -388,7 +388,7 @@ Scope {
                             const left = Battery.isCharging ? Battery.timeToFull : Battery.timeToEmpty;
                             const h = Math.floor(left / 3600);
                             const m = Math.round(left % 3600 / 60);
-                            const time = left > 0 ? (h > 0 ? h + " h " + m + " min" : m + " min") : "";
+                            const time = left > 0 ? (h > 0 ? Translation.tr("%1 h %2 min").arg(h).arg(m) : Translation.tr("%1 min").arg(m)) : "";
                             const state = Battery.isCharging ? Translation.tr("Charging") : Battery.isFullyCharged ? Translation.tr("Full")
                                 : Battery.isPluggedIn ? Translation.tr("Plugged in") : Translation.tr("On battery");
                             return Battery.percent + "% · " + state + (time !== "" ? "\n" + time + (Battery.isCharging ? " " + Translation.tr("to full") : " " + Translation.tr("left")) : "")

@@ -251,16 +251,18 @@ Singleton {
         temp.city = cityName || root.location.city || root.city || "City";
         
         if (root.useUSCS) {
-            temp.wind = Math.round(current.wind_speed_10m * 0.621371) + " mph";
-            temp.precip = (current.precipitation * 0.0393701).toFixed(2) + " in";
-            temp.visib = (current.visibility / 1609.34).toFixed(1) + " mi";
+            temp.wind = Translation.tr("%1 mph").arg(Math.round(current.wind_speed_10m * 0.621371));
+            const inches = (current.precipitation * 0.0393701).toFixed(2);
+            // "%1 in" already means energy taken in, so inches need their own key.
+            temp.precip = Translation.isEnglish ? inches + " in" : Translation.tr("%1 inches").arg(inches);
+            temp.visib = Translation.tr("%1 mi").arg((current.visibility / 1609.34).toFixed(1));
             temp.press = Math.round(current.pressure_msl) + " hPa"; 
             temp.temp = Math.round(current.temperature_2m * 9 / 5 + 32) + "°F";
             temp.tempFeelsLike = Math.round(current.apparent_temperature * 9 / 5 + 32) + "°F";
         } else {
-            temp.wind = Math.round(current.wind_speed_10m) + " km/h";
-            temp.precip = current.precipitation.toFixed(1) + " mm";
-            temp.visib = (current.visibility / 1000).toFixed(1) + " km";
+            temp.wind = Translation.tr("%1 km/h").arg(Math.round(current.wind_speed_10m));
+            temp.precip = Translation.tr("%1 mm").arg(current.precipitation.toFixed(1));
+            temp.visib = Translation.tr("%1 km").arg((current.visibility / 1000).toFixed(1));
             temp.press = Math.round(current.pressure_msl) + " hPa";
             temp.temp = Math.round(current.temperature_2m) + "°C";
             temp.tempFeelsLike = Math.round(current.apparent_temperature) + "°C";

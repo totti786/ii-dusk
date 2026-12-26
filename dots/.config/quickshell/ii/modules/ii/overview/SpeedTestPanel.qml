@@ -237,7 +237,7 @@ Item {
 
                                 StyledText {
                                     anchors.centerIn: parent
-                                    text: durButton.modelData + "s"
+                                    text: Translation.tr("%1s").arg(durButton.modelData)
                                     font.pixelSize: Appearance.font.pixelSize.smaller
                                     font.weight: durButton.toggled ? Font.Bold : Font.Normal
                                     color: durButton.toggled ? Appearance.colors.colOnPrimary : Appearance.colors.colOnSurface
@@ -823,13 +823,13 @@ Item {
 
                     StyledText { text: "0s"; font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
                     Item { Layout.fillWidth: true }
-                    StyledText { text: `${Math.round(SpeedTestService.testDuration * 0.25)}s`; font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
+                    StyledText { text: Translation.tr("%1s").arg(Math.round(SpeedTestService.testDuration * 0.25)); font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
                     Item { Layout.fillWidth: true }
-                    StyledText { text: `${Math.round(SpeedTestService.testDuration * 0.5)}s`; font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
+                    StyledText { text: Translation.tr("%1s").arg(Math.round(SpeedTestService.testDuration * 0.5)); font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
                     Item { Layout.fillWidth: true }
-                    StyledText { text: `${Math.round(SpeedTestService.testDuration * 0.75)}s`; font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
+                    StyledText { text: Translation.tr("%1s").arg(Math.round(SpeedTestService.testDuration * 0.75)); font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
                     Item { Layout.fillWidth: true }
-                    StyledText { text: `${SpeedTestService.testDuration}s`; font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
+                    StyledText { text: Translation.tr("%1s").arg(SpeedTestService.testDuration); font.pixelSize: 10; font.family: Appearance.font.family.monospace; color: Appearance.colors.colSubtext }
                 }
             }
 

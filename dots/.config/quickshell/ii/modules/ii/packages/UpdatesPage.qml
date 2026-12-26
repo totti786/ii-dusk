@@ -59,7 +59,7 @@ Rectangle {
                 if (PackagesService.aurUpdates.length > 0)
                     parts.push(Translation.tr("%1 from the AUR").arg(PackagesService.aurUpdates.length));
                 if (PackagesService.lastChecked > 0)
-                    parts.push(Translation.tr("checked %1").arg(Fmt.ago(PackagesService.lastChecked)));
+                    parts.push(Translation.tr("checked %1").arg(Fmt.ago(PackagesService.lastChecked, Translation.tr)));
                 return parts.join("  ·  ");
             }
             trailing: ClockIconButton {

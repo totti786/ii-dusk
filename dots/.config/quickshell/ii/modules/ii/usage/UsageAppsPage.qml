@@ -318,12 +318,12 @@ Item {
     }
 
     function formatMetric(value: real): string {
-        return root.metric.kind === "energy" ? Format.energyFromMj(value) : Format.duration(value);
+        return root.metric.kind === "energy" ? Format.energyFromMj(value) : Format.duration(value, Translation.tr);
     }
 
     /// Compact enough for the axis, where each tick has a gutter a few characters wide.
     function formatTick(value: real): string {
-        return root.metric.kind === "energy" ? Format.energyFromMj(value) : Format.durationShort(value);
+        return root.metric.kind === "energy" ? Format.energyFromMj(value) : Format.durationShort(value, Translation.tr);
     }
 
     /// Screen time for a set of dates (one hour of them when `hour` is set), counted
@@ -487,7 +487,7 @@ Item {
             list.push({
                 symbol: "schedule",
                 label: rec ? Translation.tr("Screen time") : Translation.tr("Device screen time"),
-                value: Format.duration(rec ? rec.fg : root.deviceScreenTimeFor(root.targetDates, root.focusedHour))
+                value: Format.duration(rec ? rec.fg : root.deviceScreenTimeFor(root.targetDates, root.focusedHour), Translation.tr)
             });
         }
         if (phoneOnly)

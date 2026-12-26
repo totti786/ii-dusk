@@ -48,7 +48,7 @@ Canvas {
         "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"
     ]
     // S M T W T F S (Sun..Sat)
-    readonly property var weekdayInitials: ["S", "M", "T", "W", "T", "F", "S"]
+    readonly property var weekdayInitials: [0, 1, 2, 3, 4, 5, 6].map(day => Translation.dayName(day, Locale.NarrowFormat))
 
     contextType: "2d"
 

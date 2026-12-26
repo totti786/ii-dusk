@@ -141,7 +141,7 @@ Rectangle {
             return "";
         const h = Math.floor(seconds / 3600);
         const m = Math.round(seconds % 3600 / 60);
-        return h > 0 ? `${h}h ${m}m` : `${m}m`;
+        return h > 0 ? Translation.tr("%1h %2m").arg(h).arg(m) : Translation.tr("%1m").arg(m);
     }
     function memValue(used, total) {
         return total > 0 ? `${root.fmtGb(used)} / ${root.fmtGb(total)} GB` : "–";

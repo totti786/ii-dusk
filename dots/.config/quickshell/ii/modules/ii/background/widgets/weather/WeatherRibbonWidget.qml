@@ -204,7 +204,7 @@ ExpressiveCardWidget {
                 StyledText {
                     x: step.point.x - width / 2
                     y: relief.baseLine + 6
-                    text: step.index === 0 ? Translation.tr("Now") : (String(step.modelData.hour).padStart(2, "0") + "h")
+                    text: step.index === 0 ? Translation.tr("Now") : Translation.tr("%1h").arg(String(step.modelData.hour).padStart(2, "0"))
                     color: root.cardScheme.subtextColorOnBg
                     font.family: Appearance.font.family.main
                     font.pixelSize: 11

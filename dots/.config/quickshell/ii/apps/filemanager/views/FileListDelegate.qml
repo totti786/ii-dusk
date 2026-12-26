@@ -316,7 +316,7 @@ Item {
             StyledText {
                 Layout.preferredWidth: 150
                 elide: Text.ElideRight
-                text: root.subText.length > 0 ? root.subText : Fmt.fmtAgo(root.item?.mtime ?? 0)
+                text: root.subText.length > 0 ? root.subText : Fmt.fmtAgo(root.item?.mtime ?? 0, Translation.tr)
                 font.family: FileManagerStyle.fontMain
                 font.pixelSize: 13
                 color: root.selected ? Qt.alpha(FileManagerStyle.colOnSecondaryContainer, 0.8) : FileManagerStyle.colSubtext

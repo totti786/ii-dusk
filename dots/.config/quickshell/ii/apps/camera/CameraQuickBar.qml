@@ -28,7 +28,7 @@ Rectangle {
             active: root.store && root.store.countdown > 0
             compact: root.compact
             symbol: active ? "timer" : "timer_off"
-            label: active ? (root.store.countdown + "s") : ""
+            label: active ? Translation.tr("%1s").arg(root.store.countdown) : ""
             tooltip: Translation.tr("Self-timer")
             onClicked: if (root.store) root.store.cycleTimer()
         }

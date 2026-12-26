@@ -421,7 +421,7 @@ Item {
                                 step: 1
                                 minVal: 1
                                 maxVal: 60
-                                suffix: "s"
+                                suffix: Translation.tr("s")
                                 onStepped: v => VideoStore.set("seekShort", v)
                             }
                         }
@@ -432,7 +432,7 @@ Item {
                                 step: 5
                                 minVal: 5
                                 maxVal: 300
-                                suffix: "s"
+                                suffix: Translation.tr("s")
                                 onStepped: v => VideoStore.set("seekLong", v)
                             }
                         }
@@ -443,7 +443,7 @@ Item {
                                 step: 5
                                 minVal: 1
                                 maxVal: 120
-                                suffix: "s"
+                                suffix: Translation.tr("s")
                                 onStepped: v => VideoStore.set("seekButton", v)
                             }
                         }
@@ -730,7 +730,7 @@ Item {
                                 minVal: 0.5
                                 maxVal: 15
                                 decimals: 1
-                                suffix: "s"
+                                suffix: Translation.tr("s")
                                 onStepped: v => VideoStore.set("hideDelay", Math.round(v * 1000))
                             }
                         }

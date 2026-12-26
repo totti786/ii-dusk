@@ -27,5 +27,5 @@ ModeCondition {
     reason: !VitalsService.enabled ? "vitals off"
         : root.night === null ? "no night synced yet"
         : root.metric === "score" ? `score ${root.value ?? "none"}`
-        : `${Math.floor(root.night.min / 60)} h ${root.night.min % 60} min`
+        : Translation.tr("%1 h %2 min").arg(Math.floor(root.night.min / 60)).arg(root.night.min % 60)
 }

@@ -139,14 +139,14 @@ Rectangle {
     function _fmtElapsed(ms): string {
         const s = Math.floor(ms / 1000);
         if (s < 60)
-            return s + "s";
+            return Translation.tr("%1s").arg(s);
         const m = Math.floor(s / 60);
         const rem = s % 60;
         if (m < 60)
-            return m + "m " + (rem < 10 ? "0" : "") + rem + "s";
+            return Translation.tr("%1m %2s").arg(m).arg((rem < 10 ? "0" : "") + rem);
         const h = Math.floor(m / 60);
         const rm = m % 60;
-        return h + "h " + (rm < 10 ? "0" : "") + rm + "m";
+        return Translation.tr("%1h %2m").arg(h).arg((rm < 10 ? "0" : "") + rm);
     }
 
     // ─── Feature actions ───────────────────────────────────

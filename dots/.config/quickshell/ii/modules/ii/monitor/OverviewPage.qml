@@ -242,7 +242,7 @@ Flickable {
                     StyledText {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignRight
-                        text: Translation.tr("up %1").arg(Fmt.duration(MonitorService.uptime))
+                        text: Translation.tr("up %1").arg(Fmt.duration(MonitorService.uptime, Translation.tr))
                         color: ClockStyle.colSubtext
                         font.pixelSize: ClockStyle.textSmall
                     }

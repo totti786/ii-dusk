@@ -85,7 +85,7 @@ WeatherTile {
             }
 
             StyledText {
-                text: root.sunrise > 0 ? WL.fmtDuration(root.nextEv.minutes) : "—"
+                text: root.sunrise > 0 ? WL.fmtDuration(root.nextEv.minutes, Translation.tr) : "—"
                 font.family: WeatherStyle.fontNumbers
                 font.variableAxes: WeatherStyle.axesDigitsBold
                 font.pixelSize: WeatherStyle.textTileValue
@@ -95,7 +95,7 @@ WeatherTile {
 
             StyledText {
                 Layout.fillWidth: true
-                text: Translation.tr("Daylight %1").arg(root.daylightMin > 0 ? WL.fmtDuration(root.daylightMin) : "—")
+                text: Translation.tr("Daylight %1").arg(root.daylightMin > 0 ? WL.fmtDuration(root.daylightMin, Translation.tr) : "—")
                 font.family: WeatherStyle.fontMain
                 font.pixelSize: WeatherStyle.textCaption
                 color: WeatherStyle.colSubtext

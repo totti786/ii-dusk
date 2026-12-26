@@ -1,5 +1,10 @@
 .pragma library
 
+// tr: Translation.tr, which a library script cannot reach itself
+function say(tr, key, a, b) {
+    return (tr ? tr(key) : key).replace("%1", a).replace("%2", b);
+}
+
 function bytes(n) {
     n = Number(n) || 0;
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -25,10 +30,10 @@ function ms(v) {
     return v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`;
 }
 
-function duration(sec) {
+function duration(sec, tr) {
     sec = Math.max(0, Math.floor(Number(sec) || 0));
     const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
-    return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m ${sec % 60}s`;
+    return d > 0 ? say(tr, "%1d %2h", d, h) : h > 0 ? say(tr, "%1h %2m", h, m) : say(tr, "%1m %2s", m, sec % 60);
 }
 
 /// How good a round trip is: 0 fine, 1 slow, 2 bad, -1 lost

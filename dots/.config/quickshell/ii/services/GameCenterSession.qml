@@ -110,8 +110,8 @@ Singleton {
         const h = Math.floor(sec / 3600);
         const m = Math.floor((sec % 3600) / 60);
         if (h > 0)
-            return m > 0 ? `${h} h ${m} min` : `${h} h`;
-        return `${Math.max(1, m)} min`;
+            return m > 0 ? Translation.tr("%1 h %2 min").arg(h).arg(m) : Translation.tr("%1 h").arg(h);
+        return Translation.tr("%1 min").arg(Math.max(1, m));
     }
 
     function elapsedText(sec: int): string {

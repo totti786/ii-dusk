@@ -64,7 +64,7 @@ Item {
                 readonly property bool isNext: col.entry.when === "next"
                 readonly property real val: col.entry.value === null || col.entry.value === undefined ? -1 : col.entry.value
                 readonly property bool hasVal: col.val > 0
-                readonly property string label: col.isNow ? Translation.tr("now") : (index % 6 === 0 || index === 23) ? String(index).padStart(2, "0") + "h" : ""
+                readonly property string label: col.isNow ? Translation.tr("now") : (index % 6 === 0 || index === 23) ? Translation.tr("%1h").arg(String(index).padStart(2, "0")) : ""
 
                 x: index * (bars.colW + bars.gap)
                 width: Math.max(1, bars.colW)

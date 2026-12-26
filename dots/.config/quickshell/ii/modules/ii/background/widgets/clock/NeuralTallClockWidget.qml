@@ -47,8 +47,8 @@ AbstractBackgroundWidget {
     readonly property string minutesText: DateTime.minutes
     readonly property string secondsText: DateTime.seconds
     readonly property string dayNumberText: DateTime.dayOfMonthPadded
-    readonly property string monthShortText: Qt.locale().toString(root.now, "MMM").replace(".", "").toUpperCase()
-    readonly property string weekdayShortText: Qt.locale().toString(root.now, "dddd")
+    readonly property string monthShortText: Translation.formatDate(root.now, "MMM").replace(".", "").toUpperCase()
+    readonly property string weekdayShortText: Translation.formatDate(root.now, "dddd")
     readonly property string partOfDay: {
         const h = root.now.getHours();
         if (h < 5)
@@ -143,7 +143,7 @@ AbstractBackgroundWidget {
 
                         StyledText {
                             anchors.centerIn: parent
-                            text: root.monthShortText.slice(0, 3)
+                            text: Translation.clip(root.monthShortText, 3)
                             textFormat: Text.PlainText
                             font.family: Appearance.font.family.title
                             font.pixelSize: 10

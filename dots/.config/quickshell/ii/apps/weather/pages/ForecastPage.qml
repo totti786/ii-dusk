@@ -82,7 +82,7 @@ WeatherPage {
             const b = bandsMap[keys[k]];
             let pText = "";
             if (root.metric === "rain") pText = Math.round(b.peakVal) + "%";
-            else if (root.metric === "wind") pText = (root.windUnit === "ms" ? b.peakVal.toFixed(1) : Math.round(b.peakVal)) + " " + WL.windUnitLabel(root.windUnit);
+            else if (root.metric === "wind") pText = (root.windUnit === "ms" ? b.peakVal.toFixed(1) : Math.round(b.peakVal)) + " " + WL.windUnitLabel(root.windUnit, Translation.tr);
             else if (root.metric === "humidity") pText = Math.round(b.peakVal) + "%";
             else pText = Math.round(b.peakVal) + "°";
             bands.push({
@@ -116,8 +116,8 @@ WeatherPage {
                 loStr = Math.round(lo) + "%";
                 hiStr = Math.round(hi) + "%";
             } else if (root.metric === "wind") {
-                loStr = (root.windUnit === "ms" ? lo.toFixed(1) : Math.round(lo)) + " " + WL.windUnitLabel(root.windUnit);
-                hiStr = (root.windUnit === "ms" ? hi.toFixed(1) : Math.round(hi)) + " " + WL.windUnitLabel(root.windUnit);
+                loStr = (root.windUnit === "ms" ? lo.toFixed(1) : Math.round(lo)) + " " + WL.windUnitLabel(root.windUnit, Translation.tr);
+                hiStr = (root.windUnit === "ms" ? hi.toFixed(1) : Math.round(hi)) + " " + WL.windUnitLabel(root.windUnit, Translation.tr);
             } else {
                 loStr = Math.round(lo) + "°";
                 hiStr = Math.round(hi) + "°";
@@ -267,7 +267,7 @@ WeatherPage {
                                     }
 
                                     StyledText {
-                                        text: Translation.tr(WL.weekdayShort(dayCard.modelData.dt, root.tz)) + " " + WL.fmtShortDate(dayCard.modelData.dt, root.tz)
+                                        text: Translation.formatDate(WL.localDate(dayCard.modelData.dt, root.tz), "ddd d MMM")
                                         font.family: WeatherStyle.fontMain
                                         font.pixelSize: 12
                                         color: dayCard.subFg
@@ -332,7 +332,7 @@ WeatherPage {
                                     model: [
                                         { k: Translation.tr("Rain"),   v: dayCard.modelData.pop + "%" },
                                         { k: Translation.tr("Volume"), v: Number(dayCard.modelData.rain || 0).toFixed(1) + " mm" },
-                                        { k: Translation.tr("Wind"),   v: WL.fmtWind(dayCard.modelData.windMax, root.windUnit, true) },
+                                        { k: Translation.tr("Wind"),   v: WL.fmtWind(dayCard.modelData.windMax, root.windUnit, true, Translation.tr) },
                                         { k: Translation.tr("Hum."),   v: dayCard.modelData.hum + "%" }
                                     ]
 

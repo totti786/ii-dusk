@@ -127,7 +127,7 @@ Item {
         if (elapsedMs <= 0)
             return "";
         const seconds = elapsedMs / 1000;
-        return seconds < 10 ? seconds.toFixed(1) + " s" : String(Math.round(seconds)) + " s";
+        return Translation.tr("%1 s").arg(seconds < 10 ? seconds.toFixed(1) : Math.round(seconds));
     }
 
     /**

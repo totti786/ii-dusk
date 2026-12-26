@@ -63,7 +63,7 @@ VitalsPage {
     function periodLabel(first: string): string {
         const year = first.slice(0, 4) === root.today.slice(0, 4);
         if (root.grouping === "month")
-            return Qt.locale().toString(root.dateOfKey(first), year ? "MMMM" : "MMMM yyyy");
+            return Translation.formatDate(root.dateOfKey(first), year ? "MMMM" : "MMMM yyyy");
         const thisWeek = root.periodOf(root.today);
         if (first === thisWeek)
             return Translation.tr("This week");
@@ -72,8 +72,8 @@ VitalsPage {
         const last = VitalsFormat.addDays(first, 6);
         const a = root.dateOfKey(first), b = root.dateOfKey(last);
         const sameMonth = first.slice(0, 7) === last.slice(0, 7);
-        return Translation.tr("%1 – %2").arg(Qt.locale().toString(a, sameMonth ? "d" : "d MMM"))
-            .arg(Qt.locale().toString(b, last.slice(0, 4) === root.today.slice(0, 4) ? "d MMM" : "d MMM yyyy"));
+        return Translation.tr("%1 – %2").arg(Translation.formatDate(a, sameMonth ? "d" : "d MMM"))
+            .arg(Translation.formatDate(b, last.slice(0, 4) === root.today.slice(0, 4) ? "d MMM" : "d MMM yyyy"));
     }
 
     /// The list: a heading per period, then its days.

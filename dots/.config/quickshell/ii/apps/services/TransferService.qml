@@ -45,10 +45,10 @@ Singleton {
 
     function _fmtEta(sec: real): string {
         if (!sec || !isFinite(sec) || sec <= 0) return "";
-        if (sec < 60) return Math.ceil(sec) + "s";
+        if (sec < 60) return Translation.tr("%1s").arg(Math.ceil(sec));
         const m = Math.floor(sec / 60);
         const s = Math.ceil(sec % 60);
-        return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+        return m < 60 ? Translation.tr("%1m %2s").arg(m).arg(s) : Translation.tr("%1h %2m").arg(Math.floor(m / 60)).arg(m % 60);
     }
 
     function _enqueueShellIpc(item): void {

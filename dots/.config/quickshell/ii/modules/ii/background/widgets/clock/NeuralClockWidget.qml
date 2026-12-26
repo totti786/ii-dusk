@@ -48,7 +48,7 @@ AbstractBackgroundWidget {
     readonly property string minutesText: DateTime.minutes
     readonly property string secondsText: DateTime.seconds
     readonly property string dayNumberText: DateTime.dayOfMonthPadded
-    readonly property string monthShortText: Qt.locale().toString(root.now, "MMM").replace(".", "").toUpperCase()
+    readonly property string monthShortText: Translation.formatDate(root.now, "MMM").replace(".", "").toUpperCase()
     readonly property string weekdayText: {
         const s = DateTime.dayNameLong || "";
         return s.length > 0 ? s.charAt(0).toUpperCase() + s.slice(1) : "";
@@ -203,7 +203,7 @@ AbstractBackgroundWidget {
 
                         StyledText {
                             anchors.centerIn: parent
-                            text: root.monthShortText.slice(0, 3)
+                            text: Translation.clip(root.monthShortText, 3)
                             textFormat: Text.PlainText
                             font.family: Appearance.font.family.title
                             font.pixelSize: 12

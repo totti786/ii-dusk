@@ -739,8 +739,6 @@ ClippingRectangle {
         id: compCalendar
         Rectangle {
             readonly property var dt: new Date(Number(root.item?.mtimeMs ?? 0) > 0 ? Number(root.item.mtimeMs) : Date.now())
-            readonly property var months: ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"]
-            readonly property var days: ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"]
 
             color: root.hue.container
 
@@ -763,7 +761,7 @@ ClippingRectangle {
 
                         StyledText {
                             anchors.centerIn: parent
-                            text: months[dt.getMonth()]
+                            text: Translation.formatDate(dt, "MMM").toUpperCase()
                             font.pixelSize: root.fs(9, 15)
                             font.weight: Font.Bold
                             font.letterSpacing: 0.6
@@ -788,7 +786,7 @@ ClippingRectangle {
                         Layout.fillWidth: true
                         Layout.bottomMargin: Math.round(parent.height * 0.08)
                         horizontalAlignment: Text.AlignHCenter
-                        text: days[dt.getDay()]
+                        text: Translation.formatDate(dt, "dddd")
                         font.pixelSize: root.fs(8, 13)
                         font.weight: Font.DemiBold
                         color: Qt.rgba(0.23, 0.11, 0.15, 0.62)

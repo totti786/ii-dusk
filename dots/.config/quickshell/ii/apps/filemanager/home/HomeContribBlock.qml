@@ -70,7 +70,6 @@ Rectangle {
 
     readonly property var monthLabels: {
         const out = [];
-        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
         for (let c = 0; c < card.weeks; c++) {
             const d = card.dayAt(c, 0);
             if (!d)
@@ -80,16 +79,14 @@ Rectangle {
             if (m !== prev && c < card.weeks - 2) {
                 if (out.length && out[out.length - 1].col > c - 3)
                     out.pop();
-                out.push({ col: c, label: months[m] });
+                out.push({ col: c, label: Translation.formatDate(d.date, "MMM") });
             }
         }
         return out;
     }
 
     function prettyDate(d: var): string {
-        const daysNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        return `${daysNames[d.getDay()]}, ${months[d.getMonth()]} ${d.getDate()}`;
+        return Translation.formatDate(d, "ddd, MMM d");
     }
 
     function goRepos(): void {
@@ -183,8 +180,8 @@ Rectangle {
 
             Repeater {
                 model: [
-                    { label: Translation.tr("Current streak"), value: `${card.currentStreak} d` },
-                    { label: Translation.tr("Longest streak"), value: `${card.longestStreak} d` },
+                    { label: Translation.tr("Current streak"), value: Translation.tr("%1 d").arg(card.currentStreak) },
+                    { label: Translation.tr("Longest streak"), value: Translation.tr("%1 d").arg(card.longestStreak) },
                     { label: Translation.tr("Repositories"), value: String(card.repoCount) }
                 ]
 
@@ -273,7 +270,7 @@ Rectangle {
                 spacing: card.step - card.cell
 
                 Repeater {
-                    model: ["", "Mon", "", "Wed", "", "Fri", ""]
+                    model: ["", 1, "", 3, "", 5, ""].map(day => day === "" ? "" : Translation.dayName(day, Translation.isArabic ? Locale.NarrowFormat : Locale.ShortFormat))
                     delegate: StyledText {
                         required property string modelData
                         width: card.labelW

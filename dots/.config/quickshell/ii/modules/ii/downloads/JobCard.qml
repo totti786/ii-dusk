@@ -63,7 +63,7 @@ Rectangle {
             }
             StyledText {
                 Layout.fillWidth: true
-                text: Fmt.jobLine(root.job)
+                text: Fmt.jobLine(root.job, Translation.tr)
                 color: root.failed ? ClockStyle.colError : ClockStyle.colSubtext
                 font.pixelSize: ClockStyle.textSmall
                 elide: Text.ElideRight

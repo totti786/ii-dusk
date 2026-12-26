@@ -263,7 +263,7 @@ MusicHomeList {
     function timeText(seconds): string {
         const mins = Math.max(0, Math.round(seconds / 60));
         const hrs = Math.floor(mins / 60);
-        return mins <= 0 ? "" : hrs > 0 ? (hrs + " h " + String(mins % 60).padStart(2, "0")) : (mins + " min");
+        return mins <= 0 ? "" : hrs > 0 ? Translation.tr("%1 h %2").arg(hrs).arg(String(mins % 60).padStart(2, "0")) : Translation.tr("%1 min").arg(mins);
     }
     readonly property var statsData: {
         const year = MusicStats.totals(MusicStats.thisYear, "online");

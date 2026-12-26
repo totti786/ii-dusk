@@ -27,7 +27,7 @@ UtilityTile {
     readonly property string mainText: ClockFormat.stopwatch(tile.centiseconds).main
     // Square text: "m:ss" under an hour, "h:mm" beyond (seconds no longer fit).
     readonly property string shortText: tile.seconds >= 3600
-        ? Math.floor(tile.seconds / 3600) + "h" + ClockFormat.pad(Math.floor((tile.seconds % 3600) / 60))
+        ? Translation.tr("%1h%2").arg(Math.floor(tile.seconds / 3600)).arg(ClockFormat.pad(Math.floor((tile.seconds % 3600) / 60)))
         : Math.floor(tile.seconds / 60) + ":" + ClockFormat.pad(tile.seconds % 60)
     readonly property int currentLap: tile.centiseconds - (tile.laps.length > 0 ? tile.laps[tile.laps.length - 1] : 0)
     readonly property bool clickToggles: Config.options?.dock?.utilities?.stopwatch?.clickToggles ?? true

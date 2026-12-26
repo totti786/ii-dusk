@@ -206,7 +206,7 @@ Item {
                 stats: !apisRoot.weatherReady ? [] : [
                     { value: apisRoot.weather.temp, label: Translation.tr("Now") },
                     { value: apisRoot.weather.humidity, label: Translation.tr("Humidity") },
-                    { value: Config.options.bar.weather.fetchInterval + "m", label: Translation.tr("Refresh") }
+                    { value: Translation.tr("%1m").arg(Config.options.bar.weather.fetchInterval), label: Translation.tr("Refresh") }
                 ]
                 actionLabel: Translation.tr("Weather settings")
                 onOpened: apisRoot.open("apis/WeatherApiConfig.qml")

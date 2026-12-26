@@ -375,10 +375,10 @@ Item {
                         StyledText {
                             visible: !engine.zenGuided || engine.mode !== "zen"
                             text: engine.mode === "time"
-                                ? String(Math.max(0, Math.ceil(engine.timeLimitSeconds - engine.elapsedSeconds))) + "s"
+                                ? Translation.tr("%1s").arg(Math.max(0, Math.ceil(engine.timeLimitSeconds - engine.elapsedSeconds)))
                                 : (engine.mode === "words"
                                     ? String(engine.completedWords()) + "/" + String(engine.wordLimit)
-                                    : String(Math.floor(engine.elapsedSeconds)) + "s")
+                                    : Translation.tr("%1s").arg(Math.floor(engine.elapsedSeconds)))
                             font.family: Appearance.font.family.monospace
                             font.pixelSize: Appearance.font.pixelSize.huge
                             font.weight: Font.DemiBold

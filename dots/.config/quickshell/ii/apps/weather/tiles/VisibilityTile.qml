@@ -49,7 +49,7 @@ WeatherTile {
 
         StyledText {
             text: root.visMeters !== null && root.visMeters !== undefined
-                ? WL.fmtVisibility(root.visMeters, root.windUnit)
+                ? WL.fmtVisibility(root.visMeters, root.windUnit, Translation.tr)
                 : "—"
             font.family: WeatherStyle.fontNumbers
             font.variableAxes: WeatherStyle.axesDigitsBold

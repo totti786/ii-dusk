@@ -72,7 +72,7 @@ VitalsPage {
     }
 
     function dayDate(date: string): string {
-        return Qt.locale().toString(new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))), "d MMM yyyy");
+        return Translation.formatDate(new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10))), "d MMM yyyy");
     }
 
     component Toggle: StyledSwitch {

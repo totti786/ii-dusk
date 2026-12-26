@@ -139,7 +139,7 @@ WeatherPage {
             },
             "wind_new": {
                 title: Translation.tr("Wind"),
-                unit: "m/s",
+                unit: Translation.tr("m/s"),
                 min: "0", mid: "15", max: "30+",
                 c0: "#86efac", c1: "#eab308", c2: "#dc2626"
             },

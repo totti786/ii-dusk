@@ -712,7 +712,7 @@ FocusScope {
                                     anchors { fill: parent; margins: 8 }
                                     spacing: 2
                                     StyledText {
-                                        text: hit.modelData.author.name + "  ·  " + Md.formatTime(hit.modelData.timestamp)
+                                        text: hit.modelData.author.name + "  ·  " + Md.formatTime(hit.modelData.timestamp, { tr: Translation.tr, date: Translation.formatDate })
                                         color: ClockStyle.colSubtext
                                         font.pixelSize: ClockStyle.textSmall
                                     }

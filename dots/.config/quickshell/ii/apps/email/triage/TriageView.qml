@@ -99,9 +99,9 @@ Item {
         if (!timestamp) return "";
         const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(timestamp));
         if (diff < 120) return "now";
-        if (diff < 3600) return Math.floor(diff / 60) + "m";
-        if (diff < 86400) return Math.floor(diff / 3600) + "h";
-        return Math.floor(diff / 86400) + "d";
+        if (diff < 3600) return Translation.tr("%1m").arg(Math.floor(diff / 60));
+        if (diff < 86400) return Translation.tr("%1h").arg(Math.floor(diff / 3600));
+        return Translation.tr("%1d").arg(Math.floor(diff / 86400));
     }
 
     function _allItemsSnapshot() {

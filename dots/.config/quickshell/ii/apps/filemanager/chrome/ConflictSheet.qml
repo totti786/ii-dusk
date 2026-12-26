@@ -97,9 +97,9 @@ M3ESideSheetSlot {
             function metaLine(sizeBytes: real, mtimeMs: real): string {
                 const parts = [];
                 if (!isDir) parts.push(Fmt.fmtSize(sizeBytes));
-                const ago = Fmt.fmtAgo(mtimeMs);
+                const ago = Fmt.fmtAgo(mtimeMs, Translation.tr);
                 if (ago.length > 0) parts.push(ago);
-                const dateStr = Fmt.fmtDate(mtimeMs);
+                const dateStr = Fmt.fmtDate(mtimeMs, Translation.formatDate);
                 if (dateStr && dateStr !== "—") parts.push(dateStr);
                 return parts.join(" · ");
             }

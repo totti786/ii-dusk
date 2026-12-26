@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 
+import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
@@ -85,7 +86,7 @@ Rectangle {
             visible: text.length > 0
             Layout.fillWidth: true
             textFormat: Text.RichText
-            text: Md.render(root.embed.description, { "link": ClockStyle.colPrimary, "codeBg": ClockStyle.colSurfaceHighest })
+            text: Md.render(root.embed.description, { "say": { tr: Translation.tr, date: Translation.formatDate }, "link": ClockStyle.colPrimary, "codeBg": ClockStyle.colSurfaceHighest })
             onLinkActivated: link => Qt.openUrlExternally(link)
             color: ClockStyle.colOnSurfaceVariant
             font.pixelSize: ClockStyle.textSmall

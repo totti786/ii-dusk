@@ -190,7 +190,7 @@ Item {
                         width: month.cell
                         height: root.unit * 0.68
                         horizontalAlignment: Text.AlignHCenter
-                        text: Qt.locale().dayName((month.firstDay + 1 + index) % 7, Locale.NarrowFormat)
+                        text: Translation.dayName((month.firstDay + 1 + index) % 7, Locale.NarrowFormat)
                         color: root.muted
                         font.pixelSize: Math.round(root.unit * 0.31)
                     }

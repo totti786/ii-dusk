@@ -67,8 +67,8 @@ Item {
     function fmtEta(sec: real): string {
         const s = Number(sec || 0);
         if (s <= 0) return "";
-        if (s < 60) return `${Math.max(1, Math.round(s))} s`;
-        return `${Math.round(s / 60)} min`;
+        if (s < 60) return Translation.tr("%1 s").arg(Math.max(1, Math.round(s)));
+        return Translation.tr("%1 min").arg(Math.round(s / 60));
     }
 
     readonly property real targetHeight: !root.hasTransfers

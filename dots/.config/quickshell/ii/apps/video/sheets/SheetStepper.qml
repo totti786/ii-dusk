@@ -15,7 +15,7 @@ Rectangle {
     property real value: 0
     property real step: 0.1
     property real defaultValue: 0
-    property string suffix: " s"
+    property string suffix: " " + Translation.tr("s")
 
     signal valueEdited(real val)
     signal resetRequested()

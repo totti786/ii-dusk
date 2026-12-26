@@ -97,7 +97,7 @@ GcCard {
         const m = String(dump ?? "").match(/reports_([a-z]{3})\d+_(\d{4})/);
         if (!m)
             return "";
-        return new Date(Number(m[2]), root.monthNames.indexOf(m[1]), 1).toLocaleDateString(Qt.locale(), "MMMM yyyy");
+        return Translation.formatDate(new Date(Number(m[2]), root.monthNames.indexOf(m[1]), 1), "MMMM yyyy");
     }
 
     readonly property var flagLabels: ({ useWineD3d11: "WineD3D", enableNvapi: "NVAPI", disableEsync: Translation.tr("no esync"), disableFsync: Translation.tr("no fsync"),
@@ -253,7 +253,7 @@ GcCard {
                         color: Appearance.colors.colOnLayer3
                         font.variableAxes: ({ "wght": 620 })
                         text: [rep.modelData.works ? Translation.tr("Works") : Translation.tr("Doesn't work"),
-                            rep.modelData.proton, new Date(rep.modelData.at * 1000).toLocaleDateString(Qt.locale(), "d MMM yyyy")].filter(x => x).join(" · ")
+                            rep.modelData.proton, Translation.formatDate(new Date(rep.modelData.at * 1000), "d MMM yyyy")].filter(x => x).join(" · ")
                     }
                     StyledText {
                         Layout.maximumWidth: 260

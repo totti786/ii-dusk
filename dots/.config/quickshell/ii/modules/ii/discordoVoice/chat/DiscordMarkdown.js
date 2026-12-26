@@ -11,32 +11,39 @@ function escapeHtml(s) {
 
 function pad(n) { return n < 10 ? "0" + n : "" + n; }
 
-function relative(seconds) {
+// say: { tr: Translation.tr, date: Translation.formatDate }, which a library script cannot reach itself
+function relative(seconds, say) {
     const diff = seconds - Date.now() / 1000;
     const abs = Math.abs(diff);
     const units = [[31536000, "year"], [2592000, "month"], [86400, "day"], [3600, "hour"], [60, "minute"]];
+    // Arabic plurals vary with the count, so translated stamps use the short unit letters.
+    const short = { year: "%1 y", month: "%1 mo", day: "%1 d", hour: "%1 h", minute: "%1 min" };
     for (const [size, name] of units) {
         if (abs >= size) {
             const n = Math.floor(abs / size);
+            if (say && say.tr("just now") !== "just now")
+                return say.tr(diff < 0 ? "%1 ago" : "in %1").replace("%1", say.tr(short[name]).replace("%1", n));
             const text = n + " " + name + (n === 1 ? "" : "s");
             return diff < 0 ? text + " ago" : "in " + text;
         }
     }
-    return diff < 0 ? "just now" : "in a moment";
+    const soon = diff < 0 ? "just now" : "in a moment";
+    return say ? say.tr(soon) : soon;
 }
 
 /** <t:1700000000:R> and friends */
-function timestamp(seconds, style) {
+function timestamp(seconds, style, say) {
+    const day = date => say ? say.date(date, "ddd d MMM yyyy") : date.toDateString();
     const d = new Date(seconds * 1000);
     const time = pad(d.getHours()) + ":" + pad(d.getMinutes());
     switch (style) {
     case "t": return time;
     case "T": return time + ":" + pad(d.getSeconds());
     case "d": return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear();
-    case "D": return d.toDateString();
-    case "F": return d.toDateString() + " " + time;
-    case "R": return relative(seconds);
-    default: return d.toDateString() + " " + time;
+    case "D": return day(d);
+    case "F": return day(d) + " " + time;
+    case "R": return relative(seconds, say);
+    default: return day(d) + " " + time;
     }
 }
 
@@ -86,7 +93,7 @@ function render(content, opts) {
     const size = jumbo ? 48 : o.emojiSize;
     text = text.replace(/&lt;(a?):(\w+):(\d+)&gt;/g, (m, anim, name, id) =>
         keep('<img src="' + emojiUrl(id, anim === "a", size * 2) + '" width="' + size + '" height="' + size + '" alt=":' + name + ':">'));
-    text = text.replace(/&lt;t:(\d+)(?::([tTdDfFR]))?&gt;/g, (m, ts, style) => keep(timestamp(Number(ts), style || "f")));
+    text = text.replace(/&lt;t:(\d+)(?::([tTdDfFR]))?&gt;/g, (m, ts, style) => keep(timestamp(Number(ts), style || "f", o.say)));
 
     // inline styles, longest markers first
     const wrap = (re, open, close) => { text = text.replace(re, (m, inner) => open + inner + close); };
@@ -136,7 +143,7 @@ function plain(content) {
         .split(CHANNEL_OPEN).join("").split(CHANNEL_CLOSE).join("").replace(/<a?:(\w+):\d+>/g, ":$1:");
 }
 
-function formatTime(iso) {
+function formatTime(iso, say) {
     const d = new Date(iso);
     if (isNaN(d.getTime()))
         return "";
@@ -146,13 +153,13 @@ function formatTime(iso) {
         return time;
     const y = new Date(now.getTime() - 86400000);
     if (d.toDateString() === y.toDateString())
-        return "Yesterday " + time;
+        return (say ? say.tr("Yesterday") : "Yesterday") + " " + time;
     return pad(d.getDate()) + "/" + pad(d.getMonth() + 1) + "/" + d.getFullYear() + " " + time;
 }
 
-function dayLabel(iso) {
+function dayLabel(iso, say) {
     const d = new Date(iso);
-    return isNaN(d.getTime()) ? "" : d.toDateString();
+    return isNaN(d.getTime()) ? "" : say ? say.date(d, "ddd d MMM yyyy") : d.toDateString();
 }
 
 function humanSize(bytes) {

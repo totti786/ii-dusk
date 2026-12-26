@@ -37,7 +37,7 @@ UtilityTile {
     readonly property real remainingFraction: tile.current
         ? tile.secondsLeft / Math.max(1, tile.current.durationSeconds ?? 1) : 0
     readonly property string timeText: TimerService.formatCountdownDuration(tile.secondsLeft)
-    readonly property string shortText: tile.secondsLeft >= 3600 ? Math.ceil(tile.secondsLeft / 3600) + "h"
+    readonly property string shortText: tile.secondsLeft >= 3600 ? Translation.tr("%1h").arg(Math.ceil(tile.secondsLeft / 3600))
         : tile.secondsLeft >= 600 ? String(Math.ceil(tile.secondsLeft / 60))
         : Math.floor(tile.secondsLeft / 60) + ":" + ClockFormat.pad(tile.secondsLeft % 60)
     readonly property var presets: Config.options?.dock?.utilities?.timer?.presets ?? [1, 5, 10, 25]

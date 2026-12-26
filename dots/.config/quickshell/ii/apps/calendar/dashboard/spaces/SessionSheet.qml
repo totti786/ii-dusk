@@ -275,7 +275,7 @@ SheetFrame {
             ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true
-                Hint { text: Qt.formatDateTime(new Date(parent.modelData.start), "dd MMM yyyy · hh:mm") + " · " + parent.modelData.minutes + " min" }
+                Hint { text: Translation.formatDate(new Date(parent.modelData.start), "dd MMM yyyy · hh:mm") + " · " + Translation.tr("%1 min").arg(parent.modelData.minutes) }
                 DText {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap

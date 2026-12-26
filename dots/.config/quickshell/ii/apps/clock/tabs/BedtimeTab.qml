@@ -396,7 +396,7 @@ Item {
                 }
                 Stat {
                     symbol: root.averageLate > BedtimeService.onTimeGraceMinutes ? "schedule" : "bedtime"
-                    value: root.recorded.length > 0 ? (root.averageLate > 0 ? "+" : "") + root.averageLate + "m" : "—"
+                    value: root.recorded.length > 0 ? (root.averageLate > 0 ? "+" : "") + Translation.tr("%1m").arg(root.averageLate) : "—"
                     caption: Translation.tr("average vs. target")
                     colAccent: root.averageLate > BedtimeService.onTimeGraceMinutes ? ClockStyle.colErrorContainer : ClockStyle.colTertiaryContainer
                     colOnAccent: root.averageLate > BedtimeService.onTimeGraceMinutes ? ClockStyle.colOnErrorContainer : ClockStyle.colOnTertiaryContainer

@@ -89,7 +89,7 @@ Item {
                     constrainLabel: true
                     Layout.fillWidth: true
                     symbol: "timer"
-                    label: Translation.tr("Focus") + " · " + Math.round(TimerService.focusTime / 60) + " min"
+                    label: Translation.tr("Focus") + " · " + Translation.tr("%1 min").arg(Math.round(TimerService.focusTime / 60))
                     enabled: !TimerService.pomodoroRunning && !TimerService.focusSessionActive
                     onClicked: {
                         TimerService.startFocusSession(root.note.title, TimerService.focusTime, TimerService.breakTime, 1, root.ref);

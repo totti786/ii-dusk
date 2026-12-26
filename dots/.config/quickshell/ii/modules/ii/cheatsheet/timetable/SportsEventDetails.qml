@@ -157,7 +157,7 @@ Item {
         const periods = Number(regulation.periods ?? 0);
         const periodName = root.text(regulation.displayName || regulation.name);
         const clockSeconds = Number(regulation.clock ?? 0);
-        const clock = clockSeconds > 0 ? `${Math.round(clockSeconds / 60)} min` : "";
+        const clock = clockSeconds > 0 ? Translation.tr("%1 min").arg(Math.round(clockSeconds / 60)) : "";
         return [periods > 0 ? `${periods} × ${periodName}` : periodName, clock].filter(value => value.length > 0).join(" · ");
     }
 

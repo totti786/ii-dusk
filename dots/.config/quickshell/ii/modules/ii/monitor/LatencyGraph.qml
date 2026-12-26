@@ -158,9 +158,9 @@ Item {
             ctx.fillStyle = ClockStyle.colSubtext.toString();
             const span = (root.length - 1) * root.interval;
             ctx.textAlign = "left";
-            ctx.fillText(`-${Math.round(span)}s`, x0, height - 3);
+            ctx.fillText("-" + Translation.tr("%1s").arg(Math.round(span)), x0, height - 3);
             ctx.textAlign = "center";
-            ctx.fillText(`-${Math.round(span / 2)}s`, x0 + w / 2, height - 3);
+            ctx.fillText("-" + Translation.tr("%1s").arg(Math.round(span / 2)), x0 + w / 2, height - 3);
             ctx.textAlign = "right";
             ctx.fillText(Translation.tr("now"), x1, height - 3);
         }

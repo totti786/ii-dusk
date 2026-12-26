@@ -57,7 +57,7 @@ Item {
     readonly property string name: {
         switch (root.kind) {
         case "calendar": {
-            const day = DateTime.clock.date.toLocaleDateString(Qt.locale(), "dddd");
+            const day = Translation.formatDate(DateTime.clock.date, "dddd");
             return day.charAt(0).toUpperCase() + day.slice(1);
         }
         case "tasks": return Translation.tr("Tasks");
@@ -119,7 +119,7 @@ Item {
     readonly property string caption: {
         switch (root.kind) {
         case "calendar": {
-            const month = DateTime.clock.date.toLocaleDateString(Qt.locale(), "MMMM");
+            const month = Translation.formatDate(DateTime.clock.date, "MMMM");
             return month.charAt(0).toUpperCase() + month.slice(1);
         }
         case "tasks": return root.openTasks.length > 0 ? Translation.tr("remaining") : Translation.tr("All done");

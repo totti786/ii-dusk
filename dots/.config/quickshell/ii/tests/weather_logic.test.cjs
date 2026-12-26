@@ -31,7 +31,7 @@ const WL = vm.runInThisContext(`(() => {
         localParts,
         localDateKey,
         fmtHour,
-        fmtShortDate,
+        localDate,
         weekdayShort,
         fmtDuration,
         convertTemp,

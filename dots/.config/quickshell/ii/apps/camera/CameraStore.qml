@@ -71,7 +71,7 @@ QtObject {
             return "";
         const parts = [];
         if (store.countdown > 0)
-            parts.push(store.countdown + "s");
+            parts.push(Translation.tr("%1s").arg(store.countdown));
         if (store.burst)
             parts.push("×" + store.burstCount);
         return parts.join(" · ");

@@ -52,7 +52,7 @@ SheetFrame {
         SheetField {
             Layout.fillWidth: true
             caption: Translation.tr("Date")
-            value: Qt.formatDate(sheet.start, "dd MMM yyyy")
+            value: Translation.formatDate(sheet.start, "dd MMM yyyy")
             onClicked: sheet.host.pickDate(sheet.start, caption, d => {
                 sheet.start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), sheet.start.getHours(), sheet.start.getMinutes());
             })

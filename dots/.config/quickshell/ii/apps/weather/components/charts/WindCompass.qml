@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import qs.clock.components
+import qs.services
 import qs.modules.common.widgets
 import qs.weather.components
 
@@ -20,7 +21,7 @@ Item {
 
     property real deg: 0
     property string speedText: "0"
-    property string unitText: "km/h"
+    property string unitText: Translation.tr("km/h")
     property color colTintBase: WeatherStyle.colOnSecondaryContainer
 
     implicitWidth: 220
@@ -66,10 +67,10 @@ Item {
     // Cardinal labels N / E / S / W at radius 86
     Repeater {
         model: [
-            { label: "N", angle: -90, primary: true },
-            { label: "E", angle: 0,   primary: false },
-            { label: "S", angle: 90,  primary: false },
-            { label: "W", angle: 180, primary: false }
+            { label: Translation.tr("N"), angle: -90, primary: true },
+            { label: Translation.tr("E"), angle: 0,   primary: false },
+            { label: Translation.tr("S"), angle: 90,  primary: false },
+            { label: Translation.tr("W"), angle: 180, primary: false }
         ]
 
         delegate: StyledText {

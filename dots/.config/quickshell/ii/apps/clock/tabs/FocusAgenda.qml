@@ -171,8 +171,8 @@ StyledFlickable {
                         text: item.event.content || item.event.summary || Translation.tr("Focus")
                     }
                     Hint {
-                        text: Qt.formatDateTime(item.event.startDate, "ddd dd MMM · hh:mm") + " – " + Qt.formatTime(item.event.endDate, "hh:mm")
-                            + " · " + item.plan.cycles + " × " + item.plan.focusMin + " min"
+                        text: Translation.formatDate(item.event.startDate, "ddd dd MMM · hh:mm") + " – " + Qt.formatTime(item.event.endDate, "hh:mm")
+                            + " · " + item.plan.cycles + " × " + Translation.tr("%1 min").arg(item.plan.focusMin)
                     }
                     Hint {
                         text: SpacesService.describe(item.plan.owner).title + " · " + (item.plan.notifyOnly ? Translation.tr("Notify only") : Translation.tr("Auto start"))
@@ -217,7 +217,7 @@ StyledFlickable {
                     Layout.fillWidth: true
                     Dash.DText {
                         Layout.fillWidth: true
-                        text: parent.modelData.label + " · " + (parent.modelData.minutes ? parent.modelData.minutes + " min" :
+                        text: parent.modelData.label + " · " + (parent.modelData.minutes ? Translation.tr("%1 min").arg(parent.modelData.minutes) :
                             parent.modelData.status === "skipped" ? Translation.tr("Skipped") : Translation.tr("Interrupted"))
                     }
                     Hint {
@@ -290,7 +290,7 @@ StyledFlickable {
             Hint {
                 text: !root.valid ? Translation.tr("Choose a future time and a duration up to 24 hours.")
                     : root.conflict ? Translation.tr("Overlaps with %1").arg(root.conflict.content || root.conflict.summary)
-                    : Translation.tr("Ends at %1").arg(Qt.formatDateTime(root.end, "dd MMM hh:mm"))
+                    : Translation.tr("Ends at %1").arg(Translation.formatDate(root.end, "dd MMM hh:mm"))
             }
             Hint { visible: !!root.draft?.event; text: Translation.tr("Saving also changes the calendar event.") }
             RowLayout {

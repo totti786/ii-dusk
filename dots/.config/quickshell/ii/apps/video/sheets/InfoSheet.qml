@@ -171,7 +171,7 @@ StyledFlickable {
         if (info.droppedFrames !== undefined && Number(info.droppedFrames) >= 0)
             root._addRow(pRows, Translation.tr("Dropped frames"), String(info.droppedFrames));
         if (info.cacheSeconds !== undefined && isFinite(Number(info.cacheSeconds)))
-            root._addRow(pRows, Translation.tr("Cache"), Number(info.cacheSeconds).toFixed(1) + " s");
+            root._addRow(pRows, Translation.tr("Cache"), Translation.tr("%1 s").arg(Number(info.cacheSeconds).toFixed(1)));
         if (Number(info.cacheBytes) > 0)
             root._addRow(pRows, Translation.tr("Cache size"), root._fmtSize(info.cacheBytes));
         if (pRows.length > 0)

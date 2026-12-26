@@ -203,7 +203,7 @@ Item {
             }
             StatChip {
                 label: Translation.tr("time")
-                value: String(Math.round(root.engine?.elapsedSeconds ?? 0)) + "s"
+                value: Translation.tr("%1s").arg(Math.round(root.engine?.elapsedSeconds ?? 0))
             }
             StatChip {
                 visible: root.hasTarget
@@ -214,7 +214,7 @@ Item {
             StatChip {
                 label: Translation.tr("test")
                 value: root.engine?.mode === "time"
-                    ? String(root.engine?.timeLimitSeconds) + "s"
+                    ? Translation.tr("%1s").arg(root.engine?.timeLimitSeconds)
                     : (root.engine?.mode === "words"
                         ? String(root.engine?.wordLimit) + " " + Translation.tr("words")
                         : (root.engine?.zenGuided ? Translation.tr("guided zen") : Translation.tr("zen")))

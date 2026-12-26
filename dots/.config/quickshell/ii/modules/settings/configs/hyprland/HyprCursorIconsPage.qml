@@ -87,7 +87,7 @@ HyprSubPage {
                 bare: true
                 optionKey: "cursor:inactive_timeout"
                 text: Translation.tr("Hide when idle")
-                valueText: value < 0.5 ? Translation.tr("Never") : `${value.toFixed(1)} s`
+                valueText: value < 0.5 ? Translation.tr("Never") : Translation.tr("%1 s").arg(value.toFixed(1))
                 from: 0
                 to: 30
                 stepSize: 0.5

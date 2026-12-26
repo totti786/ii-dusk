@@ -1,5 +1,10 @@
 .pragma library
 
+// tr: Translation.tr, which a library script cannot reach itself
+function say(tr, key, a, b) {
+    return (tr ? tr(key) : key).replace("%1", a).replace("%2", b);
+}
+
 /** 1536 -> "1.5 KiB": sizes the way pacman prints them. */
 function bytes(n) {
     n = Number(n) || 0;
@@ -17,13 +22,13 @@ function needsRestart(name) {
     return /^(linux(-[a-z]+)?|linux-.*-headers|systemd|systemd-libs|glibc|nvidia(-.*)?|mesa|intel-ucode|amd-ucode|linux-firmware.*)$/.test(name);
 }
 
-function ago(ms) {
+function ago(ms, tr) {
     if (!ms)
         return "";
     const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
     if (s < 60)
-        return "just now";
+        return say(tr, "just now");
     if (s < 3600)
-        return Math.round(s / 60) + " min ago";
-    return Math.round(s / 3600) + " h ago";
+        return say(tr, "%1 min ago", Math.round(s / 60));
+    return say(tr, "%1 h ago", Math.round(s / 3600));
 }

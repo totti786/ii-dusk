@@ -224,14 +224,14 @@ Item {
                     spacing: ClockStyle.gapSmall
                     Stat { label: Translation.tr("Download speed"); value: Fmt.speed(root.torrent?.dlspeed) }
                     Stat { label: Translation.tr("Upload speed"); value: Fmt.speed(root.torrent?.upspeed) }
-                    Stat { label: Translation.tr("Time left"); value: root.done ? "—" : (Fmt.eta(root.torrent?.eta) || "—") }
+                    Stat { label: Translation.tr("Time left"); value: root.done ? "—" : (Fmt.eta(root.torrent?.eta, Translation.tr) || "—") }
                     Stat { label: Translation.tr("Share ratio"); value: (root.torrent?.ratio ?? 0).toFixed(2) }
                     Stat { label: Translation.tr("Downloaded"); value: Fmt.bytes(root.props.total_downloaded) }
                     Stat { label: Translation.tr("Uploaded"); value: Fmt.bytes(root.props.total_uploaded) }
                     Stat { label: Translation.tr("Seeds"); value: `${root.torrent?.num_seeds ?? 0} of ${root.torrent?.num_complete ?? 0}` }
                     Stat { label: Translation.tr("Peers"); value: `${root.torrent?.num_leechs ?? 0} of ${root.torrent?.num_incomplete ?? 0}` }
                     Stat { label: Translation.tr("Availability"); value: (root.torrent?.availability ?? 0) >= 0 ? (root.torrent?.availability ?? 0).toFixed(2) : "—" }
-                    Stat { label: Translation.tr("Active for"); value: Fmt.duration(root.props.time_elapsed) }
+                    Stat { label: Translation.tr("Active for"); value: Fmt.duration(root.props.time_elapsed, Translation.tr) }
                 }
             }
 

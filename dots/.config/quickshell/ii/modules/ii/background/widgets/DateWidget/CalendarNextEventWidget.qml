@@ -92,12 +92,12 @@ AbstractBackgroundWidget {
             return "";
         }
         let totalMins = Math.floor(diffMs / 60000);
-        if (totalMins < 60) return "in " + String(totalMins) + "m";
-        if (totalMins >= 24 * 60) return "in " + String(Math.round(totalMins / (24 * 60))) + "d";
+        if (totalMins < 60) return Translation.tr("in %1m").arg(totalMins);
+        if (totalMins >= 24 * 60) return Translation.tr("in %1d").arg(Math.round(totalMins / (24 * 60)));
         let hours = Math.floor(totalMins / 60);
         let mins = totalMins % 60;
-        if (mins === 0) return "in " + String(hours) + "h";
-        return "in " + String(hours) + "h " + String(mins) + "m";
+        if (mins === 0) return Translation.tr("in %1h").arg(hours);
+        return Translation.tr("in %1h %2m").arg(hours).arg(mins);
     }
 
     StyledRectangularShadow {

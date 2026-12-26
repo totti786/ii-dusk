@@ -462,7 +462,7 @@ VitalsPage {
                     text: {
                         const d = row.modelData.date;
                         const when = new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, 1);
-                        return Qt.locale().toString(when, d.slice(0, 4) === root.today.slice(0, 4) ? "MMMM" : "MMMM yyyy");
+                        return Translation.formatDate(when, d.slice(0, 4) === root.today.slice(0, 4) ? "MMMM" : "MMMM yyyy");
                     }
                     font.pixelSize: ClockStyle.textNormal
                     font.weight: Font.DemiBold
@@ -497,7 +497,7 @@ VitalsPage {
                                 const d = row.modelData.date ?? "";
                                 if (d === "")
                                     return "";
-                                return Qt.locale().toString(new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))), "ddd d");
+                                return Translation.formatDate(new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10))), "ddd d");
                             }
                             elide: Text.ElideRight
                             font.pixelSize: ClockStyle.textSmall

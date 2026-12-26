@@ -186,7 +186,7 @@ ClockSheet {
         shapeKind: MaterialShape.Shape.Sunny
         caption: Translation.tr("Size and install date")
         value: [ProgramsStyle.bytes(root.program?.size ?? 0),
-            root.program?.installed > 0 ? new Date(root.program.installed * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat) : ""]
+            root.program?.installed > 0 ? Translation.formatDate(new Date(root.program.installed * 1000), Locale.ShortFormat) : ""]
             .filter(Boolean).join(" · ")
     }
 

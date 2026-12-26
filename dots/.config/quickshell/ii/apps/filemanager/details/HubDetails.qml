@@ -258,7 +258,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 1
                         StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: String(modelData.file || ""); font.pixelSize: 13; font.weight: Font.DemiBold; color: FileManagerStyle.colOnSurface }
-                        StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${modelData.note || ""} · ${Fmt.fmtAgo(modelData.when)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
+                        StyledText { Layout.fillWidth: true; elide: Text.ElideRight; text: `${modelData.note || ""} · ${Fmt.fmtAgo(modelData.when, Translation.tr)}`; font.pixelSize: 11; color: FileManagerStyle.colSubtext }
                     }
                 }
             }
@@ -295,7 +295,7 @@ ColumnLayout {
 
         function fmtPt(mins: int): string {
             const m = Math.max(0, Math.round(Number(mins || 0)));
-            return m >= 60 ? `${Math.round(m / 60)} h` : `${m} min`;
+            return m >= 60 ? Translation.tr("%1 h").arg(Math.round(m / 60)) : Translation.tr("%1 min").arg(m);
         }
 
         function countSource(src: string): int {
@@ -514,7 +514,7 @@ ColumnLayout {
                         anchors.margins: 12
                         spacing: 6
                         StyledText { text: Translation.tr("Last session"); font.pixelSize: 11; font.weight: Font.Bold; color: FileManagerStyle.colOnSurfaceVariant }
-                        StyledText { width: parent.width; elide: Text.ElideRight; text: Fmt.fmtAgo(gamesCol.selGame?.last || 0); font.pixelSize: 14; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesRound; color: FileManagerStyle.colOnSurface }
+                        StyledText { width: parent.width; elide: Text.ElideRight; text: Fmt.fmtAgo(gamesCol.selGame?.last || 0, Translation.tr); font.pixelSize: 14; font.weight: Font.Bold; font.variableAxes: FileManagerStyle.axesRound; color: FileManagerStyle.colOnSurface }
                     }
                 }
             }

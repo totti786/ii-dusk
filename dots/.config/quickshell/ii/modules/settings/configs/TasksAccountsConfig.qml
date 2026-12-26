@@ -626,10 +626,10 @@ Item {
         if (elapsed < 60000)
             return Translation.tr("Just now");
         if (elapsed < 3600000)
-            return Math.floor(elapsed / 60000) + "m ago";
+            return Translation.tr("%1m ago").arg(Math.floor(elapsed / 60000));
         if (elapsed < 86400000)
-            return Math.floor(elapsed / 3600000) + "h ago";
-        return Math.floor(elapsed / 86400000) + "d ago";
+            return Translation.tr("%1h ago").arg(Math.floor(elapsed / 3600000));
+        return Translation.tr("%1d ago").arg(Math.floor(elapsed / 86400000));
     }
 
     function openFolderPicker() {

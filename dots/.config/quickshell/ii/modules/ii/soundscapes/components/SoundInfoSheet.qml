@@ -30,7 +30,7 @@ ClockSheet {
         return license.replace(/-/g, " ").replace("GPL 3.0 only", "GPL 3.0");
     }
     function clipLength(seconds) {
-        return seconds >= 60 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : `${Math.round(seconds)} s`;
+        return seconds >= 60 ? `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}` : Translation.tr("%1 s").arg(Math.round(seconds));
     }
 
     SoundBadge {

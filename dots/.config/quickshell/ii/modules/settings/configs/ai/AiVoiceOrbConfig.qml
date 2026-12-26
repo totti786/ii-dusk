@@ -735,7 +735,7 @@ Item {
                 to: 1.5
                 stepSize: 0.05
                 usePercentTooltip: false
-                tooltipContent: Number(value).toFixed(2) + " s"
+                tooltipContent: Translation.tr("%1 s").arg(Number(value).toFixed(2))
                 value: Config.options.ai.voice.endSilence
                 onValueChanged: Config.options.ai.voice.endSilence = Math.round(value * 100) / 100
             }

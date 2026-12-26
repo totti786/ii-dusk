@@ -1,5 +1,10 @@
 .pragma library
 
+// tr: Translation.tr, which a library script cannot reach itself
+function say(tr, key, a, b) {
+    return (tr ? tr(key) : key).replace("%1", a).replace("%2", b);
+}
+
 /**
  * Number formatting for the usage overlay.
  *
@@ -10,33 +15,33 @@
 
 /// Seconds as "3 h 12 min" / "12 min" / "48 s". Anything under a second reads as
 /// nothing rather than "0 s" — a rounding artefact is not information.
-function duration(seconds) {
+function duration(seconds, tr) {
     const s = Math.round(seconds ?? 0);
     if (s <= 0)
         return "—";
     if (s < 60)
-        return `${s} s`;
+        return say(tr, "%1 s", s);
     const minutes = Math.floor(s / 60);
     if (minutes < 60)
-        return `${minutes} min`;
+        return say(tr, "%1 min", minutes);
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
-    return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+    return rest === 0 ? say(tr, "%1 h", hours) : say(tr, "%1 h %2 min", hours, rest);
 }
 
 /// Compact form for chart axes and dense rows: "3h12", "12m", "48s".
-function durationShort(seconds) {
+function durationShort(seconds, tr) {
     const s = Math.round(seconds ?? 0);
     if (s <= 0)
         return "";
     if (s < 60)
-        return `${s}s`;
+        return say(tr, "%1s", s);
     const minutes = Math.floor(s / 60);
     if (minutes < 60)
-        return `${minutes}m`;
+        return say(tr, "%1m", minutes);
     const hours = Math.floor(minutes / 60);
     const rest = minutes % 60;
-    return rest === 0 ? `${hours}h` : `${hours}h${rest}`;
+    return rest === 0 ? say(tr, "%1h", hours) : say(tr, "%1h%2", hours, rest);
 }
 
 /// Watt-hours, switching to mWh below 1 Wh. Battery figures span three orders of

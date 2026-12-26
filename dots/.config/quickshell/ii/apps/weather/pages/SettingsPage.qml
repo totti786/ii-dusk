@@ -550,9 +550,9 @@ WeatherPage {
                             colOnUnselected: WeatherStyle.colOnSurface
                             currentId: root.units.wind ?? "kmh"
                             items: [
-                                { id: "kmh", label: "km/h" },
-                                { id: "ms",  label: "m/s" },
-                                { id: "mph", label: "mph" }
+                                { id: "kmh", label: Translation.tr("km/h") },
+                                { id: "ms",  label: Translation.tr("m/s") },
+                                { id: "mph", label: Translation.tr("mph") }
                             ]
                             onSelected: id => WeatherAppService.setUnit("wind", id)
                         }
