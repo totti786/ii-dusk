@@ -274,6 +274,15 @@ local function build_action(entry, spec, scale)
     return nil, "unknown kind"
 end
 
+-- The compositor runs gestures on the lock screen too, and the lock surface is see-through:
+-- a swipe there could bring a workspace back into view or close a window. While locked only
+-- these stay registered. The shell reports the lock through ii_gestures.set_locked().
+local session_locked = false
+
+local function lock_safe(entry)
+    return entry.kind == "lua" and entry.action == "volume"
+end
+
 -- Exactly what was handed to hl.gesture, minus the action: what "unset" has to match.
 local applied = {}
 
@@ -314,7 +323,7 @@ function ii_gestures.apply(list)
             problem = "bad direction"
         end
 
-        if not problem then
+        if not problem and (not session_locked or lock_safe(entry)) then
             local scale = math.min(10, math.max(0.1, tonumber(entry.scale) or 1))
             local spec = { fingers = fingers, direction = direction, scale = scale }
             if non_empty(entry.mods) then spec.mods = entry.mods end
@@ -374,6 +383,11 @@ function ii_gestures.reload()
         last_result = ii_gestures.apply(snapshot.bindings)
     end
     return last_result
+end
+
+function ii_gestures.set_locked(value)
+    session_locked = value == true
+    return ii_gestures.reload()
 end
 
 -- Tell the shell how the last reload went. `hyprctl eval` does not hand a return

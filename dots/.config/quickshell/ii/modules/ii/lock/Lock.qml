@@ -270,6 +270,23 @@ LockScreen {
         onTriggered: root.enforceLockWorkspaces()
     }
 
+    // A special workspace sits above the lock workspace and shows through the lock, so one
+    // that opens while locked is closed at once. The event is "id,name,monitor", with an
+    // empty name when one closes.
+    Connections {
+        target: Hyprland
+        enabled: GlobalStates.screenLocked
+        function onRawEvent(event) {
+            if (event.name !== "activespecialv2")
+                return;
+            const [, name, monitor] = String(event.data).split(",");
+            if (!name)
+                return;
+            Quickshell.execDetached(["hyprctl", "--batch",
+                `dispatch hl.dsp.focus {monitor="${monitor}"} ; dispatch hl.dsp.workspace.toggle_special('${name.replace(/^special:/, "")}')`]);
+        }
+    }
+
     // Evict any new window opened while screen is locked out of the temporary lock workspace
     Connections {
         target: HyprlandData

@@ -150,6 +150,27 @@ Scope {
 
     // This stores all the information shared between the lock surfaces on each screen.
     // https://github.com/quickshell-mirror/quickshell-examples/tree/master/lockscreen
+    // Touchpad gestures belong to the compositor, which keeps running them under a lock.
+    function syncLockedGestures() {
+        Quickshell.execDetached(["hyprctl", "eval",
+            `if ii_gestures and ii_gestures.set_locked then ii_gestures.set_locked(${GlobalStates.screenLocked}) end`]);
+    }
+    Connections {
+        target: GlobalStates
+        function onScreenLockedChanged() {
+            root.syncLockedGestures();
+        }
+    }
+    // A config reload registers every gesture again.
+    Connections {
+        target: Hyprland
+        enabled: GlobalStates.screenLocked
+        function onRawEvent(event) {
+            if (event.name === "configreloaded")
+                root.syncLockedGestures();
+        }
+    }
+
     LockContext {
         id: lockContext
 
