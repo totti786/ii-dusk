@@ -30,6 +30,12 @@ Scope {
         if (firstFramesReady) StartupState.finish();
     }
 
+    // The lock screen draws its clock on the desktop widget layer, so widgets must not wait
+    // for the bar and island, which the lock hides anyway.
+    onWallpaperReadyChanged: {
+        if (wallpaperReady && Config.ready) StartupState.releaseWidgets();
+    }
+
     Component.onCompleted: {
         MaterialThemeLoader.reapplyTheme();
         Wallpapers.load();
