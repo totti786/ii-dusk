@@ -1099,6 +1099,9 @@ FloatingWindow {
                                 implicitHeight: 48
                                 buttonRadius: 24
                                 colBackground: Appearance.colors.colPrimary
+                                colBackgroundHover: Appearance.colors.colPrimaryHover
+                                colBackgroundActive: Appearance.colors.colPrimaryActive
+                                colRipple: colBackgroundActive
                                 Layout.alignment: Qt.AlignHCenter
                                 contentItem: Item {
                                     RowLayout {

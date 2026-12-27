@@ -91,7 +91,7 @@ class MemoryLifecycleContractTests(unittest.TestCase):
         source = self.read("services/Notifications.qml")
         self.assertIn("property bool _releasing: false", source)
         self.assertIn("function releaseNotificationObject(notifObject)", source)
-        self.assertIn("notifObject.destroy()", source)  # deferred with Qt.callLater upstream
+        self.assertIn("notifObject.destroy(root.rowExitDuration)", source)  # after the row has faded
         self.assertIn("root._pendingNotifications = root._pendingNotifications.filter", source)
         self.assertIn("maximumHistoryEntries: 200", source)
 

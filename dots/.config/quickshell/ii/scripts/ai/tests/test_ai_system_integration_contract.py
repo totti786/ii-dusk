@@ -69,8 +69,9 @@ class AiSystemIntegrationContractTests(unittest.TestCase):
                 self.assertIn(token, AI)
 
     def test_media_service_tolerates_a_transient_null_player(self):
-        # A null entry must never reach the policy code that reads player properties.
-        self.assertIn("filter(player => player && isRealPlayer(player))", MPRIS)
+        # Selection goes through bestApplicationPlayer(), where a null entry ranks below every real player.
+        self.assertIn("function bestApplicationPlayer()", MPRIS)
+        self.assertRegex(MPRIS, r"if \(!player\)\s+return -1;")
 
 
 if __name__ == "__main__":

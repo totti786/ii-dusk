@@ -56,7 +56,8 @@ Rectangle {
     readonly property var pageFiles: ({
         explore: "ExplorePage", charts: "ChartsPage", releases: "NewReleasesPage",
         moods: "MoodsPage", mood: "MoodCategoryPage", search: "SearchPage",
-        library: "LibraryPage", liked: "LikedPage",
+        library: "LibraryPage", liked: "LikedPage", downloads: "DownloadsPage",
+        history: "HistoryPage",
         uploads: "UploadsPage", playlist: "PlaylistPage", album: "AlbumPage",
         artist: "ArtistPage", radio: "RadioPage", podcast: "PodcastPage",
         episode: "EpisodePage", recap: "RecapPage", account: "AccountPage",
@@ -102,6 +103,8 @@ Rectangle {
         case "together": return Translation.tr("Listen together");
         case "library": return Translation.tr("Library");
         case "liked": return Translation.tr("Liked songs");
+        case "downloads": return Translation.tr("Downloads");
+        case "history": return Translation.tr("History");
         case "listenagain": return Translation.tr("Listen again");
         case "search": return MusicNav.currentArgs.q ? Translation.tr("Search · “%1”").arg(MusicNav.currentArgs.q) : Translation.tr("Search");
         case "queue": return Translation.tr("Queue");
@@ -937,6 +940,19 @@ Rectangle {
         Connections {
             target: MusicStore
             function onDialogRequested(spec) { dialog.show(spec); }
+        }
+    }
+
+    MusicDownloadDialog {
+        id: downloadDialog
+        Connections {
+            target: MusicDownloads
+            function onSetupRequested(item, prefs, initialTracks, resolvingTracks) {
+                downloadDialog.show(item, prefs, initialTracks, resolvingTracks);
+            }
+            function onSetupTracksReady(tracks, failed) {
+                downloadDialog.setTracks(tracks, failed);
+            }
         }
     }
 }

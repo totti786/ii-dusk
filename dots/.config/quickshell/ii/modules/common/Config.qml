@@ -642,7 +642,7 @@ Singleton {
         root.syncAppLaunchAnimation();
         if (Persistent.ready)
             Persistent.tryMigrateAndSyncUserData();
-        LocalPreferences.reconcile();
+        LocalPreferences.reconcile(raw);
         root.externalApplySerial++;
     }
 
@@ -8445,6 +8445,18 @@ Singleton {
             property JsonObject musicApp: JsonObject {
                 property bool enable: true
                 property bool openFloating: true
+                property JsonObject downloads: JsonObject {
+                    property bool configured: false
+                    property string path: FileUtils.trimFileProtocol(`${Directories.home}/Music/ii-music`)
+                    property string mediaType: "audio" // "audio" | "video"
+                    property string audioFormat: "mp3" // see scripts/ytmusic/download_options.json
+                    property int audioBitrate: 320 // 0 (best/auto) | 320 | 192 | 128
+                    property int videoResolution: 720 // 480 | 720 | 1080 | 1440 | 2160 | 0 (best)
+                    property string organization: "subfolder" // "subfolder" | "flat"
+                    property bool writeM3u: false
+                    property bool embedMetadata: true
+                    property bool embedCoverArt: true
+                }
             }
 
             /**
