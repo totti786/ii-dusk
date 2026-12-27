@@ -1180,15 +1180,34 @@ Singleton {
     property bool regionSelectorOpen: false
     property bool searchOpen: false
     property bool screenLocked: false
-    // Shared transition clock for the bar and wrapped-frame visuals. Their
-    // PanelWindows stay mapped while this runs; each layer chooses fade or
-    // slide based on whether the wrapped frame is active.
-    // Also driven by Edit Mode's Lockscreen tab, so the bar leaves the way
-    // it does on a real lock instead of being torn down per tab switch.
-    property real lockBarTransitionProgress: lockLookActive ? 1.0 : 0.0
+    // The real lock runs on every monitor. Keep the editor's preview clock
+    // separate so switching tabs never forces a dock or a notch open.
+    property var lockEdges: []
+    readonly property int lockEdgeDuration: Math.round(510 * Appearance.animMultiplier)
+    property real lockEdgeProgress: screenLocked ? 1 : 0
+    Behavior on lockEdgeProgress {
+        enabled: !Appearance.reducedMotion
+        NumberAnimation {
+            duration: root.lockEdgeDuration
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0.30, 0, 0.43, 1, 1, 1]
+        }
+    }
+    // Media mode normally unmaps entire panels. Restore them behind the lock
+    // and give them time to slide away before their loaders are released.
+    readonly property bool revealMediaEdges: mediaModeActive && !screenLocked
+        && (workspaceRestoreInProgress || lockEdgeProgress > 0)
+    property real mediaEdgeReveal: revealMediaEdges ? 1 : 0
+    Behavior on mediaEdgeReveal {
+        enabled: !root.revealMediaEdges && !root.screenLocked && !Appearance.reducedMotion
+        animation: Appearance.animation.elementMoveFast.numberAnimation.createObject(root)
+    }
+    function mediaEdgeHideFor(screenName) {
+        return root.isMediaModeRevealingDesktop(screenName) ? 1 - root.mediaEdgeReveal : 0;
+    }
+
+    property real lockBarTransitionProgress: editLockLayout ? 1 : 0
     Behavior on lockBarTransitionProgress {
-        // Use the non-overshooting effects curve for opacity. Spatial curves
-        // overshoot and make a fade look like an abrupt blink.
         animation: Appearance.animation.elementMoveSlow.numberAnimation.createObject(root)
     }
     // ── Bar widget lifecycle ─────────────────────────────────────────────
@@ -1316,9 +1335,8 @@ Singleton {
     property var activeLockContext: null
     signal remoteUnlockFinished(bool ok, string code)
     property bool screenTranslatorOpen: false
-    // Ripple signal: emitted by LockSurface on click, received by Background.qml
-    // (WlSessionLock and WlrLayershell panels can't directly share children)
-    signal lockScreenRipple(x: real, y: real)
+    // Normalized on the lock surface, consumed by the wallpaper on that output.
+    signal unlockRippleRequested(screenName: string, origin: point)
     // Asked for by the AI composer's screenshot button, answered by the region
     // selector. The composer has no way of reaching it otherwise: it is a
     // Scope in the shell tree, not a singleton.
@@ -1718,6 +1736,8 @@ Singleton {
             root._lockBarPreviewScreen = "";
     }
     function lockBarProgressFor(screenName) {
+        if (root.screenLocked || root.lockEdgeProgress > 0)
+            return root.lockEdgeProgress;
         if (root._lockBarPreviewScreen !== "" && screenName !== root._lockBarPreviewScreen)
             return 0;
         return root.lockBarTransitionProgress;
@@ -2054,11 +2074,17 @@ Singleton {
         root.policiesPanelOpen = false;
         root.dashboardPanelOpen = false;
         root.mediaControlsOpen = false;
-        if (!root._editKeepWorkspace)
+        root._editWorkspaceGuardArmed = false;
+        editWorkspaceGuardTimer.stop();
+        if (!root._editKeepWorkspace) {
             root._editClearWorkspace();
+            editWorkspaceGuardTimer.restart();
+        }
     }
 
     function _leaveEditMode() {
+        root._editWorkspaceGuardArmed = false;
+        editWorkspaceGuardTimer.stop();
         root._editKeepWorkspace = false;
         root.closeEditWidgetMenu();
         root.closeEditBarMenu();
@@ -2092,10 +2118,26 @@ Singleton {
     property var lockTempWorkspaces: ({})
     property int _editSavedWorkspace: 0
     property int _editTempWorkspace: 0
+    property int _editActiveWorkspace: 0
+    property bool _editWorkspaceGuardArmed: false
 
-    function _editClearWorkspace() {
-        root._editSavedWorkspace = 0;
-        root._editTempWorkspace = 0;
+    Timer {
+        id: editWorkspaceGuardTimer
+        // Wait for _editClearWorkspace()'s hyprctl batch to land before
+        // treating workspace changes on editModeMonitor as a user switch.
+        interval: 550
+        repeat: false
+        onTriggered: {
+            if (!root.editMode || root._editKeepWorkspace)
+                return;
+            root._editWorkspaceGuardArmed = true;
+            root._checkEditWorkspaceSwitched();
+        }
+    }
+
+    function _checkEditWorkspaceSwitched() {
+        if (!root.editMode || root._editKeepWorkspace)
+            return;
         const mon = root.editModeMonitor;
         if (mon === "")
             return;
@@ -2103,6 +2145,51 @@ Singleton {
         const ws = mData?.activeWorkspace?.id;
         if (ws === undefined || ws === null)
             return;
+        if (!root._editWorkspaceGuardArmed) {
+            if (root._editTempWorkspace !== 0 && ws === root._editTempWorkspace) {
+                editWorkspaceGuardTimer.stop();
+                root._editWorkspaceGuardArmed = true;
+            }
+            return;
+        }
+        const hasSpecial = (mData.specialWorkspace?.name ?? "") !== "";
+        const switchedAway = root._editActiveWorkspace !== 0 && ws !== root._editActiveWorkspace;
+        if (!hasSpecial && !switchedAway)
+            return;
+        const hasWindows = (HyprlandData.windowList ?? []).some(w => w.workspace?.id === ws && !w.pinned);
+        if (hasSpecial || hasWindows) {
+            // The user switched to another workspace that has windows (or
+            // opened a special workspace over the canvas): exit edit mode
+            // without yanking them back to the pre-edit workspace.
+            root._editSavedWorkspace = 0;
+            root._editTempWorkspace = 0;
+            root._editActiveWorkspace = 0;
+            root.editMode = false;
+        }
+    }
+
+    Connections {
+        target: HyprlandData
+        enabled: root.editMode && !root._editKeepWorkspace
+
+        function onMonitorsChanged() {
+            root._checkEditWorkspaceSwitched();
+        }
+    }
+
+    function _editClearWorkspace() {
+        root._editSavedWorkspace = 0;
+        root._editTempWorkspace = 0;
+        root._editActiveWorkspace = 0;
+        root._editActiveWorkspace = 0;
+        const mon = root.editModeMonitor;
+        if (mon === "")
+            return;
+        const mData = HyprlandData.monitors.find(m => m.name === mon);
+        const ws = mData?.activeWorkspace?.id;
+        if (ws === undefined || ws === null)
+            return;
+        root._editActiveWorkspace = ws;
         let batch = "";
         // A special workspace is summoned over the desktop; close it first,
         // as the lock does.
@@ -2134,6 +2221,7 @@ Singleton {
                 batch += ` ; dispatch hl.dsp.focus {monitor="${mon}"} ; dispatch hl.dsp.focus {workspace=${temp}}`;
                 root._editSavedWorkspace = ws;
                 root._editTempWorkspace = temp;
+                root._editActiveWorkspace = temp;
             }
         }
         if (batch !== "")
@@ -2146,6 +2234,7 @@ Singleton {
         const temp = root._editTempWorkspace;
         root._editSavedWorkspace = 0;
         root._editTempWorkspace = 0;
+        root._editActiveWorkspace = 0;
         if (saved === 0 || mon === "")
             return;
         // Only put back a monitor still parked where the entry left it: a

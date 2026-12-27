@@ -3988,6 +3988,7 @@ Singleton {
                 }
                 property string borderColorType: "primary" // Options: primary, secondary, tertiary, primaryContainer, surface
                 property bool borderless: true
+                property bool bordersManaged: true // false: the shell never sets border width or colours, the user's Hyprland config decides
                 property string iconTheme: "Papirus-Dark"
                 property JsonObject palette: JsonObject {
                     property string type: "scheme-tonal-spot" // Allowed: auto, scheme-content, scheme-expressive, scheme-fidelity, scheme-fruit-salad, scheme-intense, scheme-monochrome, scheme-neutral, scheme-rainbow, scheme-tonal-spot, scheme-vibrant
@@ -4027,6 +4028,7 @@ Singleton {
                     property int durationMs: 250 // Opening; closing takes 70 % of it
                 }
                 property JsonObject appLaunchAnimation: JsonObject {
+                    property bool managed: true // false: the shell never touches Hyprland's animations, custom/general.lua decides
                     property bool enable: true
                     property string style: "slide" // Allowed: scale, slide
                     property string slideDirection: "auto" // Allowed: auto (nearest edge), bottom, top, left, right
@@ -8115,6 +8117,7 @@ Singleton {
                 property string centerWidget: ""
                 property JsonObject blur: JsonObject {
                     property bool enable: true
+                    property bool animateFromCorners: true
                     property real radius: 30
                     property real extraZoom: 1
                 }

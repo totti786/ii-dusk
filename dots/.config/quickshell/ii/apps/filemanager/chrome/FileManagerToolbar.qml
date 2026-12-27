@@ -21,6 +21,7 @@ Rectangle {
     required property var menuHost
     property bool firstTabActive: true
 
+    signal searchAccepted()
     signal createFolderRequested()
     signal createFileRequested(string name)
     signal copyRequested(bool cut)
@@ -99,7 +100,6 @@ Rectangle {
         const next = String(root.pane?.query ?? "") + String(ch ?? "");
         root.searchOpen = true;
         root.store.setPane({ query: next });
-        searchInput.text = next;
         searchInput.forceActiveFocus();
         searchInput.cursorPosition = searchInput.text.length;
     }
@@ -778,6 +778,7 @@ Rectangle {
                     }
 
                     onTextEdited: root.store.setPane({ query: text })
+                    onAccepted: root.searchAccepted()
                     onActiveFocusChanged: {
                         if (!activeFocus && text.length === 0)
                             root.searchOpen = false;

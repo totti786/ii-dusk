@@ -34,6 +34,7 @@ Item {
     property bool galleryIsDefaultViewer: false
     property bool galleryIsDefaultVideo: false
     property bool videoIsDefaultPlayer: false
+    property bool musicIsDefaultPlayer: false
     property bool _galleryDefaultMutated: false
     property bool textEditorIsDefaultMarkdown: false
     property bool textEditorShowInLauncher: false
@@ -61,6 +62,7 @@ Item {
     readonly property string cameraGeneratedLogoPath: `${FileUtils.trimFileProtocol(Directories.state)}/user/generated/apps/ii-camera.png`
     readonly property string galleryDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/gallery/set_default_viewer.sh`
     readonly property string videoDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/video/default_player.py`
+    readonly property string musicDefaultScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/ytmusic/default_music.py`
     readonly property string textEditorIntegrationScript: `${FileUtils.trimFileProtocol(Directories.scriptPath)}/texteditor/system_integration.sh`
 
     function refreshFileManagerBranding() {
@@ -187,6 +189,31 @@ Item {
                         if (typeof res.gallery?.isDefault === "boolean")
                             overlaysConfigRoot.galleryIsDefaultVideo = res.gallery.isDefault;
                     }
+                } catch (e) {}
+            }
+        }
+    }
+
+    function toggleMusicDefaultPlayer() {
+        if (musicDefaultProc.running)
+            return;
+        musicDefaultProc.command = ["python3", overlaysConfigRoot.musicDefaultScript,
+            overlaysConfigRoot.musicIsDefaultPlayer ? "disable" : "enable"];
+        musicDefaultProc.running = true;
+    }
+
+    Process {
+        id: musicDefaultProc
+        running: true
+        command: ["python3", overlaysConfigRoot.musicDefaultScript, "status"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const res = JSON.parse(this.text || "{}");
+                    if (typeof res.isDefault === "boolean")
+                        overlaysConfigRoot.musicIsDefaultPlayer = res.isDefault;
+                    else if (res.error)
+                        console.warn("[OverlaysConfig] Default music player:", res.error);
                 } catch (e) {}
             }
         }
@@ -976,6 +1003,22 @@ Item {
                     }
                     StyledToolTip {
                         text: Translation.tr("Open Hyprland Shortcuts to set a Games keybind.")
+                    }
+                }
+
+                ColorsChip {
+                    enabled: !musicDefaultProc.running && (musicCard.checked || overlaysConfigRoot.musicIsDefaultPlayer)
+                    symbol: "audio_file"
+                    label: musicCard.width < 360 ? Translation.tr("Default") : Translation.tr("Default for music")
+                    chosen: overlaysConfigRoot.musicIsDefaultPlayer
+                    colContent: musicCard.colOnPlate
+                    colChosen: musicCard.colStrong
+                    colOnChosen: musicCard.colOnStrong
+                    onClicked: overlaysConfigRoot.toggleMusicDefaultPlayer()
+                    StyledToolTip {
+                        text: overlaysConfigRoot.musicIsDefaultPlayer
+                            ? Translation.tr("Restore your previous music player")
+                            : Translation.tr("Open audio files in Music, straight into Now Playing")
                     }
                 }
             }

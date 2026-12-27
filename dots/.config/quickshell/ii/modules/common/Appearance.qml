@@ -292,8 +292,10 @@ Singleton {
         let configParts = [];
         if (activeRgb !== "") {
             let hyprActive = "rgba(" + activeRgb + "AA)";
-            generalParts.push("['col.active_border'] = '" + hyprActive + "'");
-            configParts.push("group = { ['col.border_active'] = '" + hyprActive + "', groupbar = { ['col.active'] = 'rgba(" + activeRgb + "FF)' } }");
+            if (root.bordersManaged)
+                generalParts.push("['col.active_border'] = '" + hyprActive + "'");
+            configParts.push("group = { " + (root.bordersManaged ? "['col.border_active'] = '" + hyprActive + "', " : "")
+                + "groupbar = { ['col.active'] = 'rgba(" + activeRgb + "FF)' } }");
         }
         // The inactive border is palette16.sh's (scripts/colors), a two-colour gradient from the
         // 16-colour palette, so the shell leaves it alone here.
@@ -308,7 +310,7 @@ Singleton {
         if (configParts.length > 0) {
             script += "hl.config({ " + configParts.join(", ") + " }) ";
         }
-        if (pinnedRgb !== "") {
+        if (pinnedRgb !== "" && root.bordersManaged) {
             script += "hl.window_rule({ name = 'ii:colors:pinned-border', match = { pin = true }, border_color = 'rgba(" + pinnedRgb + "AA) rgba(" + pinnedRgb + "77)' })";
         }
         if (script === "" || root._isSettingsApp)
@@ -317,6 +319,10 @@ Singleton {
     }
 
     function pushBorderSize(): void {
+        if (!root.bordersManaged) {
+            borderSizeProbe.running = true;
+            return;
+        }
         if (root._isSettingsApp)
             return;
         Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { border_size = " + (root.borderless ? "0" : root.borderWidth) + " } })"]);
@@ -337,6 +343,34 @@ Singleton {
     onHyprlandColorsKeyChanged: {
         if (Config.ready) {
             hyprctlBorderTimer.restart();
+        }
+    }
+
+    /// Off: border width and colours belong to the user's own Lua and are never sent.
+    readonly property bool bordersManaged: Config.options?.appearance?.bordersManaged ?? true
+    onBordersManagedChanged: {
+        // Not the config's first load.
+        if (!Config.ready)
+            return;
+        if (root.bordersManaged)
+            root.applyHyprlandBorder();
+        else if (!root._isSettingsApp) // What was already sent stays until the files are read again.
+            Quickshell.execDetached(["hyprctl", "reload"]);
+        else
+            borderSizeProbe.running = true;
+    }
+    /// The width windows really have, for whoever measures around them.
+    property int _userBorderSize: 0
+    readonly property int hyprlandBorderSize: !root.bordersManaged ? root._userBorderSize : root.borderless ? 0 : root.borderWidth
+    Process {
+        id: borderSizeProbe
+        command: ["hyprctl", "-j", "getoption", "general:border_size"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root._userBorderSize = Number(JSON.parse(text).int) || 0;
+                } catch (e) {}
+            }
         }
     }
 
@@ -763,6 +797,8 @@ Singleton {
             Quickshell.execDetached(["hyprctl", "eval", "hl.config({ general = { gaps_out = '" + Config.options.appearance.gapsOut + "' } })"]);
         }
 
+        if (!(Config.options.appearance.appLaunchAnimation?.managed ?? true))
+            return;
         let wsStyle = (Config.options.background?.parallax?.vertical ?? false) ? "slidevert" : "slide";
         Quickshell.execDetached(["hyprctl", "eval", "hl.animation({ leaf = 'workspaces', enabled = true, speed = 7, bezier = 'menu_decel', style = '" + wsStyle + "' })"]);
     }

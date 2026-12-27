@@ -275,6 +275,17 @@ FocusScope {
         return out;
     }
 
+    // Lower ranks win. Even a partial local match precedes an exact nested one.
+    function searchRank(item, prefix: string, query: string): int {
+        const name = String(item.name ?? "");
+        const local = item.path === prefix + name;
+        const lower = name.toLowerCase();
+        const match = lower === query ? 0
+            : (!item.isDir && lower.lastIndexOf(".") === query.length && lower.startsWith(query)) ? 1
+            : lower.startsWith(query) ? 2 : 3;
+        return (local ? 0 : 4) + match;
+    }
+
     readonly property var visibleItems: {
         const list = root.rawItems ?? [];
         const filt = root.activeFilter;
@@ -285,7 +296,13 @@ FocusScope {
         }
         const sk = root.sortKey;
         const sd = root.sortDir;
+        const query = root.canWrite ? root.searchQuery.toLowerCase() : "";
+        const prefix = root.loc.replace(/\/+$/, "") + "/";
         filtered.sort((a, b) => {
+            if (query) {
+                const rank = root.searchRank(a, prefix, query) - root.searchRank(b, prefix, query);
+                if (rank) return rank;
+            }
             const aDir = !!(a.isDir || a.kind === "folder");
             const bDir = !!(b.isDir || b.kind === "folder");
             if (sk !== "date" && aDir !== bDir)
@@ -503,13 +520,23 @@ FocusScope {
             root.loadError = res?.ok ? "" : String(res?.error ?? "");
             root._show(res?.ok && Array.isArray(res.items) ? res.items : [], keepScroll, savedY);
             root.applyPendingReveal();
+            if (searching) {
+                root._selectSearchResult();
+                const toolbar = root._pendingSearchToolbar;
+                root._pendingSearchToolbar = null;
+                if (toolbar?.searchInputActiveFocus && root.active && root.visibleItems.length)
+                    root.openSearchResult(toolbar);
+            }
             if (res && !res.ok)
                 root.store.showToast(String(res.error ?? Translation.tr("Could not open directory")), "error", "", null);
         };
         // A huge folder or a search shows up while it is still being read
         const partial = items => {
-            if (root && token === root._loadToken && !keepScroll)
+            if (root && token === root._loadToken && !keepScroll) {
                 root.rawItems = items;
+                if (searching)
+                    root._selectSearchResult();
+            }
         };
 
         if (!keepScroll && searching)
@@ -635,6 +662,52 @@ FocusScope {
         });
     }
 
+    property string _autoSelectedPath: ""
+    property var _pendingSearchToolbar: null
+
+    function _selectSearchResult(): void {
+        if (!root.canWrite || !root.searchQuery)
+            return;
+        const items = root.visibleItems;
+        const sel = root.selList;
+        // A click or arrow key during the recursive search takes precedence.
+        if (sel.length && (sel.length !== 1 || sel[0] !== root._autoSelectedPath)
+                && items.some(item => root.selMap[item.path]))
+            return;
+        const best = items[0]?.path ?? "";
+        root._autoSelectedPath = best;
+        if (best) {
+            if (sel.length !== 1 || sel[0] !== best) {
+                root.store.setSel([best], best, root.paneIndex);
+                root._revealIndex(0);
+            }
+        } else if (sel.length) {
+            root.store.setSel([], "", root.paneIndex);
+        }
+    }
+
+    function openSearchResult(toolbar): void {
+        if (!root.canWrite || !root.searchQuery)
+            return;
+        // Until the search has run, the folder's own listing is still on screen
+        if (searchDebounce.running || (!root.visibleItems.length && root.loading)) {
+            root._pendingSearchToolbar = toolbar;
+            return;
+        }
+        if (root.selList.length > 1)
+            return;
+        const item = root.selectedItemObjects()[0] ?? root.visibleItems[0];
+        if (!item)
+            return;
+        if (item.isDir || item.kind === "folder")
+            root.forceActiveFocus();
+        root.openItem(item);
+    }
+
+    onActiveFilterChanged: Qt.callLater(root._selectSearchResult)
+    onSortKeyChanged: Qt.callLater(root._selectSearchResult)
+    onSortDirChanged: Qt.callLater(root._selectSearchResult)
+
     Timer {
         id: searchDebounce
         // Names are cheap to search; reading every file's contents is not
@@ -684,6 +757,7 @@ FocusScope {
     }
 
     onLocChanged: {
+        root._pendingSearchToolbar = null;
         // A query typed in the old folder would otherwise prefix the first keys typed in the new one.
         typeAheadClearTimer.stop();
         root.typeAheadQuery = "";
@@ -696,7 +770,11 @@ FocusScope {
         root._watch();
         root.reload();
     }
-    onSearchQueryChanged: searchDebounce.restart()
+    onSearchQueryChanged: {
+        root._pendingSearchToolbar = null;
+        root._autoSelectedPath = "";
+        searchDebounce.restart();
+    }
     onFilterKindChanged: searchDebounce.restart()
     onFilterDaysChanged: searchDebounce.restart()
     onFilterMinMbChanged: searchDebounce.restart()

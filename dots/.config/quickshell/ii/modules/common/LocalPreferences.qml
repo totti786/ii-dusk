@@ -86,6 +86,10 @@ Singleton {
         "interactions.touchpadGestures",
         // RAM-for-latency trade-offs (presets_helper.py LOCAL_PREFERENCE_PATHS).
         "iiTools.remote.biometricUnlock",
+        // Who owns Hyprland's animations: this machine's own general.lua, or the shell.
+        "appearance.appLaunchAnimation.managed",
+        // The same for window borders.
+        "appearance.bordersManaged",
         "dynamicIsland.behavior.keepDashboardLoaded",
         "sidebar.keepRightSidebarLoaded",
         "sidebar.keepLeftSidebarLoaded",

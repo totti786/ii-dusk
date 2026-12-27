@@ -1234,6 +1234,8 @@ Scope {
      * anything that leaves the bar's centre empty for a frame shows a hole in the bar.
      */
     readonly property bool hidden: {
+        if (notchMotion.holdOpen)
+            return false;
         // Alt+Tab included: over a fullscreen window and under auto-hide alike, the
         // switcher is the reason the user is looking at the island.
         if (root.searchActive || root.wallpaperActive || root.sessionActive || root.dashboardPinned
@@ -2074,6 +2076,21 @@ Scope {
         }
     }
 
+    // The floating notch is always on the top edge, independently of
+    // BarPlacement. Never carry a launcher grid or a password prompt along.
+    LockEdgeMotion {
+        id: notchMotion
+        session: GlobalStates
+        screenName: root.targetScreen?.name ?? ""
+        bottom: false
+        available: !!root.targetScreen && !root.oledSaverHere
+        shown: available && !root.hidden && !root.largePageActive && !root.askpassActive
+            && !root.windowSwitcherActive && !root.overviewVisible
+        span: container.width
+        thickness: container.height
+        inset: container.y
+    }
+
     PanelWindow {
         id: win
 
@@ -2085,7 +2102,9 @@ Scope {
 
         screen: root.targetScreen
 
-        visible: !GlobalStates.screenLocked && !(root.oledSaverHere && root.oledFade <= 0)
+        // Mapped behind the lock too (notchMotion.alpha hides the content): mapping again on
+        // unlock builds a new GL context and freezes the unlock animation.
+        visible: !(root.oledSaverHere && root.oledFade <= 0)
         color: "transparent"
         /**
          * Always the screen's height; the mask keeps everything but the shape
@@ -2128,6 +2147,8 @@ Scope {
         // the sliver at the screen edge that reveals it again.
         mask: Region {
             item: {
+                if (notchMotion.progress > 0)
+                    return null;
                 if (root.hidden)
                     return edgeSensor;
                 // A grid that hangs outside the body needs the whole surface to accept
@@ -2138,7 +2159,7 @@ Scope {
                 return outsideGrid || root.realGnomeSearchOpen ? fullWindow : maskTarget;
             }
             // The bubbles take the pointer too, so hovering one can open the island.
-            regions: root.bubbleMaskRegions
+            regions: notchMotion.progress > 0 ? [] : root.bubbleMaskRegions
         }
 
         Item {
@@ -2363,7 +2384,7 @@ Scope {
                 required property int slotNumber
                 side: slotNumber % 2 === 0 ? "right" : "left"
                 // Faded, not hidden: a bubble keeps its place and its hover.
-                opacity: root.oledFade
+                opacity: root.oledFade * (1 - notchMotion.fold) * notchMotion.alpha
                 // Index 2 and beyond chain out of the bubble two places back.
                 parentBubble: slotNumber < 2 ? null : root.bubbleAtSlot(slotNumber - 2)
                 activityId: root.bubbleSlots[slotNumber] ?? ""
@@ -2427,7 +2448,7 @@ Scope {
                 required property string modelData
                 required property int index
                 anchors.fill: parent
-                opacity: root.oledFade
+                opacity: root.oledFade * (1 - notchMotion.fold) * notchMotion.alpha
                 side: pile.modelData
                 ids: root.shownStack(pile.modelData)
                 news: bubbleNews.current
@@ -2479,7 +2500,13 @@ Scope {
 
             anchors.horizontalCenter: parent.horizontalCenter
             // Opacity keeps input, so the faded island still answers hover.
-            opacity: root.oledFade
+            opacity: root.oledFade * notchMotion.alpha
+            layer.enabled: notchMotion.filtering && GraphicsInfo.api !== GraphicsInfo.Software
+            layer.smooth: true
+            layer.mipmap: true
+            layer.sourceRect: Qt.rect(-24, -24, width + 48, height + 48)
+            layer.effect: LockEdgeBlur { motion: notchMotion }
+            transform: Translate { y: notchMotion.shiftY }
 
             /**
              * The sculpted island is its S, not its bounding box.
@@ -3148,7 +3175,7 @@ Scope {
             // panel is what the overview looks like when the island does not hold it.
             active: root.overviewBuilt && !root.integratedOverview
             visible: opacity > 0.01
-            opacity: root.overviewFade
+            opacity: GlobalStates.screenLocked ? 0 : root.overviewFade
 
             // Integrated, the fade above is the whole animation - the same arrival the
             // search face has. The desktop overview's travel and zoom stay for when the

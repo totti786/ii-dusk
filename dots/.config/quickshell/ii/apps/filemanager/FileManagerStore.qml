@@ -49,6 +49,8 @@ QtObject {
     property bool smoothScroll: true
     property bool simpleIcons: false
     onSimpleIconsChanged: FileManagerStyle.simpleIcons = store.simpleIcons
+    property bool packIcons: false
+    onPackIconsChanged: FileManagerStyle.packIcons = store.packIcons
     property bool searchOnType: false
     signal typeToSearchRequested(string ch)
     property string startupBehavior: "overview"   // "overview" | "homeDirectory" | "resume" | "restore"
@@ -764,7 +766,14 @@ QtObject {
     }
 
     function setPane(patch, paneIndex): void {
-        store._updatePane(p => Object.assign({}, p, patch), paneIndex);
+        store._updatePane(p => {
+            const merged = Object.assign({}, p, patch);
+            if (patch?.query !== undefined && String(patch.query ?? "").trim() !== String(p.query ?? "").trim()) {
+                merged.sel = [];
+                merged.anchor = "";
+            }
+            return merged;
+        }, paneIndex);
         const keys = ["view", "tile", "sort", "dir"].filter(k => patch && patch[k] !== undefined);
         if (keys.length > 0) {
             const tab = store.activeTab;
@@ -1324,6 +1333,8 @@ QtObject {
             store.smoothScroll = parsed.smoothScroll;
         if (typeof parsed.simpleIcons === "boolean")
             store.simpleIcons = parsed.simpleIcons;
+        if (typeof parsed.packIcons === "boolean")
+            store.packIcons = parsed.packIcons;
         if (typeof parsed.searchOnType === "boolean")
             store.searchOnType = parsed.searchOnType;
         const startup = parsed.startupBehavior;
@@ -1410,6 +1421,7 @@ QtObject {
             defaultSortDir: store.defaultSortDir,
             smoothScroll: store.smoothScroll,
             simpleIcons: store.simpleIcons,
+            packIcons: store.packIcons,
             searchOnType: store.searchOnType,
             startupBehavior: store.startupBehavior,
             savedTabs: store.savedTabs,

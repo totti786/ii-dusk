@@ -54,6 +54,7 @@ AUDIO_EXTENSIONS = {
     ".mka",
 }
 PLAYLIST_EXTENSIONS = {".m3u", ".m3u8"}
+OPENED_FILES_MAX = 500
 CUE_EXTENSIONS = {".cue"}
 _CUE_FILE_RE = re.compile(r'^FILE\s+(?:"([^"]+)"|(\S+))\s+\S+', re.IGNORECASE)
 _CUE_TRACK_RE = re.compile(r"^TRACK\s+(\d+)\s+(\S+)", re.IGNORECASE)
@@ -1185,7 +1186,14 @@ def _parse_m3u(playlist_path: Path, path_to_id: dict[str, str]) -> list[str]:
 
 
 class SecretStore:
-    """Stores Jellyfin tokens in system keyring (secret-tool), falling back to 0600 file."""
+    """Server tokens (never the password), in one 0600 file per server.
+
+    The keyring alone lost them on reboot: a locked, slow or session-only keyring answers
+    "nothing here", which read as a refused sign-in. A sign-in made meanwhile went to the file
+    while the keyring kept, and later returned, the old token. So the file is what counts and
+    a token only the keyring has is copied to it on the first read.
+    II_MUSIC_NO_KEYRING_FALLBACK=1 keeps tokens in the keyring only.
+    """
 
     def __init__(self, state_dir: Path):
         self._dir = state_dir / "secrets"
@@ -1197,108 +1205,76 @@ class SecretStore:
             return False
         return bool(shutil.which("secret-tool"))
 
+    @staticmethod
+    def _keyring_only() -> bool:
+        return os.environ.get("II_MUSIC_NO_KEYRING_FALLBACK") == "1"
+
     def _file(self, server_id: str) -> Path:
         if not SAFE_SERVER_ID_RE.match(server_id):
             raise SourceError("invalid_server")
         return self._dir / f"{server_id}.json"
 
+    @staticmethod
+    def _secret_tool(action: str, server_id: str, *options: str, payload: str | None = None) -> str | None:
+        """The command's output, or None when it failed."""
+        try:
+            proc = subprocess.run(
+                ["secret-tool", action, *options,
+                 "application", "ii-music", "type", "jellyfin", "server", server_id],
+                input=payload, text=True, capture_output=True, timeout=3, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return proc.stdout if proc.returncode == 0 else None
+
+    @staticmethod
+    def _parse(data: Any) -> tuple[str, str] | None:
+        if not isinstance(data, dict):
+            return None
+        tok = str(data.get("token") or "")
+        uid = str(data.get("userId") or "")
+        return (tok, uid) if tok and uid else None
+
     def save(self, server_id: str, token: str, user_id: str) -> None:
-        if not SAFE_SERVER_ID_RE.match(server_id):
-            raise SourceError("invalid_server")
-        payload = json.dumps({"token": token, "userId": user_id})
-        if self._use_keyring():
-            try:
-                proc = subprocess.run(
-                    [
-                        "secret-tool",
-                        "store",
-                        f"--label=ii Music - server ({server_id})",
-                        "application",
-                        "ii-music",
-                        "type",
-                        "jellyfin",
-                        "server",
-                        server_id,
-                    ],
-                    input=payload,
-                    text=True,
-                    capture_output=True,
-                    timeout=3,
-                    check=False,
-                )
-                if proc.returncode == 0:
-                    return
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-        if os.environ.get("II_MUSIC_NO_KEYRING_FALLBACK") == "1":
+        path = self._file(server_id)
+        data = {"token": token, "userId": user_id}
+        if not self._keyring_only():
+            _write_json_atomic(path, data, private=True)
+            return
+        if not self._use_keyring() or self._secret_tool(
+            "store", server_id, f"--label=ii Music - server ({server_id})", payload=json.dumps(data)
+        ) is None:
             raise SourceError("keyring_unavailable")
-        _write_json_atomic(self._file(server_id), {"token": token, "userId": user_id}, private=True)
 
     def read(self, server_id: str) -> tuple[str, str] | None:
         if not SAFE_SERVER_ID_RE.match(server_id):
             return None
-        if self._use_keyring():
+        if not self._keyring_only():
+            creds = self._parse(_read_json(self._file(server_id), None))
+            if creds:
+                return creds
+        if not self._use_keyring():
+            return None
+        try:
+            creds = self._parse(json.loads(self._secret_tool("lookup", server_id) or "null"))
+        except ValueError:
+            return None
+        if creds and not self._keyring_only():
             try:
-                proc = subprocess.run(
-                    [
-                        "secret-tool",
-                        "lookup",
-                        "application",
-                        "ii-music",
-                        "type",
-                        "jellyfin",
-                        "server",
-                        server_id,
-                    ],
-                    text=True,
-                    capture_output=True,
-                    timeout=3,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout.strip():
-                    data = json.loads(proc.stdout.strip())
-                    tok = str(data.get("token") or "")
-                    uid = str(data.get("userId") or "")
-                    if tok and uid:
-                        return tok, uid
-            except (OSError, ValueError, subprocess.TimeoutExpired):
+                self.save(server_id, *creds)
+            except OSError:
                 pass
-        data = _read_json(self._file(server_id), None)
-        if isinstance(data, dict):
-            tok = str(data.get("token") or "")
-            uid = str(data.get("userId") or "")
-            if tok and uid:
-                return tok, uid
-        return None
+        return creds
 
     def delete(self, server_id: str) -> None:
         if not SAFE_SERVER_ID_RE.match(server_id):
             return
         if self._use_keyring():
-            try:
-                subprocess.run(
-                    [
-                        "secret-tool",
-                        "clear",
-                        "application",
-                        "ii-music",
-                        "type",
-                        "jellyfin",
-                        "server",
-                        server_id,
-                    ],
-                    capture_output=True,
-                    timeout=3,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-        f = self._file(server_id)
-        if f.exists():
-            try:
-                f.unlink()
-            except OSError:
-                pass
+            self._secret_tool("clear", server_id)
+        try:
+            self._file(server_id).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 class JellyfinClient:
@@ -2048,6 +2024,15 @@ class SourcesManager:
         self._config = self._load_config()
         self._index: dict[str, dict[str, Any]] = self._load_index()
         self._local_state: dict[str, Any] = self._load_local_state()
+        # Files opened from a file manager that are in no library folder: playable, kept so the
+        # saved queue still plays after a restart, and never listed in the library.
+        self._opened_path = self.state_dir / "opened_files.json"
+        raw_opened = _read_json(self._opened_path, {})
+        self._opened: dict[str, dict[str, Any]] = {
+            k: v
+            for k, v in (raw_opened.items() if isinstance(raw_opened, dict) else ())
+            if isinstance(v, dict) and v.get("path") and v.get("videoId") == k
+        }
         self.jf = JellyfinClient(self._config["deviceId"])
         self.subsonic = SubsonicClient(
             SourceError, _NO_REDIRECT_OPENER, _normalize_url, _format_badge,
@@ -2995,6 +2980,55 @@ class SourcesManager:
             raise
         return self.sources()
 
+    def _local_item(self, vid: str) -> dict[str, Any] | None:
+        return self._index.get(vid) or self._opened.get(vid) or self._opened_item(vid)
+
+    def open_files(self, raw_paths: Any) -> dict[str, Any]:
+        """Tracks for files opened from outside the app, in the order given. What is not a
+        readable audio file is left out."""
+        items: list[dict[str, Any]] = []
+        opened: dict[str, dict[str, Any]] = {}
+        for raw in (raw_paths if isinstance(raw_paths, list) else [])[:OPENED_FILES_MAX]:
+            path = Path(str(raw))
+            try:
+                if not path.is_absolute() or not path.is_file() or not os.access(path, os.R_OK):
+                    continue
+                real = os.path.realpath(path)
+                st = os.stat(real)
+            except (OSError, ValueError):
+                continue
+            vid = _local_id(real)
+            with self._lock:
+                known = self._local_item(vid)
+                use_covers = bool(self._config["settings"].get("covers", True))
+            if known and known.get("mtime") == st.st_mtime and known.get("size") == st.st_size:
+                items.append(known)
+                if vid in self._opened:
+                    opened[vid] = known
+                continue
+            meta = _extract_local_metadata(path, self.cache_dir, extract_embedded_cover=True)
+            # By content for names without a known extension.
+            if path.suffix.lower() not in AUDIO_EXTENSIONS and not meta["durationSeconds"]:
+                continue
+            entry = {k: v for k, v in meta.items() if k not in ("embeddedCue", "durationExact")}
+            entry.update(
+                videoId=vid,
+                path=real,
+                mtime=st.st_mtime,
+                size=st.st_size,
+                folderCover=_find_folder_cover(path.parent) if use_covers else "",
+                added=int(time.time()),
+            )
+            items.append(entry)
+            opened[vid] = entry
+        with self._lock:
+            if opened:
+                kept = {k: v for k, v in self._opened.items() if k not in opened}
+                kept.update(opened)
+                self._opened = dict(list(kept.items())[-OPENED_FILES_MAX:])
+                _write_json_atomic(self._opened_path, self._opened, private=True)
+            return {"tracks": [self._local_track_dto(item) for item in items]}
+
     def _local_track_dto(self, item: dict[str, Any]) -> dict[str, Any]:
         vid = item["videoId"]
         use_covers = bool(self._config["settings"].get("covers", True))
@@ -3475,7 +3509,7 @@ class SourcesManager:
             with self._lock:
                 if not self._config["settings"].get("lyrics", True):
                     return {"kind": "unavailable", "lyrics": ""}
-                item = self._index.get(vid) or self._opened_item(vid)
+                item = self._local_item(vid)
             if not item or not item.get("path"):
                 return {"kind": "unavailable", "lyrics": ""}
             p = Path(item["path"])
@@ -3530,7 +3564,7 @@ class SourcesManager:
         vid = (video_id or "").strip()
         if vid.startswith("local:"):
             with self._lock:
-                target = self._index.get(vid)
+                target = self._local_item(vid)
                 if not target:
                     return {"tracks": []}
                 artist = (target.get("artist") or "").lower()
@@ -3609,7 +3643,7 @@ class SourcesManager:
         vid = (video_id or "").strip()
         if vid.startswith("local:"):
             with self._lock:
-                item = self._index.get(vid) or self._opened_item(vid)
+                item = self._local_item(vid)
                 if not item or not item.get("path") or not os.path.isfile(item["path"]):
                     raise SourceError("file_not_found")
                 dto = self._local_track_dto(item)
@@ -3743,6 +3777,10 @@ class SourcesManager:
             return self.remove_server(str(req.get("serverId") or ""))
         if op == "sourceReconnect":
             return self.reconnect_server(str(req.get("serverId") or ""))
+        # Not an op of its own: the Kotlin bridge forwards only the ones it knows, and passes
+        # their arguments along as they are.
+        if op == "sourceCatalog" and req.get("source") == "files":
+            return self.open_files(req.get("paths"))
         if op == "sourceCatalog":
             return self.catalog(str(req.get("source") or ""), force=bool(req.get("force", False)))
         if op == "sourcePlaylist":

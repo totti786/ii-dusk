@@ -278,10 +278,17 @@ apply_hypr_live() {
     c_black="rgba(${black#\#}aa)"
     c_blue="rgba(${blue#\#}ff)" c_cyan="rgba(${cyan#\#}ff)" c_magenta="rgba(${magenta#\#}ff)"
     c_red="rgba(${red#\#}ff)" c_white="rgba(${white#\#}ff)" c_yellow="rgba(${yellow#\#}ff)"
-    hyprctl eval "hl.config({ general = { col = { inactive_border = { colors = { '$c_magenta', '$c_yellow' }, angle = 60 } } }, \
-group = { col = { border_inactive = { colors = { '$c_blue', '$c_cyan' }, angle = 90 }, \
-border_locked_active = { colors = { '$c_blue', '$c_cyan' }, angle = 45 }, border_locked_inactive = { colors = { '$c_blue', '$c_cyan' }, angle = 45 } }, \
-groupbar = { text_color = '$c_white', col = { inactive = '$c_red' } } }, decoration = { shadow = { color = '$c_black' } } })" >/dev/null 2>&1 || true
+    local borders=""
+    # Settings can leave window borders to the user's own Hyprland config
+    if [[ $(jq -r '.appearance.bordersManaged' "$USER_CONFIG/illogical-impulse/config.json" 2>/dev/null) != false ]]; then
+        borders="general = { col = { inactive_border = { colors = { '$c_magenta', '$c_yellow' }, angle = 60 } } }, "
+        borders+="group = { col = { border_inactive = { colors = { '$c_blue', '$c_cyan' }, angle = 90 }, "
+        borders+="border_locked_active = { colors = { '$c_blue', '$c_cyan' }, angle = 45 }, border_locked_inactive = { colors = { '$c_blue', '$c_cyan' }, angle = 45 } }, "
+        borders+="groupbar = { text_color = '$c_white', col = { inactive = '$c_red' } } }, "
+    else
+        borders="group = { groupbar = { text_color = '$c_white', col = { inactive = '$c_red' } } }, "
+    fi
+    hyprctl eval "hl.config({ ${borders}decoration = { shadow = { color = '$c_black' } } })" >/dev/null 2>&1 || true
 }
 
 # matugen's pywal template maps Material roles onto the 16 colours, which leaves blue, magenta and
