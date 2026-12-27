@@ -39,7 +39,9 @@ Rectangle {
 
     // Grows with the selected panel (a running session adds its facts and
     // controls), capped so notifications keep some room; past it, it scrolls.
-    readonly property real expandedHeight: Math.min(440, Math.max(282, (panelLoader.item?.contentHeight ?? 0) + 20))
+    // Never shorter than the rail under its chevron: a fifth tab would otherwise slide over it.
+    readonly property real railHeight: collapseButton.implicitHeight + tabBar.implicitHeight + 20
+    readonly property real expandedHeight: Math.min(440, Math.max(282, railHeight, (panelLoader.item?.contentHeight ?? 0) + 20))
     readonly property real collapsedHeight: collapsedRow.implicitHeight + 16
     readonly property bool collapsed: Persistent.states.sidebar.policies.phone.peripherals.collapsed
     readonly property int selectedTab: Math.max(0, Math.min(root.tabs.length - 1, Persistent.states.sidebar.policies.phone.peripherals.tab))
@@ -311,7 +313,7 @@ Rectangle {
 
             NavigationRailTabArray {
                 id: tabBar
-                anchors.verticalCenter: parent.verticalCenter
+                y: Math.max(collapseButton.height + 4, (parent.height - height) / 2)
                 anchors.left: parent.left
                 currentIndex: root.selectedTab
                 Repeater {
