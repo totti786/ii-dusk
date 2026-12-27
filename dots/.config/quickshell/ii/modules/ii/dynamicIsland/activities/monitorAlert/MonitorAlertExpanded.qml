@@ -215,7 +215,7 @@ Item {
             ActionButton {
                 Layout.fillWidth: true
                 label: Translation.tr("Open Monitor")
-                onClicked: GlobalStates.openMonitorApp("")
+                onClicked: GlobalStates.openSystemMonitor("")
             }
             ActionButton {
                 Layout.fillWidth: true

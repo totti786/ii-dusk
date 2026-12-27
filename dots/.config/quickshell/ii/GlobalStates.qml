@@ -376,18 +376,6 @@ Singleton {
     /// The Patchbay window (the PipeWire graph), built on demand like the clock app.
     property bool patchbayOpen: false
 
-    /// The Monitor window (btop-like system view plus internet latency), built on demand.
-    property bool monitorOpen: false
-    property string monitorPendingTab: ""
-    /// Open as the full-screen overlay (Ctrl+Shift+Enter) rather than the window (Ctrl+Alt+M)
-    property bool monitorOverlay: false
-
-    function openMonitorApp(tab = "", overlay = false): void {
-        root.monitorPendingTab = String(tab ?? "");
-        root.monitorOverlay = overlay;
-        root.monitorOpen = true;
-    }
-
     /// The built-in Anki reviewer. The window owns the collection while it is open.
     property bool ankiOpen: false
     property real ankiPendingDeck: 0
@@ -920,6 +908,36 @@ Singleton {
 
     function closeSystemMonitor(): void {
         Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/monitor.qml"), "ipc", "call", "monitor", "quit"]);
+    }
+
+    /// The full-screen form (apps/monitor-overlay.qml). Its layer tells the shell whether it is up.
+    property bool monitorOverlayOpen: false
+
+    function toggleSystemMonitorOverlay(): void {
+        if (!(Config.options?.monitorApp?.enable ?? true))
+            return;
+        const entry = Quickshell.shellPath("apps/monitor-overlay.qml");
+        Quickshell.execDetached([
+            "bash", "-c",
+            "ENTRY=\"$1\"; qs -p \"$ENTRY\" ipc call monitorOverlay toggle >/dev/null 2>&1 || setsid -f qs -n -p \"$ENTRY\" >/dev/null 2>&1 </dev/null",
+            "--", entry
+        ]);
+    }
+
+    function closeSystemMonitorOverlay(): void {
+        Quickshell.execDetached(["qs", "-p", Quickshell.shellPath("apps/monitor-overlay.qml"), "ipc", "call", "monitorOverlay", "quit"]);
+    }
+
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (event.data !== "quickshell:monitorOverlay")
+                return;
+            if (event.name === "openlayer")
+                root.monitorOverlayOpen = true;
+            else if (event.name === "closelayer")
+                root.monitorOverlayOpen = false;
+        }
     }
 
     function toggleSystemMonitor(): void {
@@ -2187,6 +2205,8 @@ Singleton {
             // never reaches the workspaceNumber shortcut and superDown latches.
             root.superDown = false;
             if (root.screenLocked) {
+                if (root.monitorOverlayOpen)
+                    root.closeSystemMonitorOverlay();
                 root._lockBarPreviewScreen = "";
                 root.editMode = false;
                 root.closeOverlaysForLock();
@@ -3515,6 +3535,10 @@ Singleton {
         function toggle(): void {
             root.toggleSystemMonitor();
         }
+
+        function overlay(): void {
+            root.toggleSystemMonitorOverlay();
+        }
     }
 
     GlobalShortcut {
@@ -3527,6 +3551,12 @@ Singleton {
         name: "monitorAppToggle"
         description: "Toggles the standalone ii System Monitor app"
         onPressed: root.toggleSystemMonitor()
+    }
+
+    GlobalShortcut {
+        name: "monitorAppOverlayToggle"
+        description: "Toggles ii System Monitor over the whole screen"
+        onPressed: root.toggleSystemMonitorOverlay()
     }
 
     IpcHandler {

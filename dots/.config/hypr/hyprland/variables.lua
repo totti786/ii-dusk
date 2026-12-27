@@ -14,6 +14,6 @@ officeSoftware = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'wps
 textEditor = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'scribe' 'geany' 'kate' 'gnome-text-editor' 'emacs'"
 volumeMixer = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'qs -c $qsConfig ipc call mixer toggle' 'pavucontrol-qt' 'pavucontrol'"
 settingsApp = "XDG_CURRENT_DESKTOP=gnome ~/.config/hypr/hyprland/scripts/launch_first_available.sh 'qs -c $qsConfig ipc call settings toggle' 'systemsettings' 'gnome-control-center' 'better-control'"
-taskManager = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'qs -c $qsConfig ipc call monitor toggle' 'gnome-system-monitor' 'plasma-systemmonitor --page-name Processes' 'command -v btop && ~/.config/hypr/hyprland/scripts/terminal.sh -e btop'"
+taskManager = "~/.config/hypr/hyprland/scripts/launch_first_available.sh 'qs -c $qsConfig ipc call monitorApp toggle' 'gnome-system-monitor' 'plasma-systemmonitor --page-name Processes' 'command -v btop && ~/.config/hypr/hyprland/scripts/terminal.sh -e btop'"
 
 workspaceGroupSize = 10

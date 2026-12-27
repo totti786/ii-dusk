@@ -24,6 +24,6 @@ AuxiliaryBubbleContent {
 MouseArea {
     anchors.fill: parent
     cursorShape: Qt.PointingHandCursor
-    onClicked: GlobalStates.openMonitorApp("")
+    onClicked: GlobalStates.openSystemMonitor("")
 }
 }

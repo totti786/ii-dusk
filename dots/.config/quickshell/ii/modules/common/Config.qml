@@ -4060,7 +4060,7 @@ Singleton {
                 property string network: "qs -c ii ipc call settings openPage network"
                 property string manageUser: ""
                 property string networkEthernet: "qs -c ii ipc call settings openPage network"
-                property string taskManager: "qs -c ii ipc call monitor open processes"
+                property string taskManager: "qs -c ii ipc call monitorApp openPage proc"
                 property string terminal: "alacritty" // This is only for shell actions
                 property string update: "qs -c ii ipc call packages open ''"
                 property string volumeMixer: "qs -c ii ipc call mixer open ''"

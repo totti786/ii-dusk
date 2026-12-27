@@ -32,7 +32,6 @@ Singleton {
             panadoro: ["panadoro", "grit", "habit", "habits", "habito", "hábito", "habitos", "hábitos", "habit tracker", "tasks", "tarefas", "todo", "focus", "foco", "pomodoro", "tomato", "streak", "ofensiva", "routine", "rotina"],
             qanun: ["qanun", "tuner", "metronome", "maqam", "maqams", "scale", "scales", "sheet music", "music sheet", "flashcards", "note reading", "music theory", "recorder", "tracks", "ear training", "interval", "chord", "قانون", "مقام", "مقامات", "موسيقى"],
             music: ["music", "player", "youtube music", "songs", "lyrics", "spotify", "musica", "música", "audio player", "music player", "local music", "mp3", "flac", "library", "tracks", "listen together"],
-            monitor: ["monitor", "system monitor", "btop", "htop", "top", "task manager", "processes", "cpu", "ram", "memory", "latency", "ping", "network", "internet", "monitor do sistema"],
             downloads: ["downloads", "download", "yt-dlp", "youtube", "youtube-dl", "video downloader", "music downloader", "baixar"],
             quran: ["quran", "qur'an", "koran", "mushaf", "recitation", "ayah", "surah", "juz", "tilawa", "قرآن", "القرآن", "مصحف", "تلاوة", "سورة", "آية"],
             diwan: ["diwan", "poetry", "poems", "poem", "arabic poetry", "qafiyah", "verse", "shi'r", "ديوان", "شعر", "قصيدة", "قصائد", "شعراء"],
@@ -146,7 +145,6 @@ Singleton {
             enabled: () => Config.options.calendarApp?.enable ?? true
         },
         { id: "music", name: "Music", icon: "library_music", category: "shell", searchable: true, enabled: () => Config.options.musicApp?.enable ?? true },
-        { id: "monitor", name: "Monitor", icon: "monitoring", category: "shell", searchable: true, enabled: () => true },
         { id: "downloads", name: "Downloads", icon: "download", category: "shell", searchable: true, enabled: () => true },
         { id: "anki", name: "Anki Review", icon: "style", category: "shell", searchable: true, enabled: () => true },
         { id: "mediator", name: "Mediator", icon: "movie", category: "shell", searchable: true, enabled: () => true },
@@ -250,7 +248,7 @@ Singleton {
     ]
 
     /// The shell's own windowed apps. Search lists them as apps rather than as actions.
-    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "monitor", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "video", "vitals", "disks", "texteditor", "programs", "sysmon"]
+    readonly property var appIds: ["notes", "clock", "panadoro", "weather", "soundscapes", "qanun", "calculator", "quickshare", "syncplay", "easyEffects", "usage", "modes", "downloads", "mixer", "anki", "books", "mediator", "bluetoothManager", "patchbay", "torrents", "diwan", "quran", "music", "audioRecorder", "camera", "fileManager", "wikipedia", "youtube", "discordoVoice", "health", "email", "calendar", "gamecenter", "gallery", "video", "vitals", "disks", "texteditor", "programs", "sysmon"]
 
     function themedLogos(actionId) {
         const url = Config.appIconUrl(actionId);
@@ -312,10 +310,6 @@ Singleton {
         }
         if (actionId === "syncplay") {
             GlobalStates.openSyncplayApp();
-            return;
-        }
-        if (actionId === "monitor") {
-            GlobalStates.openMonitorApp("");
             return;
         }
         if (actionId === "music") {

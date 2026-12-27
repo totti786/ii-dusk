@@ -63,7 +63,6 @@ import qs.modules.ii.mixer
 import qs.modules.ii.torrents
 import qs.modules.ii.bluetoothManager
 import qs.modules.ii.patchbay
-import qs.modules.ii.monitor
 import qs.modules.ii.modes
 import qs.modules.ii.modeFlashPopup
 import qs.modules.ii.alarmRingingPopup
@@ -183,9 +182,6 @@ Scope {
     }
     PanelUrlLoader {
         panelUrl: Qt.resolvedUrl("../modules/ii/patchbay/PatchbayApp.qml")
-    }
-    PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/monitor/MonitorApp.qml")
     }
     PanelUrlLoader {
         extraCondition: Config.options.modes.overlayEnabled

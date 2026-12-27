@@ -35,7 +35,6 @@ import qs.modules.ii.health
 import qs.modules.ii.colorPickerPopup
 import qs.modules.ii.displayModesPopup
 import qs.modules.ii.wallpaperSelector
-import qs.modules.ii.monitor
 import qs.modules.ii.notes
 import qs.modules.ii.notificationPopup
 import qs.modules.ii.onScreenDisplay.minimalist
@@ -246,9 +245,6 @@ Scope {
     }
 
 
-    PanelUrlLoader {
-        panelUrl: Qt.resolvedUrl("../modules/ii/monitor/MonitorApp.qml")
-    }
 
     PanelUrlLoader {
         linger: 1000

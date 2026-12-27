@@ -27764,6 +27764,7 @@
   "Text Editor": "محرر النصوص",
   "Text Editor is your default Markdown app. Click to restore your previous app.": "«محرر النصوص» هو تطبيق Markdown الافتراضي. انقر لاستعادة تطبيقك السابق.",
   "Toggle System Monitor": "إظهار مراقب النظام أو إخفاؤه",
+  "Toggle System Monitor over the whole screen": "إظهار مراقب النظام بملء الشاشة أو إخفاؤه",
   "Toggle whether Calculator opens as a centered floating window or tiled.": "التبديل بين فتح الآلة الحاسبة نافذة عائمة في الوسط أو مرتبة بالتبليط.",
   "Toggle whether Camera opens as a centered floating window or tiled.": "التبديل بين فتح الكاميرا نافذة عائمة في الوسط أو مرتبة بالتبليط.",
   "Toggle whether File Manager opens as a centered floating window or tiled.": "التبديل بين فتح مدير الملفات نافذة عائمة في الوسط أو مرتبة بالتبليط.",

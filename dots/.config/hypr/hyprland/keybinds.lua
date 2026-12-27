@@ -155,7 +155,7 @@ hl.bind("CTRL + ALT + D", hl.dsp.global("quickshell:displayModesToggle"), { desc
 hl.bind("SUPER + ALT + H", hl.dsp.global("quickshell:perfMonitorToggle"), { description = "Performance: Toggle the performance monitor" })
 --##! Shell apps
 --##! System apps
-hl.bind("CTRL + ALT + M", hl.dsp.global("quickshell:monitorToggle"), { description = "Monitor: Toggle the system and latency monitor" })
+hl.bind("CTRL + ALT + M", hl.dsp.global("quickshell:monitorAppToggle"), { description = "Monitor: Toggle System Monitor" })
 --##! Shell apps
 -- K is the existing-workspace focus pair (Ctrl+J/K/L/;); Q is free.
 hl.bind("SUPER + CTRL + Q", hl.dsp.global("quickshell:ankiToggle"), { description = "Anki: Review flashcards" })
@@ -801,7 +801,7 @@ rebind("ALT + Return", hl.dsp.workspace.toggle_special("drop"), { description = 
 -- Floating terminal (class Alacritty-float, floated and centred by a window rule)
 rebind(mainMod .. " + SHIFT + Return", hl.dsp.exec_cmd(terminal .. " --class Alacritty-float"), { description = "Apps: Floating Terminal" })
 --##! System apps
-rebind("CTRL + SHIFT + Return", hl.dsp.global("quickshell:monitorOverlayToggle"), { description = "Monitor: Toggle the full-screen system overview" })
+rebind("CTRL + SHIFT + Return", hl.dsp.global("quickshell:monitorAppOverlayToggle"), { description = "Monitor: Toggle System Monitor over the whole screen" })
 --##! Apps
 
 -- Rofi tools

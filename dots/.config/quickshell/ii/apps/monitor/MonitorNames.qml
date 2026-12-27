@@ -70,7 +70,7 @@ Singleton {
     readonly property var _drawn: ["calculator", "calendar", "camera", "clock", "email", "filemanager", "gallery", "monitor", "music", "notes", "programs", "texteditor", "weather"]
     function _quickshell(cmd: string): var {
         const file = cmd.match(/([^\/\s]+)\/([^\/\s]+)\.qml(?:\s|$)/), shape = s => Shapes.SHAPES[Shapes.CYCLE[root._hash(s) % Shapes.CYCLE.length]];
-        const id = file && file[2] !== "shell" ? file[2].replace(/-picker$/, "") : "";
+        const id = file && file[2] !== "shell" ? file[2].replace(/-picker$/, "").replace(/^monitor-overlay$/, "monitor") : "";
         if (id && (id in root._apps || file[1] === "apps"))
             return { name: "ii " + (id === "filemanager" ? "Files" : id === "texteditor" ? "Text Editor" : id === "monitor" ? "System Monitor" : id[0].toUpperCase() + id.slice(1)), icon: root._apps[id] ?? "widgets", image: root._drawn.includes(id) ? `file://${Directories.assetsPath}/icons/ii-${id}.svg` : "", shape: shape(id), entry: null };
         const config = (cmd.match(/\s(?:-c|--config)[ =](\S+)/)?.[1] ?? (file?.[2] === "shell" ? file[1] : cmd.match(/\s(?:-p|--path)[ =]\S*?([^\/\s]+)\/?(?:\s|$)/)?.[1] ?? ""));
