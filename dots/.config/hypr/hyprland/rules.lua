@@ -376,8 +376,10 @@ hl.window_rule({ match = { class = "^(hyprland-share-picker)$" }, pin = true })
 hl.window_rule({ match = { initial_class = "^(firefox)$", initial_title = "^Extension: .* - Mozilla Firefox$" }, float = true })
 
 -- Picture-in-picture
-hl.window_rule({ match = { title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture).*$" }, float = true, pin = true, border_size = 0 })
--- TODO: PiP position and size used move/size with monitor math, and no_initial_focus and keep_aspect_ratio.
+-- A video popping out must not take the keyboard: not when it opens, not when the pointer passes
+-- over it, and not by asking to be activated. Clicking it still focuses it.
+hl.window_rule({ match = { title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture).*$" }, float = true, pin = true, border_size = 0, no_initial_focus = true, no_follow_mouse = true, suppress_event = "activate activatefocus" })
+-- TODO: PiP position and size used move/size with monitor math, and keep_aspect_ratio.
 -- Original:
 -- windowrule = match:title ^([Pp]icture[-\s]?[Ii]n[-\s]?[Pp]icture)(.*)$, move (monitor_w*.735) (monitor_h*.065)
 -- windowrule = match:title ^([Pp]icture[-\s]?[Ii]n[-\s]?[Pp]icture)(.*)$, size (monitor_w*.25) (monitor_h*.25)
