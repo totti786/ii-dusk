@@ -148,6 +148,11 @@ dots/.config/quickshell/ii/scripts/filemanager/fs_helper
 /dots/.config/quickshell/ii/scripts/quran/.ii-tilawa.stamp
 /dots/.config/quickshell/ii/scripts/quran/ii-tilawa_src/target/
 
+# Compiled binary: rust-helpers.sh installs it from ii-dictate_src/
+/dots/.config/quickshell/ii/scripts/dictation/ii-dictate
+/dots/.config/quickshell/ii/scripts/dictation/.ii-dictate.stamp
+/dots/.config/quickshell/ii/scripts/dictation/ii-dictate_src/target/
+
 # Compiled File Manager helper
 /dots/.config/quickshell/ii/scripts/files/ii-fm
 /dots/.config/quickshell/ii/scripts/files/.ii-fm.stamp

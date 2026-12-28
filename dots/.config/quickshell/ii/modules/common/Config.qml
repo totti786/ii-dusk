@@ -7538,6 +7538,8 @@ Singleton {
                 property bool enabled: true
                 // "hex" (~/hex, falls back to Voxtype while missing) or "voxtype".
                 property string engine: "hex"
+                // Dictation started while the keyboard is set to Arabic goes to TinyASR.
+                property bool arabic: true
                 // Minutes of silence after which the shell quits Hex (it starts again on the
                 // next press). 0 keeps it running.
                 property int hexIdleMinutes: 10

@@ -21,6 +21,9 @@ import "../modules/settings/configs/dictation/voxtypeSchema.js" as VoxSchema
  * state events it appends to its live log). Everything below that says voxtype is the
  * Voxtype half.
  *
+ * While the keyboard is set to Arabic neither is used: that turn belongs to `ArabicDictation`,
+ * and `state` below is its state until the turn is over.
+ *
  *     idle → recording → transcribing → (text typed into the focused app)
  *
  * Unlike `AiVoiceService`, which records into an editable draft the user still
@@ -68,6 +71,8 @@ Singleton {
     // ── Models ────────────────────────────────────────────────────────────
     /** The model Voxtype's config selects; empty until its settings are read. */
     readonly property string requiredModel: VoxtypeSettings.model
+    /** What this turn is transcribed with. */
+    readonly property string engineLabel: ArabicDictation.active ? "TinyASR" : root.useHex ? "Hex" : root.modelLabel
     /** Short name of what Voxtype transcribes with. */
     readonly property string modelLabel: VoxtypeSettings.engine === "whisper"
         ? `Whisper · ${root.requiredModel}` : root.requiredModel
@@ -162,11 +167,13 @@ Singleton {
     /** stopped | idle | recording | streaming | transcribing */
     property string voxState: "stopped"
     property string hexState: "stopped"
-    readonly property string state: root.useHex ? root.hexState : root.voxState
+    readonly property string state: ArabicDictation.active ? ArabicDictation.phase
+        : root.useHex ? root.hexState : root.voxState
     readonly property bool recording: root.state === "recording" || root.state === "streaming"
     readonly property bool transcribing: root.state === "transcribing"
     readonly property bool busy: root.recording || root.transcribing
-    readonly property bool starting: !root.busy && (root.hexPending.length > 0 || pendingToggleTimer.running || hexCommandProc.starting)
+    readonly property bool starting: !root.busy && (root.hexPending.length > 0 || pendingToggleTimer.running || hexCommandProc.starting
+        || ArabicDictation.phase === "starting")
     readonly property bool engaged: root.starting || root.busy
     readonly property string statusLabel: root.starting ? Translation.tr("Starting dictation…")
         : root.transcribing ? Translation.tr("Transcribing…")
@@ -278,6 +285,25 @@ Singleton {
         }
     }
 
+    /** Starts a turn in Arabic when that is where this one belongs; false leaves it to the engine. */
+    function startArabic(): bool {
+        if (!root.enabled || !ArabicDictation.wanted)
+            return false;
+        root.lastError = "";
+        root.unmuteForDictation();
+        ArabicDictation.start();
+        return true;
+    }
+
+    Connections {
+        target: ArabicDictation
+        function onLevelFrame(line) { root.handleFrame(line); }
+        function onFailed(message) {
+            root.restoreMicrophone();
+            root.reportError(message);
+        }
+    }
+
     function cancelPendingStart(): bool {
         if (root.hexPending.length > 0) {
             if (root.hexPending === "start")
@@ -299,6 +325,13 @@ Singleton {
     function toggle() {
         if (root.holdPressedAt > 0 || holdStopTimer.running)
             return;
+        if (ArabicDictation.active) {
+            if (root.recording)
+                ArabicDictation.stop();
+            else
+                ArabicDictation.cancel();
+            return;
+        }
         if (root.cancelPendingStart())
             return;
         if (hexCommandProc.starting) {
@@ -309,6 +342,8 @@ Singleton {
             root.reportError(Translation.tr("The AI assistant is using the microphone. Stop it to start dictation."));
             return;
         }
+        if (!root.busy && root.startArabic())
+            return;
         if (!root.available) {
             root.complain();
             return;
@@ -335,6 +370,10 @@ Singleton {
     }
 
     function stop() {
+        if (ArabicDictation.active) {
+            ArabicDictation.stop();
+            return;
+        }
         if (root.cancelPendingStart())
             return;
         if (!root.busy && !hexCommandProc.starting)
@@ -348,6 +387,10 @@ Singleton {
 
     /** Throws the recording away: nothing is transcribed and nothing is typed. */
     function discard() {
+        if (ArabicDictation.active) {
+            ArabicDictation.cancel();
+            return;
+        }
         if (root.cancelPendingStart())
             return;
         if (!root.recording && !hexCommandProc.starting)
@@ -376,13 +419,14 @@ Singleton {
     }
 
     /** Short label for the language in use, for the bar and the popup. */
-    readonly property string languageBadge: root.useHex ? String(HexSettings.get("transcription.language") ?? "en").toUpperCase()
+    readonly property string languageBadge: ArabicDictation.active || (!root.busy && ArabicDictation.wanted) ? "AR"
+        : root.useHex ? String(HexSettings.get("transcription.language") ?? "en").toUpperCase()
         : root.voxtypeLanguage === "auto"
         ? Translation.tr("AUTO")
         : root.voxtypeLanguage.split(",")[0].trim().toUpperCase()
     readonly property string voxtypeLanguage: String(VoxtypeSettings.get(`${VoxtypeSettings.engine}.language`) ?? "auto")
     /** Whether finished text only reaches the clipboard. */
-    readonly property bool copiesOnly: !root.useHex && VoxtypeSettings.get("output.mode") === "clipboard"
+    readonly property bool copiesOnly: !ArabicDictation.active && !ArabicDictation.wanted && !root.useHex && VoxtypeSettings.get("output.mode") === "clipboard"
 
     property double lastErrorNotifiedAt: 0
     function reportError(message: string): void {
@@ -399,6 +443,7 @@ Singleton {
     function complain() { root.reportError(root.unavailableReason()); }
 
     function redetect() {
+        ArabicDictation.recheck();
         root.binaryChecked = false;
         binaryCheckProc.running = true;
         modelListProc.running = true;
@@ -894,7 +939,7 @@ Singleton {
     /** Hex has no level feed: listen to the default microphone while it records. */
     Process {
         id: hexLevelProc
-        running: root.recording && root.useHex
+        running: root.recording && root.useHex && !ArabicDictation.active
         command: ProcUtils.pdeath(["bash", "-c",
             "parec --raw --format=s16le --rate=16000 --channels=1 --latency-msec=30 2>/dev/null | python3 -u \"$1\"",
             "--", FileUtils.trimFileProtocol(`${Directories.scriptPath}/dictation/mic_level.py`)])
@@ -911,7 +956,7 @@ Singleton {
      */
     Process {
         id: bridgeProc
-        running: root.recording && root.bridgeInstalled && !root.useHex
+        running: root.recording && root.bridgeInstalled && !root.useHex && !ArabicDictation.active
         command: ProcUtils.pdeath(["voxtype-audio-bridge"])
         stdout: SplitParser {
             // One read can carry several frames at once, so never treat the
@@ -1080,12 +1125,19 @@ Singleton {
     // A release that comes right after the press waits a moment, so the stop cannot overtake
     // the start (two separate processes) and leave a recording running.
     property real holdPressedAt: 0
+    /** The held turn is an Arabic one, also after it has failed: its release is not for the engine. */
+    property bool holdArabic: false
 
     function holdStart(): void {
         if (root.holdPressedAt > 0 || holdStopTimer.running || root.engaged || root.hexStarting)
             return;
         if (root.voiceCaptureBusy()) {
             root.reportError(Translation.tr("The AI assistant is using the microphone. Stop it to start dictation."));
+            return;
+        }
+        root.holdArabic = root.startArabic();
+        if (root.holdArabic) {
+            root.holdPressedAt = Date.now();
             return;
         }
         if (!root.available) {
@@ -1120,7 +1172,9 @@ Singleton {
     Timer {
         id: holdStopTimer
         onTriggered: {
-            if (root.useHex)
+            if (root.holdArabic)
+                ArabicDictation.stop();
+            else if (root.useHex)
                 root.hexCmd("stop");
             else if (root.busy)
                 recordProc.exec(["voxtype", "record", "stop"]);

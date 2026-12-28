@@ -27,6 +27,7 @@ ContentPage {
     }
 
     Component.onCompleted: {
+        ArabicDictation.recheck();
         page.refreshHex();
         if (!DictationService.useHex)
             VoxtypeSettings.refresh();
@@ -252,6 +253,53 @@ ContentPage {
             wrapMode: Text.Wrap
             font.pixelSize: Appearance.font.pixelSize.smaller
             color: Appearance.colors.colSubtext
+        }
+    }
+
+    // ── Arabic, whichever engine is chosen ───────────────────────────────────
+    ContentSection {
+        icon: "translate"
+        title: Translation.tr("Arabic")
+
+        ConfigSwitch {
+            buttonIcon: "keyboard"
+            text: Translation.tr("Dictate in Arabic when the keyboard is set to Arabic")
+            checked: Config.options.dictation.arabic
+            onCheckedChanged: Config.options.dictation.arabic = checked
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: ArabicDictation.enabled && ArabicDictation.setupKnown
+            spacing: 8
+
+            MaterialSymbol {
+                Layout.alignment: Qt.AlignVCenter
+                text: ArabicDictation.installed ? "check_circle" : "info"
+                iconSize: Appearance.font.pixelSize.large
+                color: ArabicDictation.installed ? Appearance.colors.colPrimary : Appearance.colors.colSubtext
+            }
+
+            StyledText {
+                readonly property string failure: String(ArabicDictation.setup.failed ?? "")
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.pixelSize: Appearance.font.pixelSize.smaller
+                color: failure.length > 0 && !ArabicDictation.installed && !ArabicDictation.downloading
+                    ? Appearance.colors.colError : Appearance.colors.colSubtext
+                text: ArabicDictation.installed
+                    ? Translation.tr("Transcribed on this machine by TinyASR when you release the keys. It loads for each dictation and leaves memory afterwards.")
+                    : ArabicDictation.downloading ? (ArabicDictation.setup.model === true ? Translation.tr("Installing…")
+                        : Translation.tr("Downloading… %1%").arg(ArabicDictation.percent))
+                    : failure.length > 0 ? failure
+                    : Translation.tr("TinyASR is not installed, so Arabic goes to the engine chosen above.")
+            }
+
+            RippleButton {
+                visible: !ArabicDictation.installed && !ArabicDictation.downloading
+                buttonText: Translation.tr("Download (33 MB)")
+                onClicked: ArabicDictation.download()
+            }
         }
     }
 

@@ -246,6 +246,7 @@ PROTECTED_PATTERNS=(
     "scripts/quickshare/ii-quickshare"
     "scripts/mediator/mediator"
     "scripts/quran/ii-tilawa"
+    "scripts/dictation/ii-dictate"
     "scripts/files/ii-fm"
     # Built from the user's own books-cli checkout; nothing in this repo can bring it back.
     "vendor/books-rs"

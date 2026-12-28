@@ -1,0 +1,17 @@
+[package]
+name = "ii-dictate"
+version = "0.1.0"
+edition = "2024"
+description = "Arabic dictation for the Quickshell ii shell: records the microphone and transcribes it on this machine with TinyASR."
+license = "GPL-3.0-or-later"
+
+[dependencies]
+# Pinned: the model files are for this version of the library, and it has no dependencies of its own.
+tinyasr = "=0.1.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

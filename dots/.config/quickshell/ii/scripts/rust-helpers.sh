@@ -92,6 +92,7 @@ HELPERS=(
     "ii_link:iiLink"
     "app_stats_net:appStats"
     "ii-tilawa:quran"
+    "ii-dictate:dictation"
     "ii-fm:files"
 )
 
@@ -118,6 +119,7 @@ PREBUILT=(
     "ii_link:ii-link"
     "app_stats_net:app-stats-net"
     "ii-tilawa:ii-tilawa"
+    "ii-dictate:ii-dictate"
     "ii-quickshare:ii-quickshare"
     "ii-fm:ii-fm"
 )
