@@ -134,6 +134,16 @@ Singleton {
         root.act(["clear"]);
     }
 
+    function retry(id: string): void {
+        root.act(["retry", id]);
+    }
+
+    /// Pictures for finished downloads that have none, made from the files themselves
+    function makePosters(): void {
+        if (!posterProc.running)
+            posterProc.running = true;
+    }
+
     // Actions run one after another: a busy Process keeps only the newest command it is
     // given, so removing three entries quickly would lose the middle one.
     property var actionQueue: []
@@ -224,6 +234,12 @@ Singleton {
                 }
             }
         }
+    }
+
+    Process {
+        id: posterProc
+        command: ["python3", "-I", root.script, "posters"]
+        onExited: root.refresh()
     }
 
     Process {

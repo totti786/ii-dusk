@@ -9,6 +9,7 @@ import qs.services
 import qs.modules.common
 import qs.modules.common.widgets
 import qs.modules.ii.clock.components
+import "DownloadsFormat.js" as Fmt
 
 /**
  * The Downloads app inside its window, built from the clock app's parts so it reads as
@@ -28,33 +29,46 @@ FocusScope {
         - (root.compact ? 0 : root.railWidth + ClockStyle.paneGap))
 
     readonly property var tabs: [
-        { id: "download", icon: "download", label: Translation.tr("Download") },
-        { id: "queue", icon: "downloading", label: Translation.tr("Queue") },
-        { id: "history", icon: "history", label: Translation.tr("History") }
+        { id: "all", icon: "apps", label: Translation.tr("All") },
+        { id: "active", icon: "downloading", label: Translation.tr("Downloading") },
+        { id: "videos", icon: "movie", label: Translation.tr("Videos") },
+        { id: "shows", icon: "live_tv", label: Translation.tr("Movies and TV") },
+        { id: "music", icon: "music_note", label: Translation.tr("Music") },
+        { id: "files", icon: "draft", label: Translation.tr("Files") }
     ]
     readonly property var tabIds: root.tabs.map(tab => tab.id)
+    // The tabs of the earlier layout, still what the IPC and old callers may ask for
+    readonly property var oldTabs: ({ download: "all", queue: "active", history: "all" })
     readonly property var badges: ({
-        download: "",
-        queue: DownloadsService.activeJobs.length > 0 ? String(DownloadsService.activeJobs.length) : "",
-        history: ""
+        active: DownloadsService.activeJobs.length > 0 ? String(DownloadsService.activeJobs.length) : ""
     })
+    readonly property string summary: {
+        const active = DownloadsService.activeJobs;
+        if (active.length > 0) {
+            const speed = active.reduce((sum, j) => sum + (j.speed ?? 0), 0);
+            return [Translation.tr("%1 in progress").arg(active.length), speed > 0 ? `${Fmt.bytes(speed)}/s` : ""].filter(s => s).join(" · ");
+        }
+        const done = DownloadsService.finishedJobs.filter(j => j.status === "done");
+        const size = Fmt.bytes(done.reduce((sum, j) => sum + (j.size ?? 0), 0));
+        return [Translation.tr("%1 downloaded").arg(done.length), size].filter(s => s).join(" · ");
+    }
 
-    property string currentTab: "download"
+    property string currentTab: "all"
     property bool settingsOpen: false
     readonly property bool shown: root.Window.window?.visible ?? true
 
     function selectTab(tabId: string): void {
-        if (!root.tabIds.includes(tabId))
+        const id = root.oldTabs[tabId] ?? tabId;
+        if (!root.tabIds.includes(id))
             return;
         root.settingsOpen = false;
-        root.currentTab = tabId;
+        root.currentTab = id;
     }
 
     function consumePendingTab(): void {
         const pending = GlobalStates.downloadsPendingTab;
         GlobalStates.downloadsPendingTab = "";
-        if (root.tabIds.includes(pending))
-            root.selectTab(pending);
+        root.selectTab(pending);
     }
 
     Component.onCompleted: {
@@ -102,6 +116,15 @@ FocusScope {
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape && root.settingsOpen) {
             root.settingsOpen = false;
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Escape && page.openGroup !== "") {
+            page.openGroup = "";
+            event.accepted = true;
+        } else if (ctrl && event.key === Qt.Key_V && !root.settingsOpen) {
+            page.paste();
+            event.accepted = true;
+        } else if (ctrl && event.key === Qt.Key_F && !root.settingsOpen) {
+            page.focusSearch();
             event.accepted = true;
         }
     }
@@ -154,9 +177,7 @@ FocusScope {
                     Layout.fillWidth: true
                     title: root.settingsOpen ? Translation.tr("Download settings")
                         : (root.tabs.find(tab => tab.id === root.currentTab)?.label ?? "")
-                    subtitle: root.settingsOpen ? "" : (root.currentTab === "download" ? Translation.tr("Paste a link to a video, a song or any file")
-                        : root.currentTab === "queue" ? Translation.tr("%1 in progress").arg(DownloadsService.activeJobs.length)
-                        : Translation.tr("%1 finished").arg(DownloadsService.finishedJobs.length))
+                    subtitle: root.settingsOpen ? "" : root.summary
                     showBack: root.settingsOpen
                     onBackRequested: root.settingsOpen = false
                     onCloseRequested: root.closeRequested()
@@ -167,11 +188,12 @@ FocusScope {
                     Layout.fillHeight: true
                     clip: true
 
-                    Loader {
+                    LibraryPage {
+                        id: page
                         anchors.fill: parent
                         visible: !root.settingsOpen
-                        sourceComponent: root.currentTab === "download" ? downloadComponent
-                            : root.currentTab === "queue" ? queueComponent : historyComponent
+                        compact: root.compact
+                        filter: root.currentTab
                     }
 
                     Loader {
@@ -193,33 +215,6 @@ FocusScope {
                     onSelected: tabId => root.selectTab(tabId)
                 }
             }
-        }
-    }
-
-    Component {
-        id: downloadComponent
-        DownloadPage {
-            compact: root.compact
-            layoutWidth: root.pageLayoutWidth
-            onQueued: root.selectTab("queue")
-        }
-    }
-
-    Component {
-        id: queueComponent
-        JobsPage {
-            finished: false
-            compact: root.compact
-            layoutWidth: root.pageLayoutWidth
-        }
-    }
-
-    Component {
-        id: historyComponent
-        JobsPage {
-            finished: true
-            compact: root.compact
-            layoutWidth: root.pageLayoutWidth
         }
     }
 }

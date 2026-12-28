@@ -91,7 +91,7 @@ Rectangle {
             ClockFormField {
                 id: folder
                 symbol: "folder"
-                caption: Translation.tr("Download folder")
+                caption: Translation.tr("Download directory")
                 placeholder: "~/Videos/Downloads"
             }
 

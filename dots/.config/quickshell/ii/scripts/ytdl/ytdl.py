@@ -6,6 +6,8 @@
                                   queue a download; a detached worker runs it
     ytdl list                     every job, newest first
     ytdl cancel ID | remove ID | clear
+    ytdl retry ID                 the same download again
+    ytdl posters                  make pictures for finished downloads that lack one
     ytdl config show | set        settings (patch in $YTDL_CONFIG_PATCH as JSON)
     ytdl run [--gallery-url U --gallery-dir D] -- ARGS
                                   yt-dlp with ARGS and the same fallbacks, output passed through
@@ -38,6 +40,10 @@ HOME = Path.home()
 CONFIG = HOME / ".config" / "ytdl" / "config.json"
 STATE = HOME / ".local" / "state" / "ytdl"
 JOBS = STATE / "jobs"
+POSTERS = HOME / ".cache" / "ytdl" / "posters"
+ACTIVE = ("queued", "running", "processing")
+VIDEO_FILES = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".gif")
+ART_FILES = (".mp3", ".m4a", ".opus", ".ogg", ".flac", ".jpg", ".jpeg", ".png", ".webp")
 
 DEFAULTS = {
     "dir": str(HOME / "Videos" / "Downloads"),
@@ -386,6 +392,98 @@ def all_jobs():
     return jobs
 
 
+def poster_path(job_id):
+    return POSTERS / f"{job_id}.jpg"
+
+
+def view(job):
+    """A job as the app shows it: with what is on disk now, none of which is written back."""
+    shown = dict(job)
+    if job.get("status") != "done" or not job.get("file"):
+        return shown
+    path = Path(job["file"])
+    shown["missing"] = not path.exists()
+    try:
+        if path.is_file():
+            shown["size"] = path.stat().st_size
+        poster = poster_path(job["id"])
+        if poster.stat().st_size:
+            shown["poster"] = str(poster)
+    except OSError:
+        pass
+    return shown
+
+
+def make_poster(source, target):
+    """One frame of a video (a tenth of the way in: films open on black) or a file's cover."""
+    at = 0.0
+    if source.lower().endswith(VIDEO_FILES) and shutil.which("ffprobe"):
+        probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", source],
+                               capture_output=True, text=True, timeout=30)
+        at = num(probe.stdout.strip()) * 0.1
+    tmp = target.with_suffix(".part.jpg")
+    cmd = ["nice", "-n", "10", "ffmpeg", "-v", "error", "-y"] + (["-ss", f"{at:.2f}"] if at else []) \
+        + ["-i", source, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=480:-2", str(tmp)]
+    subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    if tmp.is_file() and tmp.stat().st_size:
+        os.replace(tmp, target)
+    else:
+        tmp.unlink(missing_ok=True)
+        target.touch()  # nothing to show: do not try again on every visit
+
+
+def cmd_posters(_args):
+    """Pictures for finished downloads that lack one. One run at a time."""
+    made = 0
+    if shutil.which("ffmpeg"):
+        POSTERS.mkdir(parents=True, exist_ok=True)
+        with open(POSTERS / ".lock", "a+") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                out({"ok": True, "made": 0})
+            for job in all_jobs():
+                source = job.get("first") or job.get("file") or ""
+                target = poster_path(job["id"])
+                if job["status"] != "done" or target.exists() or not os.path.isfile(source) \
+                        or not source.lower().endswith(VIDEO_FILES + ART_FILES):
+                    continue
+                try:
+                    make_poster(source, target)
+                    made += 1
+                except (subprocess.TimeoutExpired, OSError):
+                    target.touch()
+    out({"ok": True, "made": made})
+
+
+def spawn(job):
+    """Write the job and hand it to a detached worker."""
+    # Whoever starts it counts as the worker until there is one, or a list read in
+    # between would call the job interrupted
+    job["worker"] = os.getpid()
+    write_job(job)
+    worker = subprocess.Popen([sys.executable, os.path.abspath(__file__), "work", job["id"]],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, start_new_session=True)
+    job["worker"] = worker.pid
+    write_job(job)
+
+
+def cmd_retry(args):
+    """The same download again, in place: its tag, title and settings stay."""
+    job = read_job(job_path(args.id))
+    if job is None:
+        fail("no such download")
+    if job["status"] in ACTIVE:
+        fail("it is already downloading")
+    job.update(status="queued", percent=0, speed=0, eta=0, downloaded=0, total=0, index=0, count=0,
+               current="", file="", error="", phase="", created=time.time(), finished=0, worker=0, pid=0)
+    job.pop("first", None)
+    poster_path(job["id"]).unlink(missing_ok=True)
+    spawn(job)
+    out({"ok": True, "job": job})
+
+
 def cmd_start(args):
     tool = {"file": "aria2c", "gallery": "gallery-dl"}.get(args.kind, "yt-dlp")
     if shutil.which(tool) is None:
@@ -409,17 +507,12 @@ def cmd_start(args):
         "resolve": json.loads(args.resolve) if args.resolve else [], "subtitle_url": "",
         "scale": int(args.scale or 0), "phase": "", "kind": args.kind if args.kind in ("file", "gallery") else "",
     }
-    write_job(job)
-    worker = subprocess.Popen([sys.executable, os.path.abspath(__file__), "work", job["id"]],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, start_new_session=True)
-    job["worker"] = worker.pid
-    write_job(job)
+    spawn(job)
     out({"ok": True, "job": job})
 
 
 def cmd_list(_args):
-    out({"ok": True, "jobs": all_jobs()})
+    out({"ok": True, "jobs": [view(j) for j in all_jobs()]})
 
 
 def cmd_watch(args):
@@ -439,7 +532,7 @@ def cmd_watch(args):
         now = time.monotonic()
         if sig != last_sig or now - last_full > 5:
             last_sig, last_full = sig, now
-            line = json.dumps({"ok": True, "jobs": all_jobs()}, ensure_ascii=False)
+            line = json.dumps({"ok": True, "jobs": [view(j) for j in all_jobs()]}, ensure_ascii=False)
             if line != last_line:
                 last_line = line
                 try:
@@ -471,6 +564,7 @@ def cmd_remove(args):
     if job and job["status"] in ("queued", "running", "processing"):
         fail("cancel it first")
     job_path(args.id).unlink(missing_ok=True)
+    poster_path(args.id).unlink(missing_ok=True)
     out({"ok": True})
 
 
@@ -479,6 +573,7 @@ def cmd_clear(_args):
     for job in all_jobs():
         if job["status"] in ("done", "error", "cancelled"):
             job_path(job["id"]).unlink(missing_ok=True)
+            poster_path(job["id"]).unlink(missing_ok=True)
             n += 1
     out({"ok": True, "removed": n})
 
@@ -765,6 +860,7 @@ def run_gallery_job(job, cfg):
         proc.wait()
         if files:
             job["file"] = files[0] if len(files) == 1 else job["dir"]
+            job["first"] = files[0]  # what its picture is made from
             job["current"] = os.path.basename(files[0]) if len(files) == 1 else f"{len(files)} files"
             return ""
         if cancelled(job):
@@ -979,9 +1075,10 @@ def main():
     p.set_defaults(fn=cmd_start)
     sub.add_parser("list").set_defaults(fn=cmd_list)
     p = sub.add_parser("watch"); p.add_argument("--interval", type=float, default=0.5); p.set_defaults(fn=cmd_watch)
-    for name, fn in (("cancel", cmd_cancel), ("remove", cmd_remove), ("work", cmd_work)):
+    for name, fn in (("cancel", cmd_cancel), ("remove", cmd_remove), ("work", cmd_work), ("retry", cmd_retry)):
         p = sub.add_parser(name); p.add_argument("id"); p.set_defaults(fn=fn)
     sub.add_parser("clear").set_defaults(fn=cmd_clear)
+    sub.add_parser("posters").set_defaults(fn=cmd_posters)
     p = sub.add_parser("run"); p.add_argument("--gallery-url"); p.add_argument("--gallery-dir", default=".")
     p.add_argument("args", nargs=argparse.REMAINDER); p.set_defaults(fn=cmd_run)
     p = sub.add_parser("config"); p.add_argument("action", choices=["show", "set"]); p.set_defaults(fn=cmd_config)

@@ -19,7 +19,7 @@ import qs.modules.common.widgets
 Scope {
     id: root
 
-    readonly property var tabIds: ["download", "queue", "history"]
+    readonly property var tabIds: ["all", "active", "videos", "shows", "music", "files", "download", "queue", "history"]
 
     function requestOpen(tab = ""): void {
         GlobalStates.openDownloadsApp(root.tabIds.includes(tab) ? tab : "");

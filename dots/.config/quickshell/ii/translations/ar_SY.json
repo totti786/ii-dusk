@@ -29468,5 +29468,16 @@
   "“%1” exceeded the download limit — downloading the first %2 songs": "تجاوزت «%1» حد التنزيل، ونُنزّل أول %2 من أغانيها",
   "“%1” is already downloaded": "«%1» منزَّلة من قبل",
   "Instagram, X and members-only videos need a sign-in. Automatic uses your browser's cookies only when a site asks for one.": "تحتاج Instagram وX ومقاطع الأعضاء إلى تسجيل دخول. لا يستخدم الوضع التلقائي ملفات تعريف الارتباط في متصفحك إلا حين يطلبها الموقع.",
-  "Picture post · %1 files": "منشور صور · الملفات: %1"
+  "Picture post · %1 files": "منشور صور · الملفات: %1",
+  "%1 downloaded": "المنزَّلة: %1",
+  "Clear the whole list": "مسح القائمة كلها",
+  "Converting": "جارٍ التحويل",
+  "Did not finish (%1)": "لم تكتمل (%1)",
+  "Download directory": "مجلد التنزيلات",
+  "File moved or deleted": "نُقل الملف أو حُذف",
+  "Files moved or deleted": "نُقلت الملفات أو حُذفت",
+  "Movies and TV": "الأفلام والمسلسلات",
+  "Nothing downloading": "لا توجد تنزيلات جارية",
+  "Open the download directory": "فتح مجلد التنزيلات",
+  "Paste a link above to download it": "ألصق رابطًا في الأعلى لتنزيله"
 }
