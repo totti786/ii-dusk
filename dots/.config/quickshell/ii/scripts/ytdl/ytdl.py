@@ -19,9 +19,14 @@ gallery-dl (picture posts) and aria2c (plain files) when installed.
 
 A link is tried in turn: yt-dlp, yt-dlp with the browser's cookies when the site asks for a
 sign-in (Instagram, X), then gallery-dl for posts that hold pictures rather than video.
+
+A download started from a link gets a folder of its own (DIR/.partial/ID) and its files move
+into DIR when they are whole, under a name that is free there: yt-dlp and aria2c both take a
+file that already has the name for the start, or the whole, of what they were asked for.
 """
 import argparse
 import fcntl
+import filecmp
 import json
 import os
 import re
@@ -42,6 +47,7 @@ STATE = HOME / ".local" / "state" / "ytdl"
 JOBS = STATE / "jobs"
 POSTERS = HOME / ".cache" / "ytdl" / "posters"
 ACTIVE = ("queued", "running", "processing")
+UNFINISHED = (".part", ".ytdl", ".aria2")
 VIDEO_FILES = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".gif")
 ART_FILES = (".mp3", ".m4a", ".opus", ".ogg", ".flac", ".jpg", ".jpeg", ".png", ".webp")
 
@@ -456,6 +462,83 @@ def cmd_posters(_args):
     out({"ok": True, "made": made})
 
 
+# ── a folder per job ──
+
+def writes_in_place(job):
+    """A job another app named is looked for under that name, and a playlist skips what its
+    folder already holds: both write straight into the download folder."""
+    return bool(job.get("name") or job.get("playlist") or job.get("kind") == "gallery")
+
+
+def own_folder(job):
+    return Path(job["dir"]) / ".partial" / job["id"]
+
+
+def work_folder(job):
+    return Path(job["dir"]) if writes_in_place(job) else own_folder(job)
+
+
+def discard_partial(job):
+    folder = own_folder(job)
+    shutil.rmtree(folder, ignore_errors=True)
+    try:
+        folder.parent.rmdir()  # only once no other job has one
+    except OSError:
+        pass
+
+
+def numbered(name, n):
+    stem, ext = os.path.splitext(name)
+    tail = f" ({n}){ext}"
+    return stem.encode()[:255 - len(tail.encode())].decode(errors="ignore") + tail
+
+
+def move_to_free_name(source, folder):
+    """Move into `folder` under the first name not taken there. An identical file that is
+    already there is used instead."""
+    name, n = source.name, 1
+    while True:
+        target = folder / name
+        if not os.path.lexists(target):
+            os.rename(source, target)
+            return target
+        if source.is_file() and target.is_file() and filecmp.cmp(source, target, shallow=False):
+            source.unlink()
+            return target
+        n += 1
+        name = numbered(source.name, n)
+
+
+def publish(job, main=""):
+    """Move what a finished job downloaded into the download folder. Returns where `main` (or
+    else the newest file) ended up, or "" when the job's own folder holds nothing."""
+    folder = own_folder(job)
+    made = [p for p in folder.iterdir() if p.suffix not in UNFINISHED] if folder.is_dir() else []
+    if not made:
+        return ""
+    newest = max(made, key=lambda p: p.stat().st_mtime).name
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "names.lock", "a+") as lock:  # two jobs must not pick the same free name
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        moved = {p.name: move_to_free_name(p, Path(job["dir"])) for p in made}
+    discard_partial(job)
+    return str(moved.get(main) or moved[newest])
+
+
+def already_downloaded(job):
+    """An earlier job's file from this very link, still in the same folder, or None."""
+    done = [j for j in all_jobs() if j["id"] != job["id"] and j["status"] == "done" and j.get("file")]
+    for j in done:
+        if (j["url"], j.get("preset"), j.get("subs")) != (job["url"], job["preset"], job["subs"]):
+            continue
+        path = Path(j["file"])
+        # Two links on one file are what a name clash used to leave behind: trust neither
+        if path.is_file() and path.parent == Path(job["dir"]) \
+                and all(other["url"] == job["url"] for other in done if other["file"] == j["file"]):
+            return j
+    return None
+
+
 def spawn(job):
     """Write the job and hand it to a detached worker."""
     # Whoever starts it counts as the worker until there is one, or a list read in
@@ -563,6 +646,8 @@ def cmd_remove(args):
     job = read_job(job_path(args.id))
     if job and job["status"] in ("queued", "running", "processing"):
         fail("cancel it first")
+    if job:
+        discard_partial(job)
     job_path(args.id).unlink(missing_ok=True)
     poster_path(args.id).unlink(missing_ok=True)
     out({"ok": True})
@@ -572,6 +657,7 @@ def cmd_clear(_args):
     n = 0
     for job in all_jobs():
         if job["status"] in ("done", "error", "cancelled"):
+            discard_partial(job)
             job_path(job["id"]).unlink(missing_ok=True)
             poster_path(job["id"]).unlink(missing_ok=True)
             n += 1
@@ -762,12 +848,13 @@ def run_file_job(job, cfg):
     job["current"] = name
     if job["title"] == job["url"]:
         job["title"] = name
-    Path(job["dir"]).mkdir(parents=True, exist_ok=True)
+    folder = work_folder(job)
+    folder.mkdir(parents=True, exist_ok=True)
     cmd = ["aria2c", "--human-readable=false", "--summary-interval=0", "--console-log-level=warn",
            "--download-result=hide", "--show-console-readout=true", "--enable-color=false",
            "-x", str(FILE_CONNECTIONS), "-s", str(FILE_CONNECTIONS), "-k", "1M", "-c",
            "--file-allocation=none", "--auto-file-renaming=true", "--user-agent=" + FILE_AGENT,
-           "-d", job["dir"], "-o", name]
+           "-d", str(folder), "-o", name]
     if cfg["rate_limit"]:
         cmd += ["--max-overall-download-limit=" + cfg["rate_limit"]]
     if job.get("referer"):
@@ -810,11 +897,11 @@ def run_file_job(job, cfg):
         return
     job["finished"] = time.time()
     job["speed"] = job["eta"] = 0
-    target = Path(job["dir"]) / name
     if code == 0:
-        job["file"] = str(target)
+        job["file"] = str(folder / name) if writes_in_place(job) else publish(job, name)
+        job["current"] = os.path.basename(job["file"])
         job["status"], job["percent"] = "done", 100
-        notify(cfg, "Download finished", name)
+        notify(cfg, "Download finished", job["current"])
     else:
         job["status"] = "error"
         job["error"] = last_error or f"aria2c exited with {code}"
@@ -939,13 +1026,21 @@ def cmd_work(args):
         return
     preset = PRESETS[job["preset"]]
     Path(job["dir"]).mkdir(parents=True, exist_ok=True)
+    earlier = None if writes_in_place(job) else already_downloaded(job)
+    if earlier:
+        job.update(status="done", percent=100, finished=time.time(), file=earlier["file"],
+                   current=earlier.get("current") or "",
+                   title=earlier["title"] if job["title"] == job["url"] else job["title"])
+        write_job(job)
+        notify(cfg, "Already downloaded", job["current"] or job["title"])
+        return
     template = "%(playlist_title).120B/%(playlist_index)02d - %(title).150B.%(ext)s" if job["playlist"] \
         else output_name(job["url"])
     if job.get("name"):
         template = job["name"].replace("%", "%%") + ".%(ext)s"
     chosen = stream_format(job) if job.get("resolve") else None
     cmd = (chosen or preset["args"]) + [
-        "--newline", "--progress", "--no-warnings", "-N", "4", "-P", job["dir"], "-o", template,
+        "--newline", "--progress", "--no-warnings", "-N", "4", "-P", str(work_folder(job)), "-o", template,
         "--progress-template", PROGRESS,
         "--print", "before_dl:ytdlTitle|%(title)s", "--print", "after_move:ytdlFile|%(filepath)s",
         "--yes-playlist" if job["playlist"] else "--no-playlist",
@@ -975,6 +1070,7 @@ def cmd_work(args):
     if not job["file"] and not job.get("resolve") and not preset["audio"] and shutil.which("gallery-dl"):
         if not run_gallery_job(job, cfg):
             code = 0
+            discard_partial(job)  # whatever yt-dlp left is not part of the post
         if cancelled(job):
             return
     job["finished"] = time.time()
@@ -991,6 +1087,8 @@ def cmd_work(args):
         write_job(job)
         add_subtitles(job)
     if code == 0:
+        if not writes_in_place(job):
+            job["file"] = publish(job, os.path.basename(job["file"])) or job["file"]
         job["status"], job["percent"] = "done", 100
         notify(cfg, "Download finished", job["current"] or job["title"])
     else:
