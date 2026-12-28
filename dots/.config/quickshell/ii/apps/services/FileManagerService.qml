@@ -365,7 +365,7 @@ Singleton {
             if (p.indexOf("/gvfs/mtp:") >= 0 || p.indexOf("/gvfs/gphoto2:") >= 0 || p.indexOf("/gvfs/afc:") >= 0)
                 continue;
             const k = String(it.kind ?? "");
-            if (k !== "image" && k !== "video") {
+            if (k !== "image" && k !== "video" && k !== "audio") {
                 if (!it.isDir && FileOps.thumbable[it.mime] && !root.thumbMap[it.path] && !root._thumbInFlight[it.path])
                     root._systemThumb(it);
                 continue;
