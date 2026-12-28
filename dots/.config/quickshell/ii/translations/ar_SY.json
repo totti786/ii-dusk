@@ -29488,5 +29488,16 @@
   "Movies and TV": "الأفلام والمسلسلات",
   "Nothing downloading": "لا توجد تنزيلات جارية",
   "Open the download directory": "فتح مجلد التنزيلات",
-  "Paste a link above to download it": "ألصق رابطًا في الأعلى لتنزيله"
+  "Paste a link above to download it": "ألصق رابطًا في الأعلى لتنزيله",
+  "Authorize directly in your browser using your own Last.fm API key.": "امنح الإذن من متصفحك مباشرةً باستخدام مفتاح Last.fm API الخاص بك.",
+  "Could not check mpris-scrobbler. Try again.": "تعذّر التحقق من mpris-scrobbler. حاول مجددًا.",
+  "Install %1 to sign in from your browser with no personal Last.fm API key.": "ثبّت %1 لتسجيل الدخول من متصفحك دون مفتاح Last.fm API شخصي.",
+  "Install mpris-scrobbler to sign in without personal API keys, or run this command in a terminal to configure your own Last.fm API keys, then try again.": "ثبّت mpris-scrobbler لتسجيل الدخول دون مفاتيح API شخصية، أو شغّل هذا الأمر في الطرفية لإعداد مفاتيح Last.fm API الخاصة بك، ثم حاول مجددًا.",
+  "Embed lyrics": "تضمين الكلمات",
+  "Saves the lyrics inside the file, from the same sources as Automatic in Now playing.": "يحفظ الكلمات داخل الملف، من المصادر نفسها التي يستخدمها خيار «تلقائي» في «قيد التشغيل الآن».",
+  "Save the lyrics inside the downloaded file, synced when available, from the same sources as Automatic in Now playing.": "تُحفظ الكلمات داخل الملف المنزَّل، متزامنةً إن توفّرت، من المصادر نفسها التي يستخدمها خيار «تلقائي» في «قيد التشغيل الآن».",
+  "Failed to update File Manager defaults.": "تعذّر تحديث الإعدادات الافتراضية لمدير الملفات.",
+  "File Manager is your default for folders, Open/Save dialogs (portal) and Super+E. Click to restore previous defaults.": "مدير الملفات هو الافتراضي للمجلدات ونوافذ الفتح والحفظ (البوابة) واختصار Super+E. انقر لاستعادة الافتراضيات السابقة.",
+  "Set File Manager as default for folders, system file picker dialogs and Super+E.": "اجعل مدير الملفات الافتراضي للمجلدات ونوافذ اختيار الملفات في النظام واختصار Super+E.",
+  "Some File Manager defaults are active. Click to restore previous defaults.": "بعض إعدادات مدير الملفات الافتراضية مفعّلة. انقر لاستعادة الافتراضيات السابقة."
 }
