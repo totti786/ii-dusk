@@ -932,7 +932,7 @@ Item {
                         MaterialTextArea {
                             id: argsAreaContainer
                             width: parent.width
-                            placeholderText: "--cookies-from-browser firefox…"
+                            placeholderText: "--write-subs…"
                             text: root.extraArgsText
                             onTextChanged: root.extraArgsText = text
                         }

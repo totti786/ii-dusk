@@ -184,6 +184,16 @@
             ]
         },
         {
+            "id": "download-sites",
+            "tier": "optional",
+            "label": "More download sites",
+            "description": "gallery-dl saves picture posts (Instagram, X, Pinterest); curl_cffi lets yt-dlp reach sites that only answer a browser.",
+            "packages": [
+                { "name": "gallery-dl", "bin": "gallery-dl" },
+                { "arch": "python-curl_cffi", "fedora": "python3-curl-cffi", "python": "curl_cffi" }
+            ]
+        },
+        {
             "id": "calendar",
             "tier": "optional",
             "label": "Calendar sync",

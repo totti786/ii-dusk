@@ -33,8 +33,12 @@ Singleton {
     // Download queue
     property var downloadQueue: []
     property bool queueProcessing: false
-    property int maxConcurrentDownloads: 3
-    property int activeDownloads: 0
+    property var _currentItem: null
+    property bool _cancelRequested: false
+
+    // yt-dlp through ytdl.py, which retries with browser cookies when a site wants a sign-in
+    // (Instagram, X) and falls back to gallery-dl for picture posts.
+    readonly property var runner: ["python3", "-I", `${Directories.scriptPath}/ytdl/ytdl.py`, "run"]
 
     readonly property int logLineCap: 5000
     readonly property int logCharCap: 50000
@@ -144,6 +148,8 @@ Singleton {
     }
 
     function _doDeactivate() {
+        root.downloadQueue = [];
+        root._currentItem = null;
         if (downloadProc.running) {
             downloadProc.signal(2);
         }
@@ -163,7 +169,7 @@ Singleton {
         interval: 60000
         repeat: false
         onTriggered: {
-            if (root._deactivateRequested) {
+            if (root._deactivateRequested && !root.isDownloading) {
                 root._doDeactivate();
             }
         }
@@ -182,47 +188,27 @@ Singleton {
     }
 
     // ── Format Auto-Detection ────────────────────────────────────────────────
+    function hostIs(url, sites) {
+        const host = (url.trim().match(/^https?:\/\/(?:[^@\/?#]*@)?([^\/:?#]+)/i)?.[1] ?? "").toLowerCase();
+        return sites.some(site => host === site || host.endsWith("." + site));
+    }
+
     function detectFormatFromUrl(url) {
-        if (!url) return null;
-        const lower = url.toLowerCase();
-
-        // SoundCloud - often better with audio formats
-        if (lower.includes("soundcloud.com")) {
+        if (!url)
+            return null;
+        if (root.hostIs(url, ["soundcloud.com", "bandcamp.com", "music.youtube.com"]))
             return "audio-mp3";
-        }
-
-        // Bandcamp - music platform, prefer audio
-        if (lower.includes("bandcamp.com")) {
-            return "audio-mp3";
-        }
-
-        // YouTube Music - audio focused
-        if (lower.includes("music.youtube.com")) {
-            return "audio-mp3";
-        }
-
-        // Twitch clips/vods - video
-        if (lower.includes("twitch.tv") || lower.includes("clips.twitch.net")) {
+        if (root.hostIs(url, ["twitch.tv", "instagram.com", "tiktok.com", "twitter.com", "x.com", "reddit.com"]))
             return "video-mp4";
-        }
-
-        // Instagram/TikTok - short video
-        if (lower.includes("instagram.com") || lower.includes("tiktok.com")) {
-            return "video-mp4";
-        }
-
-        // Twitter/X - video
-        if (lower.includes("twitter.com") || lower.includes("x.com")) {
-            return "video-mp4";
-        }
-
-        // Reddit - video
-        if (lower.includes("reddit.com")) {
-            return "video-mp4";
-        }
-
         // Default - let user decide
         return null;
+    }
+
+    // Cut by bytes (a long caption is longer than a file name may be), and tell apart the
+    // posts of sites that give many of them the same title.
+    function outputName(url) {
+        return root.hostIs(url, ["instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com", "reddit.com"])
+            ? "%(title).150B [%(id).40B].%(ext)s" : "%(title).180B.%(ext)s";
     }
 
     // ── yt-dlp check ─────────────────────────────────────────────────────────
@@ -294,9 +280,19 @@ Singleton {
         stderr: SplitParser {
             onRead: data => root._parseDownloadLine(data)
         }
-        onExited: (code, signal) => {
+        onExited: (code, exitStatus) => {
             root.isDownloading = false;
-            if (code === 0) {
+            const wasCancelled = root._cancelRequested;
+            root._cancelRequested = false;
+            if (root._currentItem) {
+                root._currentItem.status = code === 0 ? "complete" : "error";
+                if (wasCancelled)
+                    root.removeFromQueue(root._currentItem.id);
+                else
+                    root.downloadQueue = root.downloadQueue.slice();
+                root._currentItem = null;
+            }
+            if (code === 0 && !wasCancelled) {
                 root._appendLog("\n✓ Download complete!", "success");
                 root.downloadProgress = 1.0;
                 root.currentStatus = "idle";
@@ -305,7 +301,7 @@ Singleton {
                 notifyProc.command = ["notify-send", "Download complete", "Media saved to " + Config.options.mediaDownloader.downloadPath, "--icon=folder-download", "--app-name=Media Downloader"];
                 notifyProc.running = false;
                 notifyProc.running = true;
-            } else if (signal === 2) {
+            } else if (wasCancelled) {
                 root._appendLog("Download cancelled.", "warn");
                 root.downloadProgress = 0.0;
                 root.currentStatus = "idle";
@@ -320,8 +316,9 @@ Singleton {
                 notifyProc.running = true;
             }
             if (root._deactivateRequested) {
-                keepAliveTimer.start();
+                keepAliveTimer.restart();
             }
+            Qt.callLater(root._processQueue);
         }
     }
 
@@ -391,6 +388,7 @@ Singleton {
         root.downloadProgress = 0.0;
         root.currentStatus = "preparing";
         root.parsedStats = { size: "", speed: "", eta: "", phase: "preparing" };
+        root._cancelRequested = false;
         root.isDownloading = true;
 
         Config.options.mediaDownloader.lastUsedFormat = format;
@@ -467,7 +465,8 @@ Singleton {
         if (Config.options.mediaDownloader.useAria2c) cmd = cmd.concat(["--downloader", "aria2c"]);
 
         const outPath = Config.options.mediaDownloader.downloadPath;
-        cmd = cmd.concat(["-o", outPath + "/%(title)s.%(ext)s"]);
+        const target = url.trim().split(/\s+/)[0];
+        cmd = cmd.concat(["-o", outPath + "/" + root.outputName(target)]);
 
         if (Config.options.mediaDownloader.extraArgs.trim() !== "") {
             cmd = cmd.concat(Config.options.mediaDownloader.extraArgs.trim().split(/\s+/));
@@ -495,7 +494,9 @@ Singleton {
         }
 
         root._appendLog("\n$ " + cmd.join(" ") + "\n", "info");
-        downloadProc.command = cmd;
+        const fallback = downloadType !== "batch" && !isAudioFormat
+            ? ["--gallery-url", url.trim(), "--gallery-dir", outPath] : [];
+        downloadProc.command = root.runner.concat(fallback, ["--"], cmd.slice(1));
         downloadProc.running = false;
         downloadProc.running = true;
 
@@ -505,6 +506,7 @@ Singleton {
     function cancelDownload() {
         if (!root.isDownloading) return;
         root.currentStatus = "cancelling";
+        root._cancelRequested = true;
         root._appendLog("Cancelling...", "warn");
         downloadProc.signal(2);
     }
@@ -546,53 +548,20 @@ Singleton {
     }
 
     function _processQueue() {
-        if (root.queueProcessing) return;
+        if (root.queueProcessing || root.isDownloading)
+            return;
         root.queueProcessing = true;
-
-        while (root.activeDownloads < root.maxConcurrentDownloads && root.downloadQueue.length > 0) {
-            const nextItem = root.downloadQueue.find(item => item.status === "queued");
-            if (!nextItem) break;
-
-            nextItem.status = "downloading";
-            root.activeDownloads++;
-            root._startQueuedDownload(nextItem);
+        let item;
+        while (!root.isDownloading && (item = root.downloadQueue.find(i => i.status === "queued"))) {
+            item.status = "downloading";
+            root._currentItem = item;
+            if (!root.startDownload(item.url, item.format, item.downloadType, item.extraArgs).ok) {
+                item.status = "error";
+                root._currentItem = null;
+            }
+            root.downloadQueue = root.downloadQueue.slice();
         }
-
         root.queueProcessing = false;
-    }
-
-    function _startQueuedDownload(queueItem) {
-        const result = root.startDownload(
-            queueItem.url,
-            queueItem.format,
-            queueItem.downloadType,
-            queueItem.extraArgs
-        );
-
-        if (!result.ok) {
-            queueItem.status = "error";
-            root.activeDownloads--;
-            root._processQueue();
-        }
-    }
-
-    function _onDownloadComplete(queueId) {
-        const item = root.downloadQueue.find(i => i.id === queueId);
-        if (item) {
-            item.status = "complete";
-            item.progress = 1.0;
-        }
-        root.activeDownloads--;
-        root._processQueue();
-    }
-
-    function _onDownloadError(queueId) {
-        const item = root.downloadQueue.find(i => i.id === queueId);
-        if (item) {
-            item.status = "error";
-        }
-        root.activeDownloads--;
-        root._processQueue();
     }
 
     // ── Thumbnail fetch ──────────────────────────────────────────────────────
@@ -604,7 +573,10 @@ Singleton {
         }
         root.thumbnailLoading = true;
         thumbnailProc.running = false;
-        thumbnailProc.command = ["yt-dlp", "--dump-json", "--no-playlist", "--no-warnings", url.trim()];
+        const proxy = Config.options.mediaDownloader.proxy;
+        thumbnailProc._output = "";
+        thumbnailProc.command = root.runner.concat(["--", "--dump-json", "--no-playlist", "--no-warnings"],
+            proxy !== "" ? ["--proxy", proxy] : [], [url.trim()]);
         thumbnailProc.running = true;
     }
 
@@ -621,7 +593,8 @@ Singleton {
             root.thumbnailLoading = false;
             if (code === 0 && thumbnailProc._output) {
                 try {
-                    const json = JSON.parse(thumbnailProc._output);
+                    // Warnings and the cookie retry share the stream with the JSON
+                    const json = JSON.parse(thumbnailProc._output.split("\n").find(line => line.startsWith("{")));
                     root.thumbnailUrl = json.thumbnail || json.thumbnails?.[json.thumbnails.length - 1]?.url || "";
                     root.thumbnailTitle = json.title || "";
                 } catch (e) {

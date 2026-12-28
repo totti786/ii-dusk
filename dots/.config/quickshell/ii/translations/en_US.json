@@ -20125,5 +20125,7 @@
     "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.": "Turn off to use the border width and colours written in ~/.config/hypr/custom/general.lua.",
     "Use my icon pack": "Use my icon pack",
     "Drawing files and folders with %1": "Drawing files and folders with %1",
-    "Draw files and folders with the icon pack your desktop is using": "Draw files and folders with the icon pack your desktop is using"
+    "Draw files and folders with the icon pack your desktop is using": "Draw files and folders with the icon pack your desktop is using",
+  "Instagram, X and members-only videos need a sign-in. Automatic uses your browser's cookies only when a site asks for one.": "Instagram, X and members-only videos need a sign-in. Automatic uses your browser's cookies only when a site asks for one.",
+  "Picture post · %1 files": "Picture post · %1 files"
 }

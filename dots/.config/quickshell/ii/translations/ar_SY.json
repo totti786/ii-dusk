@@ -29466,5 +29466,7 @@
   "not enough disk space": "مساحة القرص لا تكفي",
   "unavailable": "غير متاح",
   "“%1” exceeded the download limit — downloading the first %2 songs": "تجاوزت «%1» حد التنزيل، ونُنزّل أول %2 من أغانيها",
-  "“%1” is already downloaded": "«%1» منزَّلة من قبل"
+  "“%1” is already downloaded": "«%1» منزَّلة من قبل",
+  "Instagram, X and members-only videos need a sign-in. Automatic uses your browser's cookies only when a site asks for one.": "تحتاج Instagram وX ومقاطع الأعضاء إلى تسجيل دخول. لا يستخدم الوضع التلقائي ملفات تعريف الارتباط في متصفحك إلا حين يطلبها الموقع.",
+  "Picture post · %1 files": "منشور صور · الملفات: %1"
 }

@@ -318,13 +318,18 @@ Rectangle {
                             text: Translation.tr("Playlist · %1 videos").arg(root.info.count ?? 0)
                             color: ClockStyle.colPrimary
                         }
+                        StyledText {
+                            visible: root.info.kind === "gallery"
+                            text: Translation.tr("Picture post · %1 files").arg(root.info.count ?? 0)
+                            color: ClockStyle.colPrimary
+                        }
                     }
                 }
             }
 
             // ── Format ──────────────────────────────────────────────────
             ColumnLayout {
-                visible: root.hasInfo && root.info.kind !== "file"
+                visible: root.hasInfo && !root.info.kind
                 Layout.fillWidth: true
                 spacing: ClockStyle.gapSmall
 
@@ -360,7 +365,7 @@ Rectangle {
             }
 
             ClockFormToggle {
-                visible: root.hasInfo && !root.audioOnly && root.info.kind !== "file"
+                visible: root.hasInfo && !root.audioOnly && !root.info.kind
                 Layout.fillWidth: true
                 symbol: "subtitles"
                 label: Translation.tr("Embed English subtitles")

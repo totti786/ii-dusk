@@ -7,10 +7,16 @@
     ytdl list                     every job, newest first
     ytdl cancel ID | remove ID | clear
     ytdl config show | set        settings (patch in $YTDL_CONFIG_PATCH as JSON)
+    ytdl run [--gallery-url U --gallery-dir D] -- ARGS
+                                  yt-dlp with ARGS and the same fallbacks, output passed through
 
 Every command prints JSON. Jobs are files under ~/.local/state/ytdl/jobs, written by the
 worker as it goes, so downloads carry on when the window is closed and the window just
-reads the folder. Standard library only; yt-dlp and ffmpeg are the only dependencies.
+reads the folder. Standard library only; yt-dlp and ffmpeg are the dependencies, plus
+gallery-dl (picture posts) and aria2c (plain files) when installed.
+
+A link is tried in turn: yt-dlp, yt-dlp with the browser's cookies when the site asks for a
+sign-in (Instagram, X), then gallery-dl for posts that hold pictures rather than video.
 """
 import argparse
 import fcntl
@@ -36,7 +42,7 @@ JOBS = STATE / "jobs"
 DEFAULTS = {
     "dir": str(HOME / "Videos" / "Downloads"),
     "preset": "best",
-    "cookies_browser": "",
+    "cookies_browser": "auto",
     "rate_limit": "",
     "max_parallel": 2,
     "notify": True,
@@ -63,7 +69,24 @@ SETTABLE = {"dir": str, "preset": str, "cookies_browser": str, "rate_limit": str
 # several connections to the server and resume. It also speaks FTP and SFTP, which axel does not.
 FILE_CONNECTIONS = 8
 FILE_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-BROWSERS = {"", "firefox", "chrome", "chromium", "brave", "edge", "opera", "vivaldi", "zen"}
+BROWSERS = {"", "auto", "firefox", "chrome", "chromium", "brave", "edge", "opera", "vivaldi", "zen"}
+# Where each browser keeps its profiles, in the order "auto" looks for one
+BROWSER_HOMES = {
+    "firefox": (".mozilla/firefox", ".config/mozilla/firefox"),
+    "zen": (".zen", ".config/zen"),
+    "chromium": (".config/chromium",),
+    "chrome": (".config/google-chrome",),
+    "brave": (".config/BraveSoftware/Brave-Browser",),
+    "vivaldi": (".config/vivaldi",),
+}
+# Failures that signing in can fix
+NEEDS_LOGIN = re.compile(
+    r"log ?in|sign in|cookies|authenticat|private|age.restrict|confirm your age|not a bot|members|nsfw|"
+    r"rate.?limit|HTTP Error (401|403|429)|empty media response|only available for registered", re.I)
+# A profile or board link must not pull thousands of pictures
+GALLERY_LIMIT = 50
+# Titles on these are often shared ("Video by name"), so the file name carries the post's id
+SHARED_TITLE_SITES = ("instagram.com", "tiktok.com", "facebook.com", "x.com", "twitter.com", "reddit.com")
 
 
 def out(obj, code=0):
@@ -131,10 +154,29 @@ def settings_view():
 
 # ── info ────────────────────────────────────────────────────────────────────────────────
 
+def cookie_spec(browser):
+    """What --cookies-from-browser takes for one of our browser names."""
+    if browser == "zen":  # a Firefox fork that neither tool knows by name
+        for home in BROWSER_HOMES["zen"]:
+            if (HOME / home).is_dir():
+                return f"firefox:{HOME / home}"
+        return ""
+    return browser
+
+
+def cookie_attempts(cfg):
+    """The cookie arguments to try in turn. "auto" sends none until a site asks for a sign-in."""
+    choice = cfg["cookies_browser"]
+    if choice == "auto":
+        found = next((b for b, homes in BROWSER_HOMES.items() if any((HOME / h).is_dir() for h in homes)), "")
+        spec = cookie_spec(found) if found else ""
+        return [[], ["--cookies-from-browser", spec]] if spec else [[]]
+    spec = cookie_spec(choice) if choice else ""
+    return [["--cookies-from-browser", spec]] if spec else [[]]
+
+
 def base_cmd(cfg):
     cmd = ["yt-dlp", "--no-colors", "--ignore-config"]
-    if cfg["cookies_browser"]:
-        cmd += ["--cookies-from-browser", cfg["cookies_browser"]]
     if cfg["rate_limit"]:
         cmd += ["--limit-rate", cfg["rate_limit"]]
     return cmd
@@ -204,6 +246,38 @@ def file_info(url, probe):
             "url": url, "site": "Direct file", "playlist": False, "kind": "file", "size": probe["size"]}
 
 
+def gallery_cmd(cfg):
+    cmd = ["gallery-dl", "--config-ignore", "--range", f"1-{GALLERY_LIMIT}"]
+    if cfg["rate_limit"]:
+        cmd += ["--limit-rate", cfg["rate_limit"]]
+    return cmd
+
+
+def probe_gallery(url, cfg, timeout):
+    """What a picture post holds, through gallery-dl. None when it has nothing for this link."""
+    if shutil.which("gallery-dl") is None:
+        return None
+    for cookies in cookie_attempts(cfg):
+        try:
+            p = subprocess.run(gallery_cmd(cfg) + cookies + ["-J", url], capture_output=True, text=True, timeout=timeout)
+            items = json.loads(p.stdout)
+        except (subprocess.TimeoutExpired, ValueError):
+            continue
+        files = [i for i in items if isinstance(i, list) and len(i) == 3 and i[0] == 3]
+        if not files:
+            continue
+        link, meta = str(files[0][1]), files[0][2]
+        author = meta.get("author") or meta.get("user") or meta.get("owner") or {}
+        who = meta.get("username") or (author.get("name") if isinstance(author, dict) else str(author)) or ""
+        site = str(meta.get("category") or "").capitalize()
+        text = str(meta.get("description") or meta.get("content") or meta.get("title") or "").strip()
+        title = " ".join(text.split())[:120] or " · ".join(x for x in (site, who) if x) or url
+        picture = link if str(meta.get("extension")) in ("jpg", "jpeg", "png", "webp", "gif") else str(meta.get("display_url") or "")
+        return {"title": title, "uploader": who, "duration": 0, "thumbnail": picture if picture.startswith("http") else "",
+                "url": url, "site": site, "playlist": False, "kind": "gallery", "count": len(files)}
+    return None
+
+
 def cmd_info(args):
     cfg = load_config()
     if shutil.which("yt-dlp") is None:
@@ -211,17 +285,24 @@ def cmd_info(args):
         if probe:
             out({"ok": True, "info": file_info(args.url, probe)})
         fail("yt-dlp is not installed")
-    try:
-        p = subprocess.run(base_cmd(cfg) + ["-J", "--flat-playlist", "--no-warnings", args.url],
-                           capture_output=True, text=True, timeout=args.timeout)
-    except subprocess.TimeoutExpired:
-        fail("the site took too long to answer")
+    for cookies in cookie_attempts(cfg):
+        try:
+            p = subprocess.run(base_cmd(cfg) + cookies + ["-J", "--flat-playlist", "--no-warnings", args.url],
+                               capture_output=True, text=True, timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            fail("the site took too long to answer")
+        if p.returncode == 0 or not NEEDS_LOGIN.search(p.stderr):
+            break
     if p.returncode != 0:
         probe = probe_file(args.url)
         if probe and shutil.which("aria2c"):
             out({"ok": True, "info": file_info(args.url, probe)})
+        gallery = probe_gallery(args.url, cfg, args.timeout)
+        if gallery:
+            out({"ok": True, "info": gallery})
         lines = [l for l in p.stderr.strip().splitlines() if l.strip()]
         msg = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?", "", lines[-1]) if lines else "yt-dlp failed"
+        msg = msg.split("; please report")[0]
         if probe:
             msg = "this is a plain file and aria2c is not installed to download it"
         fail(msg)
@@ -229,6 +310,10 @@ def cmd_info(args):
         d = json.loads(p.stdout)
     except ValueError:
         fail("yt-dlp returned something unreadable")
+    if d.get("entries") is not None and not any(d["entries"]):
+        gallery = probe_gallery(args.url, cfg, args.timeout)
+        if gallery:
+            out({"ok": True, "info": gallery})
     info = summarize(d)
     info["url"] = info["url"] or args.url
     # yt-dlp's catch-all extractor will "download" any direct link; a plain file is better
@@ -302,11 +387,9 @@ def all_jobs():
 
 
 def cmd_start(args):
-    if args.kind == "file":
-        if shutil.which("aria2c") is None:
-            fail("aria2c is not installed")
-    elif shutil.which("yt-dlp") is None:
-        fail("yt-dlp is not installed")
+    tool = {"file": "aria2c", "gallery": "gallery-dl"}.get(args.kind, "yt-dlp")
+    if shutil.which(tool) is None:
+        fail(f"{tool} is not installed")
     cfg = load_config()
     preset = args.preset or cfg["preset"]
     if preset not in PRESETS:
@@ -324,7 +407,7 @@ def cmd_start(args):
         # `tag` a key the owning app finds its jobs by.
         "tag": args.tag or "", "name": args.name or "", "referer": args.referer or "",
         "resolve": json.loads(args.resolve) if args.resolve else [], "subtitle_url": "",
-        "scale": int(args.scale or 0), "phase": "", "kind": "file" if args.kind == "file" else "",
+        "scale": int(args.scale or 0), "phase": "", "kind": args.kind if args.kind in ("file", "gallery") else "",
     }
     write_job(job)
     worker = subprocess.Popen([sys.executable, os.path.abspath(__file__), "work", job["id"]],
@@ -644,46 +727,57 @@ def run_file_job(job, cfg):
     write_job(job)
 
 
-def cmd_work(args):
-    job = read_job(job_path(args.id))
-    if job is None:
-        return
-    cfg = load_config()
-    job["worker"] = os.getpid()
-    if not wait_for_slot(job, cfg):
-        return
-    if job.get("resolve") and not resolve_job(job, cfg):
-        return
-    if job.get("kind") == "file":
-        run_file_job(job, cfg)
-        return
-    preset = PRESETS[job["preset"]]
-    Path(job["dir"]).mkdir(parents=True, exist_ok=True)
-    template = "%(playlist_title)s/%(playlist_index)02d - %(title)s.%(ext)s" if job["playlist"] \
-        else "%(title)s.%(ext)s"
-    if job.get("name"):
-        template = job["name"].replace("%", "%%") + ".%(ext)s"
-    chosen = stream_format(job) if job.get("resolve") else None
-    cmd = base_cmd(cfg) + (chosen or preset["args"]) + [
-        "--newline", "--progress", "--no-warnings", "-N", "4", "-P", job["dir"], "-o", template,
-        "--progress-template", PROGRESS,
-        "--print", "before_dl:ytdlTitle|%(title)s", "--print", "after_move:ytdlFile|%(filepath)s",
-        "--yes-playlist" if job["playlist"] else "--no-playlist",
-    ]
-    if job["subs"] and not preset["audio"]:
-        cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en", "--embed-subs"]
-    if not preset["audio"] and not job.get("resolve"):
-        cmd += ["--embed-thumbnail", "--embed-metadata"]
-    if job.get("referer"):
-        cmd += ["--referer", job["referer"]]
-    if job.get("user_agent"):
-        cmd += ["--user-agent", job["user_agent"]]
-    if job.get("origin"):
-        cmd += ["--add-headers", "Origin:" + job["origin"]]
-    cmd.append(job["url"])
+def cancelled(job):
+    fresh = read_job(job_path(job["id"]))
+    return fresh is not None and fresh["status"] == "cancelled"
 
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+
+def output_name(url):
+    """The file name template for a single video. Cut by bytes: a long caption, in Arabic
+    above all, is longer than a file name may be."""
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    shared = any(host == site or host.endswith("." + site) for site in SHARED_TITLE_SITES)
+    return "%(title).150B [%(id).40B].%(ext)s" if shared else "%(title).180B.%(ext)s"
+
+
+def run_gallery_job(job, cfg):
+    """A picture post through gallery-dl. Returns "" once at least one file is there, else why not."""
+    reason = "gallery-dl found nothing at this link"
+    Path(job["dir"]).mkdir(parents=True, exist_ok=True)
+    for cookies in cookie_attempts(cfg):
+        proc = subprocess.Popen(gallery_cmd(cfg) + cookies + ["-D", job["dir"], job["url"]], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+        job["pid"] = proc.pid
+        write_job(job)
+        files = []
+        for line in proc.stdout:
+            path = line.rstrip("\n").removeprefix("# ")  # "# " marks a file that was already there
+            if path.startswith("/"):
+                files.append(path)
+                job["current"] = os.path.basename(path)
+                job["index"] = job["count"] = len(files)
+                if cancelled(job):
+                    proc.terminate()
+                    break
+                write_job(job)
+            elif "][error]" in line:
+                reason = line.split("][error]", 1)[1].strip()
+        proc.wait()
+        if files:
+            job["file"] = files[0] if len(files) == 1 else job["dir"]
+            job["current"] = os.path.basename(files[0]) if len(files) == 1 else f"{len(files)} files"
+            return ""
+        if cancelled(job):
+            break
+    return reason
+
+
+def run_ytdlp(job, cmd):
+    """One yt-dlp run, written into the job as it goes. Returns (exit code, last error)."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                            errors="replace")
     job["pid"] = proc.pid
+    job["status"] = "running"
     write_job(job)
     last_write = 0.0
     last_error = ""
@@ -715,16 +809,78 @@ def cmd_work(args):
             last_error = re.sub(r"^ERROR:\s*(\[[^\]]+\]\s*)?", "", line)
         now = time.time()
         if dirty and now - last_write > 0.4:
-            fresh = read_job(job_path(job["id"]))
-            if fresh is not None and fresh["status"] == "cancelled":
+            if cancelled(job):
                 proc.terminate()
                 break
             write_job(job)
             last_write = now
-    code = proc.wait()
-    fresh = read_job(job_path(job["id"]))
-    if fresh is not None and fresh["status"] == "cancelled":
+    return proc.wait(), last_error
+
+
+def cmd_work(args):
+    job = read_job(job_path(args.id))
+    if job is None:
         return
+    cfg = load_config()
+    job["worker"] = os.getpid()
+    if not wait_for_slot(job, cfg):
+        return
+    if job.get("resolve") and not resolve_job(job, cfg):
+        return
+    if job.get("kind") == "file":
+        run_file_job(job, cfg)
+        return
+    if job.get("kind") == "gallery":
+        reason = run_gallery_job(job, cfg)
+        if cancelled(job):
+            return
+        if reason:
+            fail_job(job, cfg, reason)
+            return
+        job["status"], job["percent"], job["finished"] = "done", 100, time.time()
+        write_job(job)
+        notify(cfg, "Download finished", job["current"] or job["title"])
+        return
+    preset = PRESETS[job["preset"]]
+    Path(job["dir"]).mkdir(parents=True, exist_ok=True)
+    template = "%(playlist_title).120B/%(playlist_index)02d - %(title).150B.%(ext)s" if job["playlist"] \
+        else output_name(job["url"])
+    if job.get("name"):
+        template = job["name"].replace("%", "%%") + ".%(ext)s"
+    chosen = stream_format(job) if job.get("resolve") else None
+    cmd = (chosen or preset["args"]) + [
+        "--newline", "--progress", "--no-warnings", "-N", "4", "-P", job["dir"], "-o", template,
+        "--progress-template", PROGRESS,
+        "--print", "before_dl:ytdlTitle|%(title)s", "--print", "after_move:ytdlFile|%(filepath)s",
+        "--yes-playlist" if job["playlist"] else "--no-playlist",
+    ]
+    if job["subs"] and not preset["audio"]:
+        cmd += ["--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en", "--embed-subs"]
+    if not preset["audio"] and not job.get("resolve"):
+        cmd += ["--embed-thumbnail", "--embed-metadata"]
+    if job.get("referer"):
+        cmd += ["--referer", job["referer"]]
+    if job.get("user_agent"):
+        cmd += ["--user-agent", job["user_agent"]]
+    if job.get("origin"):
+        cmd += ["--add-headers", "Origin:" + job["origin"]]
+    cmd.append(job["url"])
+
+    attempts = cookie_attempts(cfg)
+    if job.get("resolve"):  # another app's stream link: there is no account to sign in to
+        attempts = attempts[:1]
+    for cookies in attempts:
+        code, last_error = run_ytdlp(job, base_cmd(cfg) + cookies + cmd)
+        if cancelled(job):
+            return
+        if code == 0 or not NEEDS_LOGIN.search(last_error):
+            break
+    # No video came out: the post may hold pictures
+    if not job["file"] and not job.get("resolve") and not preset["audio"] and shutil.which("gallery-dl"):
+        if not run_gallery_job(job, cfg):
+            code = 0
+        if cancelled(job):
+            return
     job["finished"] = time.time()
     job["speed"] = job["eta"] = 0
     if code == 0 and job.get("scale") and job.get("file"):
@@ -746,6 +902,57 @@ def cmd_work(args):
         job["error"] = last_error or f"yt-dlp exited with {code}"
         notify(cfg, "Download failed", job["error"])
     write_job(job)
+
+
+# ── pass-through run, for the launcher's downloader ──
+
+def cmd_run(args):
+    cfg = load_config()
+    rest = args.args[1:] if args.args[:1] == ["--"] else args.args
+    attempts = [[]] if any(a.startswith("--cookies") for a in rest) else cookie_attempts(cfg)
+    state = {"proc": None, "stop": False}
+
+    def stop(*_):
+        state["stop"] = True
+        if state["proc"] and state["proc"].poll() is None:
+            state["proc"].send_signal(signal.SIGINT)
+
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+    def stream(cmd):
+        state["proc"] = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                         errors="replace", bufsize=1)
+        login = False
+        for line in state["proc"].stdout:
+            print(line, end="", flush=True)
+            login = login or (line.startswith("ERROR") and bool(NEEDS_LOGIN.search(line)))
+        return state["proc"].wait(), login
+
+    code = 1
+    for i, cookies in enumerate(attempts):
+        if i:
+            print("Retrying with browser cookies…", flush=True)
+        code, login = stream(["yt-dlp"] + cookies + rest)
+        if code == 0 or state["stop"] or not login:
+            break
+    if code and not state["stop"] and args.gallery_url and shutil.which("gallery-dl"):
+        print("No video there, looking for pictures…", flush=True)
+        for cookies in cookie_attempts(cfg):
+            # gallery-dl exits 0 for a post it could read, even one with nothing in it
+            got = []
+            state["proc"] = subprocess.Popen(gallery_cmd(cfg) + cookies + ["-D", args.gallery_dir, args.gallery_url],
+                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                             errors="replace", bufsize=1)
+            for line in state["proc"].stdout:
+                print(line, end="", flush=True)
+                if line.removeprefix("# ").startswith("/"):
+                    got.append(line)
+            state["proc"].wait()
+            if got or state["stop"]:
+                code = 0 if got else code
+                break
+    sys.exit(130 if state["stop"] else code)
 
 
 # ── config command and main ─────────────────────────────────────────────────────────────
@@ -775,6 +982,8 @@ def main():
     for name, fn in (("cancel", cmd_cancel), ("remove", cmd_remove), ("work", cmd_work)):
         p = sub.add_parser(name); p.add_argument("id"); p.set_defaults(fn=fn)
     sub.add_parser("clear").set_defaults(fn=cmd_clear)
+    p = sub.add_parser("run"); p.add_argument("--gallery-url"); p.add_argument("--gallery-dir", default=".")
+    p.add_argument("args", nargs=argparse.REMAINDER); p.set_defaults(fn=cmd_run)
     p = sub.add_parser("config"); p.add_argument("action", choices=["show", "set"]); p.set_defaults(fn=cmd_config)
     args = ap.parse_args()
     args.fn(args)

@@ -18,13 +18,13 @@ Rectangle {
     readonly property var s: DownloadsService.settings
     readonly property real padding: 0
     readonly property real contentWidth: root.width
-    readonly property var browsers: ["", "firefox", "chrome", "chromium", "brave", "zen"]
+    readonly property var browsers: ["auto", "", "firefox", "chrome", "chromium", "brave", "zen"]
     readonly property bool hasChanges: folder.text !== (s.dir ?? "") || limit.text !== (s.rate_limit ?? "")
-        || preset !== (s.preset ?? "best") || browser !== (s.cookies_browser ?? "")
+        || preset !== (s.preset ?? "best") || browser !== (s.cookies_browser ?? "auto")
         || parallel !== (s.max_parallel ?? 2) || subs !== (s.subs ?? false) || notify !== (s.notify ?? true)
 
     property string preset: "best"
-    property string browser: ""
+    property string browser: "auto"
     property int parallel: 2
     property bool subs: false
     property bool notify: true
@@ -33,7 +33,7 @@ Rectangle {
         folder.text = s.dir ?? "";
         limit.text = s.rate_limit ?? "";
         preset = s.preset ?? "best";
-        browser = s.cookies_browser ?? "";
+        browser = s.cookies_browser ?? "auto";
         parallel = s.max_parallel ?? 2;
         subs = s.subs ?? false;
         notify = s.notify ?? true;
@@ -163,7 +163,8 @@ Rectangle {
                         model: root.browsers
                         delegate: ClockChip {
                             required property string modelData
-                            label: modelData === "" ? Translation.tr("No browser") : modelData.charAt(0).toUpperCase() + modelData.slice(1)
+                            label: modelData === "" ? Translation.tr("No browser")
+                                : modelData === "auto" ? Translation.tr("Automatic") : modelData.charAt(0).toUpperCase() + modelData.slice(1)
                             selected: root.browser === modelData
                             onClicked: root.browser = modelData
                         }
@@ -172,7 +173,7 @@ Rectangle {
                 StyledText {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
-                    text: Translation.tr("For age-restricted or members-only videos. yt-dlp reads the browser's cookies each time.")
+                    text: Translation.tr("Instagram, X and members-only videos need a sign-in. Automatic uses your browser's cookies only when a site asks for one.")
                     color: ClockStyle.colSubtext
                     font.pixelSize: ClockStyle.textSmall
                 }

@@ -109,8 +109,8 @@ Singleton {
         const i = root.info;
         const cmd = ["python3", "-I", root.script, "start", i.url ?? root.probedUrl,
                      "--title", i.title ?? "", "--thumb", i.thumbnail ?? ""];
-        if ((i.kind ?? "") === "file")
-            cmd.push("--kind", "file");   // a plain file: aria2c, not yt-dlp
+        if (i.kind)
+            cmd.push("--kind", i.kind);   // "file": aria2c; "gallery": pictures, gallery-dl
         if (opts.preset)
             cmd.push("--preset", opts.preset);
         if (opts.playlist)
